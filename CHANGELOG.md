@@ -69,6 +69,13 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - CLAP, VST3 and LV2 plugins as sections, scanned out of process (a plugin that crashes is
   reported, not fatal). Their state is saved in sessions, and their editors open in their own
   windows.
+- VST3: a knob turned in a plugin's own window now changes the sound (it reached the plugin's
+  editor but not its audio), and Faider's controls follow it; a preset chosen there does too.
+  Only a plugin's real controls are listed (Kilohearts plugins listed about 2,000 hidden "MIDI"
+  entries each). Every bus a plugin declares gets buffers (a silent sidechain), it's told the
+  transport is playing at 120 BPM (for tempo-synced effects), and it can report values back
+  (meters; DPF plugins such as Dragonfly asserted without this). `FAIDER_PLUGIN_SWEEP=1`
+  runs PluginHostTest over every installed VST3.
 - Faider's own sections as CLAP, VST3 and LV2 plugins.
 - Third-party extensions: plain C libraries in `%APPDATA%\Faider-next\Extensions`, checked out of
   process before they load.

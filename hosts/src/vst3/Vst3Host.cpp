@@ -14,6 +14,7 @@
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "pluginterfaces/vst/ivsthostapplication.h"
 #include "pluginterfaces/vst/ivstmessage.h"
+#include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "pluginterfaces/vst/vstspeaker.h"
 
 #include <cmath>
@@ -238,7 +239,9 @@ public:
     uint32 PLUGIN_API addRef() override { return 1; }  // (owned by its Instance)
     uint32 PLUGIN_API release() override { return 1; }
     tresult PLUGIN_API beginEdit(Vst::ParamID) override { return kResultOk; }
-    tresult PLUGIN_API performEdit(Vst::ParamID, Vst::ParamValue) override { return kResultOk; }  // (its own UI: none yet)
+    // A knob turned in the plugin's own window: its controller tells the host, which hands it to
+    // the processor (the two are separate objects; without this the sound never changes).
+    tresult PLUGIN_API performEdit(Vst::ParamID id, Vst::ParamValue normal) override;
     tresult PLUGIN_API endEdit(Vst::ParamID) override { return kResultOk; }
     tresult PLUGIN_API restartComponent(int32 flags) override;
 
@@ -287,12 +290,35 @@ struct Instance {
     uint32_t ourChannels = 2, pluginIn = 0, pluginOut = 0, maxFrames = 0;
     std::vector<float> inData, outData;
     std::vector<float*> inPtrs, outPtrs;
+    // Every bus the plugin has gets buffers (a sidechain input silent, extra outputs to scratch):
+    // plugins may read any bus they declare.
+    std::vector<Vst::AudioBusBuffers> inBuses, outBuses;
+    std::vector<float> silence, spare;
+    std::vector<std::vector<float*>> extraIn, extraOut;
+    Vst::ProcessContext context{};
 
     std::vector<std::string> names, units;
     std::vector<faider_param_info> infos;
-    std::vector<float> values;  // plain
+    std::unique_ptr<std::atomic<float>[]> values;  // plain (the audio thread and the plugin's window both write)
     std::vector<Mapping> mappings;
-    ParamChanges changes;
+    std::map<Vst::ParamID, size_t> indexOf;
+    ParamChanges changes, outChanges;
+
+    // The plugin's window -> the audio thread: one writer (the UI thread), one reader.
+    struct Edit {
+        Vst::ParamID id;
+        double normal;
+    };
+    static constexpr uint32_t kEdits = 512;
+    std::array<Edit, kEdits> edits{};
+    std::atomic<uint32_t> editWrite{0}, editRead{0};
+
+    void storeNormal(Vst::ParamID id, double normal) {
+        if (auto it = indexOf.find(id); it != indexOf.end())
+            values[it->second].store(std::clamp(static_cast<float>(mappings[it->second].toPlain(normal)), infos[it->second].min_value,
+                                                infos[it->second].max_value),
+                                     std::memory_order_relaxed);
+    }
 
     ~Instance() {
         if (view) {
@@ -323,6 +349,18 @@ struct Instance {
 
 tresult PLUGIN_API Handler::restartComponent(int32 flags) {
     if ((flags & Vst::kLatencyChanged) && owner_->processor) owner_->latency = owner_->processor->getLatencySamples();
+    if ((flags & Vst::kParamValuesChanged) && owner_->controller)  // (a preset chosen in its window, say)
+        for (const auto& [id, i] : owner_->indexOf) owner_->storeNormal(id, owner_->controller->getParamNormalized(id));
+    return kResultOk;
+}
+
+tresult PLUGIN_API Handler::performEdit(Vst::ParamID id, Vst::ParamValue normal) {
+    Instance& inst = *owner_;
+    const uint32_t w = inst.editWrite.load(std::memory_order_relaxed);
+    if (w - inst.editRead.load(std::memory_order_acquire) >= Instance::kEdits) return kResultFalse;  // (full: the audio has stopped)
+    inst.edits[w % Instance::kEdits] = {id, normal};
+    inst.editWrite.store(w + 1, std::memory_order_release);
+    inst.storeNormal(id, normal);  // (Faider's own controls follow it)
     return kResultOk;
 }
 
@@ -415,6 +453,50 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
     for (uint32_t c = 0; c < std::max(1u, inst->pluginIn); ++c) inst->inPtrs.push_back(inst->inData.data() + static_cast<size_t>(c) * maxFrames);
     for (uint32_t c = 0; c < inst->pluginOut; ++c) inst->outPtrs.push_back(inst->outData.data() + static_cast<size_t>(c) * maxFrames);
 
+    // The other buses (a sidechain input, extra outputs): left inactive, but each given buffers of
+    // its own width, silence in and scratch out.
+    auto widthOf = [&](Vst::BusDirection dir, int32 bus) {
+        Vst::SpeakerArrangement a = 0;
+        return inst->processor->getBusArrangement(dir, bus, a) == kResultOk ? static_cast<uint32_t>(Vst::SpeakerArr::getChannelCount(a)) : 0u;
+    };
+    uint32_t widest = 0;
+    for (int32 i = 1; i < ins; ++i) widest = std::max(widest, widthOf(Vst::kInput, i));
+    for (int32 i = 1; i < outs; ++i) widest = std::max(widest, widthOf(Vst::kOutput, i));
+    inst->silence.assign(static_cast<size_t>(maxFrames), 0.0f);
+    inst->spare.assign(static_cast<size_t>(std::max(1u, widest)) * maxFrames, 0.0f);
+    inst->inBuses.resize(static_cast<size_t>(std::max(0, ins)));
+    inst->outBuses.resize(static_cast<size_t>(outs));
+    inst->extraIn.resize(inst->inBuses.size());
+    inst->extraOut.resize(inst->outBuses.size());
+    for (int32 i = 1; i < ins; ++i) {
+        auto& ptrs = inst->extraIn[static_cast<size_t>(i)];
+        ptrs.assign(widthOf(Vst::kInput, i), inst->silence.data());
+        inst->inBuses[static_cast<size_t>(i)].numChannels = static_cast<int32>(ptrs.size());
+        inst->inBuses[static_cast<size_t>(i)].channelBuffers32 = ptrs.data();
+        inst->inBuses[static_cast<size_t>(i)].silenceFlags = ~0ull;
+    }
+    for (int32 i = 1; i < outs; ++i) {
+        auto& ptrs = inst->extraOut[static_cast<size_t>(i)];
+        for (uint32_t c = 0; c < widthOf(Vst::kOutput, i); ++c) ptrs.push_back(inst->spare.data() + static_cast<size_t>(c) * maxFrames);
+        inst->outBuses[static_cast<size_t>(i)].numChannels = static_cast<int32>(ptrs.size());
+        inst->outBuses[static_cast<size_t>(i)].channelBuffers32 = ptrs.data();
+    }
+    if (ins > 0) {
+        inst->inBuses[0].numChannels = static_cast<int32>(inst->pluginIn);
+        inst->inBuses[0].channelBuffers32 = inst->inPtrs.data();
+    }
+    inst->outBuses[0].numChannels = static_cast<int32>(inst->pluginOut);
+    inst->outBuses[0].channelBuffers32 = inst->outPtrs.data();
+
+    // Live audio: always playing, at 120 BPM in 4/4 (tempo-synced effects run as they would in a
+    // DAW that's playing; Faider has no tempo of its own).
+    inst->context.state = Vst::ProcessContext::kPlaying | Vst::ProcessContext::kTempoValid | Vst::ProcessContext::kTimeSigValid |
+                          Vst::ProcessContext::kProjectTimeMusicValid | Vst::ProcessContext::kContTimeValid;
+    inst->context.sampleRate = rate;
+    inst->context.tempo = 120.0;
+    inst->context.timeSigNumerator = 4;
+    inst->context.timeSigDenominator = 4;
+
     // Parameters in the plugin's own units where its mapping allows (see Mapping).
     if (inst->controller) {
         const int32 n = inst->controller->getParameterCount();
@@ -423,6 +505,14 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
         for (int32 i = 0; i < n; ++i) {
             Vst::ParameterInfo p{};
             if (inst->controller->getParameterInfo(i, p) != kResultOk) continue;
+            // Not a control: hidden ones, program changes, the plugin's own bypass (Faider's
+            // bypass does that), and ones that can't be automated (the thousands of "MIDI"
+            // placeholders some plugins declare so controllers can be mapped to them). Meters
+            // (read-only) stay.
+            const bool readOnly = (p.flags & Vst::ParameterInfo::kIsReadOnly) != 0;
+            if ((p.flags & (Vst::ParameterInfo::kIsHidden | Vst::ParameterInfo::kIsProgramChange | Vst::ParameterInfo::kIsBypass)) ||
+                (!readOnly && !(p.flags & Vst::ParameterInfo::kCanAutomate)))
+                continue;
             Mapping m;
             const int steps = p.stepCount > 0 && p.stepCount <= 4096 ? p.stepCount : 128;
             bool integral = p.stepCount > 0, rising = true, falling = true;
@@ -451,14 +541,17 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
             inst->units.push_back(m.plain ? utf8(p.units) : std::string());
             const auto def = static_cast<float>(m.toPlain(p.defaultNormalizedValue));
             inst->infos.push_back({p.id, nullptr, nullptr, lo, hi, std::clamp(def, lo, hi), flags});
-            inst->values.push_back(std::clamp(static_cast<float>(m.toPlain(inst->controller->getParamNormalized(p.id))), lo, hi));
             inst->mappings.push_back(std::move(m));
         }
+        inst->values = std::make_unique<std::atomic<float>[]>(inst->infos.size());
         for (size_t i = 0; i < inst->infos.size(); ++i) {
             inst->infos[i].name = inst->names[i].c_str();
             inst->infos[i].unit = inst->units[i].c_str();
+            inst->indexOf[inst->infos[i].id] = i;
+            inst->storeNormal(inst->infos[i].id, inst->controller->getParamNormalized(inst->infos[i].id));
         }
     }
+    if (!inst->values) inst->values = std::make_unique<std::atomic<float>[]>(1);
     return inst.release();
 }
 
@@ -481,22 +574,46 @@ void process(void* self, float* const* ch, uint32_t channels, uint32_t frames) {
     }
     frames = std::min(frames, inst->maxFrames);
     for (uint32_t p = 0; p < inst->pluginIn; ++p) std::memcpy(inst->inPtrs[p], ch[std::min(p, channels - 1)], sizeof(float) * frames);
-    Vst::AudioBusBuffers in{}, out{};
-    in.numChannels = static_cast<int32>(inst->pluginIn);
-    in.channelBuffers32 = inst->inPtrs.data();
-    out.numChannels = static_cast<int32>(inst->pluginOut);
-    out.channelBuffers32 = inst->outPtrs.data();
+
+    // Knobs turned in the plugin's window since the last block.
+    const uint32_t end = inst->editWrite.load(std::memory_order_acquire);
+    for (uint32_t r = inst->editRead.load(std::memory_order_relaxed); r != end; ++r) {
+        const auto& e = inst->edits[r % Instance::kEdits];
+        int32 index = 0;
+        if (Vst::IParamValueQueue* q = inst->changes.addParameterData(e.id, index)) q->addPoint(0, e.normal, index);
+    }
+    inst->editRead.store(end, std::memory_order_release);
+
+    for (auto& b : inst->inBuses) b.silenceFlags = b.channelBuffers32 == inst->inPtrs.data() ? 0 : ~0ull;
+    for (auto& b : inst->outBuses) b.silenceFlags = 0;
     Vst::ProcessData data{};
     data.processMode = Vst::kRealtime;
     data.symbolicSampleSize = Vst::kSample32;
     data.numSamples = static_cast<int32>(frames);
-    data.numInputs = inst->pluginIn ? 1 : 0;
-    data.numOutputs = 1;
-    data.inputs = inst->pluginIn ? &in : nullptr;
-    data.outputs = &out;
+    data.numInputs = static_cast<int32>(inst->inBuses.size());
+    data.numOutputs = static_cast<int32>(inst->outBuses.size());
+    data.inputs = inst->inBuses.empty() ? nullptr : inst->inBuses.data();
+    data.outputs = inst->outBuses.data();
     data.inputParameterChanges = &inst->changes;
+    inst->outChanges.clear();
+    data.outputParameterChanges = &inst->outChanges;
+    data.processContext = &inst->context;
     const tresult result = inst->processor->process(data);
     inst->changes.clear();
+
+    // Time moves on (a beat is half a second at 120 BPM).
+    inst->context.projectTimeSamples += frames;
+    inst->context.continousTimeSamples += frames;
+    inst->context.projectTimeMusic = static_cast<double>(inst->context.projectTimeSamples) / inst->context.sampleRate * 2.0;
+    inst->context.barPositionMusic = std::floor(inst->context.projectTimeMusic / 4.0) * 4.0;
+
+    // What the plugin reports back (meters, mostly).
+    for (int32 i = 0; i < inst->outChanges.getParameterCount(); ++i) {
+        Vst::IParamValueQueue* q = inst->outChanges.getParameterData(i);
+        int32 offset = 0;
+        Vst::ParamValue v = 0.0;
+        if (q && q->getPointCount() > 0 && q->getPoint(q->getPointCount() - 1, offset, v) == kResultOk) inst->storeNormal(q->getParameterId(), v);
+    }
     if (result != kResultOk) return;  // (the sound passes as it came)
     for (uint32_t c = 0; c < channels; ++c) std::memcpy(ch[c], inst->outPtrs[std::min(c, inst->pluginOut - 1)], sizeof(float) * frames);
 }
@@ -511,19 +628,17 @@ int paramInfo(const void* self, uint32_t index, faider_param_info* out) {
 }
 float getParam(const void* self, uint32_t id) {
     const auto* inst = static_cast<const Instance*>(self);
-    for (size_t i = 0; i < inst->infos.size(); ++i)
-        if (inst->infos[i].id == id) return inst->values[i];
-    return 0.0f;
+    auto it = inst->indexOf.find(id);
+    return it == inst->indexOf.end() ? 0.0f : inst->values[it->second].load(std::memory_order_relaxed);
 }
 void setParam(void* self, uint32_t id, float value) {
     auto* inst = static_cast<Instance*>(self);
-    for (size_t i = 0; i < inst->infos.size(); ++i) {
-        if (inst->infos[i].id != id) continue;
-        inst->values[i] = value;
-        int32 index = 0;
-        if (Vst::IParamValueQueue* q = inst->changes.addParameterData(id, index)) q->addPoint(0, inst->mappings[i].toNormal(value), index);
-        return;
-    }
+    auto it = inst->indexOf.find(id);
+    if (it == inst->indexOf.end()) return;
+    const size_t i = it->second;
+    inst->values[i].store(value, std::memory_order_relaxed);
+    int32 index = 0;
+    if (Vst::IParamValueQueue* q = inst->changes.addParameterData(id, index)) q->addPoint(0, inst->mappings[i].toNormal(value), index);
 }
 
 // ---- state, text, editor ----
@@ -568,9 +683,7 @@ int loadState(void* self, const void* data, uint32_t size) {
         component->seek(0, IBStream::kIBSeekSet, nullptr);
         inst->controller->setComponentState(component);
         if (inst->separateController && !controller->data.empty()) inst->controller->setState(controller);
-        for (size_t i = 0; i < inst->infos.size(); ++i)
-            inst->values[i] = std::clamp(static_cast<float>(inst->mappings[i].toPlain(inst->controller->getParamNormalized(inst->infos[i].id))),
-                                         inst->infos[i].min_value, inst->infos[i].max_value);
+        for (const auto& info : inst->infos) inst->storeNormal(info.id, inst->controller->getParamNormalized(info.id));
     }
     if (ok) inst->latency = inst->processor->getLatencySamples();
     component->release();

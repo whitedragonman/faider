@@ -286,9 +286,68 @@ void realPlugins() {
             std::printf("  %s (%s): %u parameters, latency %u, finite %d\n", found.front().name.c_str(), found.front().vendor.c_str(),
                         stack.at(0).paramCount(), stack.latencyFrames(), finite);
             CHECK(finite);
+            // Its controls only: not the hidden, bypass or can't-automate ones (some plugins declare
+            // thousands of "MIDI" placeholders).
+            CHECK(stack.at(0).paramCount() < 500);
             ++loaded;
         }
     std::printf("real VST3 plugins run: %d\n", loaded);
+}
+
+// FAIDER_PLUGIN_SWEEP=1: every VST3 plugin here, each run on a sine for a second at its defaults;
+// what comes out against what went in (silent, unchanged, or changed), for finding plugins that
+// don't work. Nothing is opened on screen.
+void sweep() {
+    char opt[128] = {};
+    if (GetEnvironmentVariableA("FAIDER_PLUGIN_SWEEP", opt, sizeof opt) == 0) return;
+    const std::string only = std::string(opt) == "1" ? "" : opt;  // (else: only plugins whose name has this in it)
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    const std::string tool = here("faider-scan.exe");
+    hosts::Catalog catalog;
+    for (const auto& folder : hosts::standardFolders(Format::Vst3))
+        for (const auto& path : hosts::findPlugins(Format::Vst3, folder)) {
+            std::string error;
+            const auto found = hosts::scanOutOfProcess(Format::Vst3, path, tool, error);
+            for (const auto& info : found) {
+                if (!only.empty() && info.name.find(only) == std::string::npos) continue;
+                std::printf("SWEEP %s (%s)...\n", info.name.c_str(), path.c_str());
+                Stack stack(kRate, kBlock, 2);
+                if (stack.insert(0, catalog.add(info)) != LoadError::None) {
+                    std::printf("SWEEP %-28s wouldn't load\n", info.name.c_str());
+                    continue;
+                }
+                std::vector<float> l(kBlock), r(kBlock);
+                float* ch[2] = {l.data(), r.data()};
+                double in = 0.0, out = 0.0, diff = 0.0;
+                bool finite = true;
+                for (int b = 0; b < 200; ++b) {
+                    for (uint32_t i = 0; i < kBlock; ++i)
+                        l[i] = r[i] = 0.1f * static_cast<float>(std::sin(6.2831853 * 440.0 * (b * kBlock + i) / kRate));
+                    std::vector<float> dry = l;
+                    stack.process(ch, kBlock);
+                    if (b < 100) continue;  // (a second to settle)
+                    for (uint32_t i = 0; i < kBlock; ++i) {
+                        finite = finite && std::isfinite(l[i]) && std::isfinite(r[i]);
+                        in += dry[i] * dry[i];
+                        out += l[i] * l[i] + r[i] * r[i];
+                        diff += (l[i] - dry[i]) * (l[i] - dry[i]);
+                    }
+                }
+                if (!only.empty()) {  // (one plugin asked for: its parameters too)
+                    const auto& m = stack.at(0);
+                    for (uint32_t k = 0; k < m.paramCount(); ++k) {
+                        faider_param_info p{};
+                        if (m.paramInfo(k, p) && (k < 30 || k + 3 >= m.paramCount()))
+                            std::printf("  param %u id %u '%s' [%s] %g..%g flags %u\n", k, p.id, p.name, p.unit, p.min_value, p.max_value, p.flags);
+                    }
+                }
+                const double ratio = std::sqrt(out / (2.0 * in));
+                std::printf("SWEEP %-28s out/in %.3f  changed %.3f  finite %d  latency %u  params %u\n", info.name.c_str(), ratio,
+                            std::sqrt(diff / in), finite, stack.latencyFrames(), stack.at(0).paramCount());
+            }
+            std::printf("SWEEP %s unloaded\n", path.c_str());
+        }
+    std::printf("SWEEP done\n");
 }
 
 void extensions() {
@@ -365,6 +424,7 @@ int main() {
     outOfProcess();
     extensions();
     realPlugins();
+    sweep();
     editors();
     return finish("PluginHostTest");
 }
