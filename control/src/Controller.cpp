@@ -1878,6 +1878,15 @@ bool isMicNode(const graph::Node& n) {
 bool isCable(const std::string& name, bool playback) {
     return lower(name).rfind(playback ? "cable input" : "cable output", 0) == 0;
 }
+// A VR headset's sound or mic, by its name or its hardware's: there only while its software runs
+// (SteamVR, the Oculus app), so not to be taken for gone.
+bool isVr(const std::string& text) {
+    const std::string t = lower(text);
+    for (const char* w : {"valve", "hmd", "oculus", "rift", "quest", "vive", "htc vr", "pimax", "varjo", "bigscreen", "mixed reality",
+                          "hp reverb", "pico", "steamvr"})
+        if (t.find(w) != std::string::npos) return true;
+    return false;
+}
 }  // namespace
 
 // What could stop the mix from working, each with what fixes it (commands this protocol runs).
@@ -2079,6 +2088,7 @@ Json Controller::followDevices() {
         if (k.empty() || k == "default" || k == "master" || k == "pads" || k == "tape" || k.rfind("app:", 0) == 0) return {};
         return k;
     };
+    for (const auto& d : list) deviceNames_[d.id] = d.name + "\n" + d.adapter;  // (remembered: a headset off isn't listed)
     auto gone = [&](const std::string& id) {
         for (const auto& d : list)
             if (d.id == id) return !d.present && d.enabled;  // (switched off on purpose: not gone)
@@ -2091,7 +2101,7 @@ Json Controller::followDevices() {
     {
         const auto& g = engine_.graph();
         for (const auto& n : g.nodes())
-            if (const std::string id = deviceOf(n); !id.empty() && gone(id)) {
+            if (const std::string id = deviceOf(n); !id.empty() && gone(id) && !isVr(n.name) && !isVr(deviceNames_[id])) {
                 const auto it = deviceGoneSince_.find(id);
                 since[id] = it == deviceGoneSince_.end() ? now : it->second;
             }

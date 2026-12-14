@@ -61,7 +61,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   the devices. One connected while Faider runs gets a strip (a recording device a source and channel
   into the mic cable, a playback device an output fed what the first output is; VB-CABLE none). A
   source or output whose device has been unplugged or missing for 30 s is deleted, with the channel
-  a missing source fed (undo brings it back). A device switched off isn't missing.
+  a missing source fed (undo brings it back). A device switched off isn't missing, nor is a VR
+  headset (by its name or its hardware's: Valve, HMD, Oculus, Quest, Vive, Pimax...; there only while
+  SteamVR or its app runs).
 
 ### Plugins and extensions
 - Headphone EQ (dev.faider.headphone): preamp and ten bands; Headphone EQ... on an output's menu fills it

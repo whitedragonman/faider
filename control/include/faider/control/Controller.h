@@ -193,7 +193,8 @@ public:
     // With "autoDevices" on (the default; saved with the mix), the mix follows them: a device
     // connected while Faider runs gets a strip (a recording device a source and channel into the mic
     // cable, a playback device an output fed what the first output is), and a source or output whose
-    // device has gone (unplugged or not found; one switched off isn't gone) is deleted once it has
+    // device has gone (unplugged or not found; one switched off isn't gone; a VR headset's never is:
+    // it's there only while SteamVR or the like runs) is deleted once it has
     // been gone for the grace time (30 s), with the channel a gone source fed. Returns
     // {"added":[names],"removed":[names]} for what it did now (deletions also come from tick()).
     Json devicesChanged();
@@ -360,6 +361,7 @@ private:
     std::set<std::string> devicePresent_;  // ids present (and on) at the last look
     bool devicePresentKnown_ = false, followPending_ = true;
     std::map<std::string, std::chrono::steady_clock::time_point> deviceGoneSince_;  // ids a node uses
+    std::map<std::string, std::string> deviceNames_;  // id -> name and adapter, of every device seen
     std::chrono::steady_clock::time_point nextDeviceCheck_{};
     Json followDevices();
     std::set<std::string> appsSeen_, devicesSeen_;

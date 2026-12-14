@@ -1635,6 +1635,15 @@ void autoDevices() {
         if (d.id == "{usb}") d.present = d.enabled = false;
     CHECK(c.devicesChanged()["removed"].empty() && usbChannel.value && e.graph().find(usbChannel));
 
+    // A VR headset's mic (by its hardware's name): given a strip, but never deleted (it goes
+    // whenever SteamVR closes), even when it isn't listed at all.
+    backend.devices.push_back({"{vr}", "Headset Microphone", devices::Flow::Capture, true, true, "Valve VR Radio & HMD Mic"});
+    CHECK(c.devicesChanged()["added"] == Json::array({"Headset Microphone"}));
+    std::erase_if(backend.devices, [](const devices::DeviceInfo& d) { return d.id == "{vr}"; });
+    CHECK(c.devicesChanged()["removed"].empty() && idOf("Headset Microphone").value);
+    c.tick();
+    CHECK(idOf("Headset Microphone").value);
+
     // Within the grace time: kept, then deleted from tick once it's past.
     c.setDeviceGrace(std::chrono::milliseconds(300));
     for (auto& d : backend.devices)
