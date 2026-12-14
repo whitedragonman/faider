@@ -190,7 +190,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   sample rate and latency (applied with an administrator's approval). A new clock or buffer is used
   from the next start; Restart now does it at once. If the chosen clock can't start, Faider falls
   back to the default device, then the built-in clock, and says so.
-- Pads and Tape open from their source.
+- Pads and Tape open from their source. Tape is drawn as a cassette deck: the reels turn while it
+  plays and the tape moves across them along the playlist, the track on the cassette's label, a
+  minutes:seconds counter and a lamp, piano keys (eject adds files, play, pause, next, clear), the
+  playlist on the cassette's card.
 - Settings: one window with a page each (General, Audio, Devices, Plugins, MIDI), opened from the
   Tools menu at the page asked for. The settings file is written whole and then moved into place; a
   damaged one is set aside as settings.bad.json and the defaults are used.

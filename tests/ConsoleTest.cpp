@@ -1391,6 +1391,21 @@ void console() {
         CHECK(tape->items() == 0);
         tape->playButton().onClick();
         CHECK(model.lastError().empty());
+        CHECK(drawn(tape->createComponentSnapshot(tape->getLocalBounds())) > 0.05f);
+        if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+            auto save = [&](const char* name) {
+                PNGImageFormat png;
+                FileOutputStream out(File(folder).getChildFile(name));
+                out.setPosition(0);
+                out.truncate();
+                png.writeImageToStream(tape->createComponentSnapshot(tape->getLocalBounds()), out);
+            };
+            save("tape-empty.png");
+            tape->show(control::Json{{"playlist", {"C:\\Music\\Night Drive.mp3", "C:\\Music\\Lo-fi Rain.flac", "C:\\Music\\Outro.wav"}},
+                                     {"playing", true}, {"current", 1}, {"position", 83.0}});
+            CHECK(tape->items() == 3);
+            save("tape.png");
+        }
     }
     popout.reset();
 

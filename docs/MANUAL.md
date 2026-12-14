@@ -140,6 +140,8 @@ Sections, pan, solo, recording, the Sections list, adding and routing are in Pro
 | Pads | 64 pads, each with a sound file, played from the desk, a hotkey, OSC or a macro |
 | Tape | A gapless playlist of any files Windows can play |
 
+**Tape** looks like a cassette deck: the track playing is on the cassette's label, the reels turn while it plays, the counter shows how far into the track it is, and the playlist is on the card below. The keys are **Add files** (eject), **Play**, **Pause**, **Next** and **Clear**.
+
 Pads and Tape open their controls from the source, each in a window of its own: it stays open beside a game or OBS, opens where it was last, and closes when the source is removed.
 
 ### Pads

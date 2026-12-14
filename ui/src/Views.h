@@ -522,7 +522,10 @@ private:
     juce::TextButton hotkey_, fromReplay_;
 };
 
-// Tape: one Tape source's playlist and its transport (it opens from the source on the desk).
+// Tape: one Tape source's playlist and its transport (it opens from the source on the desk), drawn
+// as a cassette deck: the cassette behind its window (reels turning while it plays, the tape moving
+// from one reel to the other along the playlist, the track on its label), a counter and a lamp, piano
+// keys (eject adds files, play, pause, next, clear), and the playlist on the cassette's card.
 class TapeView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
     TapeView(Model& model, uint32_t node);
@@ -533,23 +536,33 @@ public:
     juce::Button& playButton() { return play_; }
     size_t items() const { return items_.size(); }
     uint32_t node() const { return node_; }
+    // For checks and pictures: shown as if the tape said this ({"playlist","playing","current","position"}).
+    void show(const Json& tape);
 
 private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
-    void timerCallback() override {
-        if (isShowing()) refresh();  // (a page not on screen isn't read again: some reads are slow)
-    }
+    void timerCallback() override;
     void visibilityChanged() override {
         if (isShowing()) refresh();
     }
+    void paintCassette(juce::Graphics& g, juce::Rectangle<float> area) const;
+    void paintCounter(juce::Graphics& g, juce::Rectangle<float> area) const;
     Model& model_;
     uint32_t node_;
+    std::unique_ptr<juce::LookAndFeel> keys_;  // (before the keys: they let go of it first)
     juce::Label title_;
-    juce::TextButton add_{TRANS("Add files...")}, play_{TRANS("Play")}, pause_{TRANS("Pause")}, next_{TRANS("Next")}, clear_{TRANS("Clear")};
-    juce::Label position_;
+    juce::TextButton add_, play_, pause_, next_, clear_;
+    juce::Label warning_;
     std::vector<std::unique_ptr<juce::Label>> items_;
     std::string shape_;
     std::unique_ptr<juce::FileChooser> chooser_;
+    bool playing_ = false;
+    int current_ = -1, ticks_ = 0;
+    size_t count_ = 0;
+    double position_ = 0.0;
+    float reel_ = 0.0f;  // the reels' turn (radians)
+    juce::String label_;  // on the cassette: the track heard
+    juce::Rectangle<int> window_, counter_, lamp_, card_;
 };
 // What the Audio tool reads and changes on this machine (the console's start gives the real one,
 // on Windows; checks give a stand-in).

@@ -2096,7 +2096,7 @@ void MixerView::openPlayer(uint32_t node) {
         content->setSize(840, 580);
     } else if (n->value("device", "") == "tape") {
         content = std::make_unique<TapeView>(model_, node);
-        content->setSize(620, 420);
+        content->setSize(640, 520);
     } else {
         return;
     }
@@ -3378,8 +3378,83 @@ void PadsView::resized() {
 }
 void PadsView::paint(Graphics& g) { g.fillAll(colours::background); }
 
-TapeView::TapeView(Model& model, uint32_t source) : model_(model), node_(source) {
+namespace {
+// The deck's own colours: brushed metal, a smoked window, the cassette, its paper.
+const Colour kMetalTop{0xff3b3e44}, kMetalBottom{0xff222428}, kShell{0xff2a2725}, kPaper{0xffefe7d3}, kRule{0xffd2c4a0},
+    kInk{0xff24252b}, kTape{0xff3d2b20}, kHub{0xffdcd9d2}, kKey{0xffc9cdd3}, kRed{0xffb4463e};
+
+// The transport's keys: piano keys in a slot, each with its symbol and name, sunk while held down
+// or while it holds (its toggle state: play while playing, pause while paused).
+struct DeckKeys : LookAndFeel_V4 {
+    static Rectangle<float> face(Button& b, bool sunk) {
+        return b.getLocalBounds().toFloat().reduced(4.0f).withTrimmedTop(sunk ? 4.0f : 0.0f).withTrimmedBottom(sunk ? 0.0f : 4.0f);
+    }
+    void drawButtonBackground(Graphics& g, Button& b, const Colour&, bool over, bool down) override {
+        const bool sunk = down || b.getToggleState();
+        const auto slot = b.getLocalBounds().toFloat().reduced(1.0f);
+        g.setColour(Colours::black.withAlpha(0.65f));
+        g.fillRoundedRectangle(slot, 4.0f);
+        const auto key = face(b, sunk);
+        Colour top = b.getComponentID() == "clear" ? kRed : kKey;
+        if (!b.isEnabled()) top = top.withMultipliedSaturation(0.3f).darker(0.5f);
+        else if (over && !sunk) top = top.brighter(0.08f);
+        if (!sunk) {  // (its front edge, while it's up)
+            g.setColour(top.darker(0.7f));
+            g.fillRoundedRectangle(key.translated(0.0f, 4.0f), 3.0f);
+        }
+        g.setGradientFill(ColourGradient(top.brighter(0.18f), 0.0f, key.getY(), top.darker(0.22f), 0.0f, key.getBottom(), false));
+        g.fillRoundedRectangle(key, 3.0f);
+        g.setColour(Colours::white.withAlpha(sunk ? 0.12f : 0.4f));
+        g.drawHorizontalLine(roundToInt(key.getY()) + 1, key.getX() + 3.0f, key.getRight() - 3.0f);
+    }
+    void drawButtonText(Graphics& g, TextButton& b, bool, bool down) override {
+        auto r = face(b, down || b.getToggleState()).reduced(4.0f, 3.0f);
+        const String id = b.getComponentID();
+        Colour ink = id == "clear" ? Colour(0xfff6ebe9) : kInk;
+        if (!b.isEnabled()) ink = ink.withAlpha(0.35f);
+        g.setColour(ink);
+        auto name = r.removeFromBottom(13.0f);
+        g.setFont(FontOptions(10.0f, Font::bold));
+        g.drawFittedText(b.getTitle().toUpperCase(), name.toNearestInt(), Justification::centred, 1);
+        const auto c = r.getCentre();
+        const float u = std::min(r.getWidth(), r.getHeight()) * 0.2f;
+        Path p;
+        auto triangle = [&](float x) { p.addTriangle(x - u * 0.6f, c.y - u, x - u * 0.6f, c.y + u, x + u * 0.9f, c.y); };
+        if (id == "play") {
+            triangle(c.x);
+        } else if (id == "pause") {
+            p.addRectangle(c.x - u * 0.8f, c.y - u, u * 0.55f, u * 2.0f);
+            p.addRectangle(c.x + u * 0.25f, c.y - u, u * 0.55f, u * 2.0f);
+        } else if (id == "next") {
+            triangle(c.x - u * 0.9f);
+            triangle(c.x + u * 0.4f);
+            p.addRectangle(c.x + u * 1.35f, c.y - u, u * 0.35f, u * 2.0f);
+        } else if (id == "eject") {
+            p.addTriangle(c.x - u * 1.1f, c.y + u * 0.15f, c.x + u * 1.1f, c.y + u * 0.15f, c.x, c.y - u * 1.0f);
+            p.addRectangle(c.x - u * 1.1f, c.y + u * 0.5f, u * 2.2f, u * 0.45f);
+        } else {
+            Path cross;
+            cross.startNewSubPath(c.x - u * 0.8f, c.y - u * 0.8f);
+            cross.lineTo(c.x + u * 0.8f, c.y + u * 0.8f);
+            cross.startNewSubPath(c.x + u * 0.8f, c.y - u * 0.8f);
+            cross.lineTo(c.x - u * 0.8f, c.y + u * 0.8f);
+            PathStrokeType(u * 0.42f, PathStrokeType::mitered, PathStrokeType::square).createStrokedPath(p, cross);
+        }
+        g.fillPath(p);
+    }
+};
+
+void screw(Graphics& g, float x, float y, float r) {
+    g.setGradientFill(ColourGradient(Colour(0xffa9aeb5), x - r, y - r, Colour(0xff55595f), x + r, y + r, false));
+    g.fillEllipse(x - r, y - r, r * 2.0f, r * 2.0f);
+    g.setColour(Colour(0xff2e3034));
+    g.drawLine(x - r * 0.7f, y + r * 0.3f, x + r * 0.7f, y - r * 0.3f, std::max(1.0f, r * 0.3f));
+}
+}  // namespace
+
+TapeView::TapeView(Model& model, uint32_t source) : model_(model), node_(source), keys_(std::make_unique<DeckKeys>()) {
     titleOf(model_, node_, title_);
+    title_.setColour(Label::textColourId, Colour(0xffcfd2d7));
     auto send = [this](const char* cmd) { model_.run(Json{{"cmd", cmd}, {"node", node()}}); refresh(); };
     play_.onClick = [send] { send("tapePlay"); };
     pause_.onClick = [send] { send("tapePause"); };
@@ -3394,57 +3469,258 @@ TapeView::TapeView(Model& model, uint32_t source) : model_(model), node_(source)
                                   refresh();
                               });
     };
-    position_.setColour(Label::textColourId, colours::accent);
-    for (Component* c : std::initializer_list<Component*>{&title_, &add_, &play_, &pause_, &next_, &clear_, &position_}) addAndMakeVisible(c);
+    const std::pair<TextButton*, std::pair<const char*, String>> keys[] = {{&add_, {"eject", TRANS("Add files...")}},
+                                                                           {&play_, {"play", TRANS("Play")}},
+                                                                           {&pause_, {"pause", TRANS("Pause")}},
+                                                                           {&next_, {"next", TRANS("Next")}},
+                                                                           {&clear_, {"clear", TRANS("Clear")}}};
+    for (const auto& [b, what] : keys) {
+        b->setComponentID(what.first);
+        b->setTitle(what.second);
+        b->setTooltip(what.second);
+        b->setLookAndFeel(keys_.get());
+        addAndMakeVisible(*b);
+    }
+    warning_.setColour(Label::textColourId, Colour(0xffe8a64a));
+    warning_.setFont(FontOptions(12.0f));
+    warning_.setJustificationType(Justification::topLeft);
+    addAndMakeVisible(title_);
+    addAndMakeVisible(warning_);
     model_.addChangeListener(this);
     refresh();
-    startTimer(250);
+    startTimer(33);
 }
 
-TapeView::~TapeView() { model_.removeChangeListener(this); }
+TapeView::~TapeView() {
+    model_.removeChangeListener(this);
+    for (Button* b : {&add_, &play_, &pause_, &next_, &clear_}) b->setLookAndFeel(nullptr);
+}
+
+void TapeView::timerCallback() {
+    if (!isShowing()) return;  // (a page not on screen isn't read again: some reads are slow)
+    if (++ticks_ % 8 == 0) refresh();
+    if (playing_) {
+        reel_ = std::fmod(reel_ + 0.11f, MathConstants<float>::twoPi);
+        repaint(window_);
+    }
+}
 
 void TapeView::refresh() {
     const bool there = model_.node(node_).has_value();
     for (Button* b : {&add_, &play_, &pause_, &next_, &clear_}) b->setEnabled(there);
     if (!there) {
-        items_.clear();
-        shape_.clear();
-        position_.setText({}, dontSendNotification);
+        show(Json{{"playlist", Json::array()}});
         return;
     }
-    const Json t = model_.controller().handle(Json{{"cmd", "tape"}, {"node", node()}});
+    show(model_.controller().handle(Json{{"cmd", "tape"}, {"node", node()}}));
+}
+
+void TapeView::show(const Json& t) {
     const Json list = t.value("playlist", Json::array());
-    const int current = t.value("current", -1);
-    const std::string shape = list.dump() + std::to_string(current);
+    playing_ = t.value("playing", false);
+    current_ = t.value("current", -1);
+    count_ = list.size();
+    position_ = t.value("position", 0.0);
+    play_.setToggleState(playing_, dontSendNotification);
+    pause_.setToggleState(!playing_ && current_ >= 0, dontSendNotification);
+    label_ = current_ >= 0 && static_cast<size_t>(current_) < list.size()
+                 ? File(String::fromUTF8(list[static_cast<size_t>(current_)].get<std::string>().c_str())).getFileNameWithoutExtension()
+                 : String();
+    warning_.setText(t.contains("warning") ? str(t, "warning") : String(), dontSendNotification);
+    const std::string shape = list.dump() + std::to_string(current_);
     if (shape != shape_) {
         shape_ = shape;
         items_.clear();
         for (size_t i = 0; i < list.size(); ++i) {
             auto label = std::make_unique<Label>();
+            const bool now = static_cast<int>(i) == current_;
             label->setText(String(static_cast<int>(i) + 1) + ".  " + File(String::fromUTF8(list[i].get<std::string>().c_str())).getFileName(),
                            dontSendNotification);
-            label->setColour(Label::textColourId, static_cast<int>(i) == current ? colours::accent : colours::text);
+            label->setFont(FontOptions(14.0f, now ? Font::bold : Font::plain));
+            label->setColour(Label::textColourId, now ? kRed : kInk);
             addAndMakeVisible(*label);
             items_.push_back(std::move(label));
         }
         resized();
     }
-    const double pos = t.value("position", 0.0);
-    position_.setText((t.value("playing", false) ? TRANS("Playing") : TRANS("Stopped")) + "  " + String(static_cast<int>(pos) / 60) + ":" +
-                          String(static_cast<int>(pos) % 60).paddedLeft('0', 2) + (t.contains("warning") ? "   " + str(t, "warning") : String()),
-                      dontSendNotification);
+    repaint();
 }
 
 void TapeView::resized() {
-    auto b = getLocalBounds().reduced(8);
-    title_.setBounds(b.removeFromTop(28));
-    auto top = b.removeFromTop(30);
-    for (Button* x : {&add_, &play_, &pause_, &next_, &clear_}) x->setBounds(top.removeFromLeft(110).reduced(3, 0));
-    position_.setBounds(b.removeFromTop(28));
-    for (auto& l : items_) l->setBounds(b.removeFromTop(24));
+    auto b = getLocalBounds().reduced(20, 16);
+    title_.setBounds(b.removeFromTop(26));
+    b.removeFromTop(6);
+    auto deck = b.removeFromTop(196);
+    window_ = deck.removeFromLeft(roundToInt(deck.getWidth() * 0.7f));
+    deck.removeFromLeft(16);
+    counter_ = deck.removeFromTop(58);
+    deck.removeFromTop(10);
+    lamp_ = deck.removeFromTop(22);
+    deck.removeFromTop(6);
+    warning_.setBounds(deck);
+    b.removeFromTop(14);
+    auto keys = b.removeFromTop(66);
+    const int w = (keys.getWidth() - 24) / 5;
+    for (Button* x : {&add_, &play_, &pause_, &next_}) x->setBounds(keys.removeFromLeft(w));
+    keys.removeFromLeft(24);  // (clear, apart from the transport)
+    clear_.setBounds(keys);
+    b.removeFromTop(14);
+    card_ = b;
+    auto rows = card_.reduced(18, 10).withTrimmedLeft(16);
+    for (auto& l : items_) {
+        l->setVisible(rows.getHeight() >= 22);
+        l->setBounds(rows.removeFromTop(22));
+    }
 }
 
-void TapeView::paint(Graphics& g) { g.fillAll(colours::background); }
+void TapeView::paintCassette(Graphics& g, Rectangle<float> w) const {
+    // The window: smoked glass, the cassette behind it.
+    g.setColour(Colour(0xff08090a));
+    g.fillRoundedRectangle(w, 7.0f);
+    auto shell = w.reduced(12.0f, 10.0f);
+    g.setGradientFill(ColourGradient(kShell.brighter(0.1f), 0.0f, shell.getY(), kShell.darker(0.3f), 0.0f, shell.getBottom(), false));
+    g.fillRoundedRectangle(shell, 7.0f);
+    // The head opening along the bottom.
+    const float hw = shell.getWidth() * 0.6f, hh = shell.getHeight() * 0.15f, cx = shell.getCentreX();
+    Path head;
+    head.addQuadrilateral(cx - hw / 2, shell.getBottom(), cx + hw / 2, shell.getBottom(), cx + hw / 2 - hh, shell.getBottom() - hh, cx - hw / 2 + hh,
+                          shell.getBottom() - hh);
+    g.setColour(kShell.brighter(0.2f));
+    g.fillPath(head);
+    for (float x : {cx - hw * 0.3f, cx + hw * 0.3f}) {
+        g.setColour(Colour(0xff111111));
+        g.fillEllipse(x - 3.0f, shell.getBottom() - hh * 0.55f - 3.0f, 6.0f, 6.0f);
+    }
+    for (float x : {shell.getX() + 8.0f, shell.getRight() - 8.0f})
+        for (float y : {shell.getY() + 8.0f, shell.getBottom() - 8.0f}) screw(g, x, y, 3.5f);
+    // The label: the track's name, a stripe, a side.
+    auto label = shell.reduced(shell.getWidth() * 0.07f, 0.0f).withTrimmedTop(shell.getHeight() * 0.07f);
+    label.setHeight(shell.getHeight() * 0.66f);
+    g.setColour(kPaper);
+    g.fillRoundedRectangle(label, 4.0f);
+    g.setColour(colours::accent.withAlpha(0.9f));
+    g.fillRect(label.getX(), label.getY() + label.getHeight() * 0.8f, label.getWidth(), label.getHeight() * 0.08f);
+    auto line = label.reduced(12.0f, 6.0f).removeFromTop(label.getHeight() * 0.22f);
+    g.setColour(kInk);
+    g.setFont(FontOptions(14.0f, Font::bold));
+    g.drawText("A", line.removeFromLeft(18.0f), Justification::centredLeft);
+    g.setFont(FontOptions(15.0f, Font::italic));
+    g.drawFittedText(label_, line.toNearestInt(), Justification::centredLeft, 1);
+    g.setColour(kRule);
+    g.drawHorizontalLine(roundToInt(line.getBottom()), label.getX() + 30.0f, label.getRight() - 12.0f);
+    // The tape window in the label: the reels, the tape going from the left one to the right one
+    // along the playlist.
+    auto mid = label.withTrimmedTop(label.getHeight() * 0.28f);
+    mid.setHeight(label.getHeight() * 0.5f);
+    mid = mid.reduced(label.getWidth() * 0.1f, 0.0f);
+    g.setColour(Colour(0xff151515));
+    g.fillRoundedRectangle(mid, mid.getHeight() / 2);
+    const float r = mid.getHeight() * 0.5f, hub = r * 0.42f;
+    const Point<float> left{mid.getX() + r, mid.getCentreY()}, right{mid.getRight() - r, mid.getCentreY()};
+    const float done = count_ && current_ >= 0 ? jlimit(0.0f, 1.0f, (static_cast<float>(current_) + 0.5f) / static_cast<float>(count_)) : 0.0f;
+    auto pack = [&](Point<float> c, float amount) {
+        const float pr = count_ ? hub * 1.2f + (r * 0.97f - hub * 1.2f) * amount : hub * 1.05f;
+        g.setColour(kTape);
+        g.fillEllipse(c.x - pr, c.y - pr, pr * 2, pr * 2);
+        g.setColour(kTape.brighter(0.25f));
+        g.drawEllipse(c.x - pr * 0.8f, c.y - pr * 0.8f, pr * 1.6f, pr * 1.6f, 0.6f);
+    };
+    pack(left, 1.0f - done);
+    pack(right, done);
+    if (count_) {  // (the tape between them, along the bottom)
+        g.setColour(kTape.darker(0.2f));
+        g.fillRect(left.x, mid.getBottom() - 4.0f, right.x - left.x, 2.5f);
+    }
+    for (const auto& c : {left, right}) {
+        g.setColour(kHub);
+        g.fillEllipse(c.x - hub, c.y - hub, hub * 2, hub * 2);
+        g.setColour(Colour(0xff151515));
+        g.fillEllipse(c.x - hub * 0.66f, c.y - hub * 0.66f, hub * 1.32f, hub * 1.32f);
+        for (int i = 0; i < 6; ++i) {
+            Path tooth;
+            tooth.addRectangle(-hub * 0.11f, -hub * 0.7f, hub * 0.22f, hub * 0.26f);
+            g.setColour(kHub);
+            g.fillPath(tooth, AffineTransform::rotation(reel_ + static_cast<float>(i) * MathConstants<float>::pi / 3.0f).translated(c));
+        }
+    }
+    // The glass: a sheen across it.
+    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.07f), w.getX(), w.getY(), Colours::transparentWhite, w.getX() + w.getWidth() * 0.5f,
+                                     w.getBottom(), false));
+    g.fillRoundedRectangle(w, 7.0f);
+    g.setColour(Colours::black);
+    g.drawRoundedRectangle(w, 7.0f, 2.0f);
+}
+
+void TapeView::paintCounter(Graphics& g, Rectangle<float> area) const {
+    // Number drums, minutes and seconds into the track.
+    const int secs = static_cast<int>(position_);
+    const String digits = String(std::min(99, secs / 60)).paddedLeft('0', 2) + String(secs % 60).paddedLeft('0', 2);
+    g.setColour(Colours::black);
+    g.fillRoundedRectangle(area, 4.0f);
+    auto drums = area.reduced(6.0f, 6.0f);
+    const float gap = 10.0f, cell = (drums.getWidth() - gap) / 4.0f;
+    for (int i = 0; i < 4; ++i) {
+        if (i == 2) {  // (the colon, in the gap)
+            const auto colon = drums.removeFromLeft(gap);
+            g.setColour(Colour(0xffd8d8d8));
+            g.fillEllipse(colon.getCentreX() - 2.0f, colon.getCentreY() - 8.0f, 4.0f, 4.0f);
+            g.fillEllipse(colon.getCentreX() - 2.0f, colon.getCentreY() + 4.0f, 4.0f, 4.0f);
+        }
+        auto d = drums.removeFromLeft(cell).reduced(1.5f, 0.0f);
+        ColourGradient drum(Colour(0xff0b0b0b), 0.0f, d.getY(), Colour(0xff0b0b0b), 0.0f, d.getBottom(), false);
+        drum.addColour(0.5, Colour(0xff2c2c2c));
+        g.setGradientFill(drum);
+        g.fillRect(d);
+        g.setColour(Colour(0xfff1f1f1));
+        g.setFont(FontOptions(d.getHeight() * 0.72f, Font::bold));
+        g.drawText(digits.substring(i, i + 1), d, Justification::centred);
+    }
+}
+
+void TapeView::paint(Graphics& g) {
+    g.fillAll(colours::background);
+    // The deck: brushed metal, screwed down.
+    const auto body = getLocalBounds().toFloat().reduced(4.0f);
+    g.setGradientFill(ColourGradient(kMetalTop, 0.0f, body.getY(), kMetalBottom, 0.0f, body.getBottom(), false));
+    g.fillRoundedRectangle(body, 8.0f);
+    Random grain(7);
+    for (float y = body.getY() + 3.0f; y < body.getBottom() - 3.0f; y += 2.0f) {
+        g.setColour(Colours::white.withAlpha(0.01f + grain.nextFloat() * 0.025f));
+        g.drawHorizontalLine(static_cast<int>(y), body.getX() + 6.0f, body.getRight() - 6.0f);
+    }
+    g.setColour(Colours::black.withAlpha(0.8f));
+    g.drawRoundedRectangle(body, 8.0f, 1.5f);
+    for (float x : {body.getX() + 11.0f, body.getRight() - 11.0f})
+        for (float y : {body.getY() + 11.0f, body.getBottom() - 11.0f}) screw(g, x, y, 4.5f);
+
+    paintCassette(g, window_.toFloat());
+    paintCounter(g, counter_.toFloat());
+
+    // The lamp: green while it plays, amber while paused, dark with nothing on it.
+    const auto lamp = lamp_.toFloat();
+    const Colour lit = playing_ ? colours::good : current_ >= 0 ? colours::warn : Colour(0xff3a3c40);
+    const Rectangle<float> bulb(lamp.getX() + 2.0f, lamp.getCentreY() - 6.0f, 12.0f, 12.0f);
+    if (playing_ || current_ >= 0) {
+        g.setColour(lit.withAlpha(0.3f));
+        g.fillEllipse(bulb.expanded(4.0f));
+    }
+    g.setColour(lit);
+    g.fillEllipse(bulb);
+    g.setColour(Colours::black.withAlpha(0.6f));
+    g.drawEllipse(bulb, 1.0f);
+    g.setColour(Colour(0xffcfd2d7));
+    g.setFont(FontOptions(12.0f, Font::bold));
+    g.drawText((playing_ ? TRANS("Playing") : TRANS("Stopped")).toUpperCase(), lamp.withTrimmedLeft(22.0f), Justification::centredLeft);
+
+    // The card: the playlist, written on the cassette's paper insert.
+    const auto card = card_.toFloat();
+    g.setColour(kPaper);
+    g.fillRoundedRectangle(card, 4.0f);
+    g.setColour(kRule);
+    for (float y = card.getY() + 10.0f + 22.0f; y < card.getBottom() - 4.0f; y += 22.0f) g.drawHorizontalLine(static_cast<int>(y), card.getX() + 10.0f, card.getRight() - 10.0f);
+    g.setColour(kRed.withAlpha(0.5f));
+    g.drawVerticalLine(roundToInt(card.getX() + 30.0f), card.getY() + 4.0f, card.getBottom() - 4.0f);
+}
 
 // ---------------------------------------------------------------- AudioView
 
