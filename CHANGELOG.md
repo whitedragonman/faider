@@ -57,6 +57,11 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Sync: chosen devices, or all of them, kept at the clock's sample rate, and set again when they
   reconnect or something changes them (`rateSync`, `setRateSync`; saved with the mix).
 - Menus and the Devices page list connected devices only.
+- Devices > Auto (on by default; `autoDevices`, `setAutoDevices`; saved with the mix): the mix follows
+  the devices. One connected while Faider runs gets a strip (a recording device a source and channel
+  into the mic cable, a playback device an output fed what the first output is; VB-CABLE none). A
+  source or output whose device has been unplugged or missing for 30 s is deleted, with the channel
+  a missing source fed (undo brings it back). A device switched off isn't missing.
 
 ### Plugins and extensions
 - Headphone EQ (dev.faider.headphone): preamp and ten bands; Headphone EQ... on an output's menu fills it

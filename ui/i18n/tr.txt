@@ -237,6 +237,7 @@ countries: tr
 "Quit" = "Çık"
 "%1 Hz, %2 samples" = "%1 Hz, %2 örnek"
 "%1 plugins removed" = "%1 eklenti kaldırıldı"
+"%1 removed" = "%1 kaldırıldı"
 "%1 unavailable, using default (%2)" = "%1 kullanılamıyor, varsayılan kullanılıyor (%2)"
 "%1, %2 Hz, %3 samples" = "%1, %2 Hz, %3 örnek"
 "%1: %2 plugins added" = "%1: %2 eklenti eklendi"

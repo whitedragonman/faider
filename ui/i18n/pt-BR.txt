@@ -237,6 +237,7 @@ countries: br pt
 "Quit" = "Sair"
 "%1 Hz, %2 samples" = "%1 Hz, %2 amostras"
 "%1 plugins removed" = "%1 plugins removidos"
+"%1 removed" = "%1 removido"
 "%1 unavailable, using default (%2)" = "%1 indisponível, usando o padrão (%2)"
 "%1, %2 Hz, %3 samples" = "%1, %2 Hz, %3 amostras"
 "%1: %2 plugins added" = "%1: %2 plugins adicionados"

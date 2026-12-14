@@ -1186,6 +1186,14 @@ Json Controller::handleOne(const Json& request) {
             reply["devices"] = list;
             reply["errors"] = errors;
             reply["rate"] = static_cast<uint32_t>(std::lround(engine_.sampleRate()));
+        } else if (cmd == "autoDevices") {
+            reply["on"] = autoDevices_;
+        } else if (cmd == "setAutoDevices") {
+            autoDevices_ = field<bool>(request, "on");
+            deviceGoneSince_.clear();
+            devicePresentKnown_ = false;  // (from now: what's connected next)
+            followPending_ = true;
+            reply["on"] = autoDevices_;
         } else if (cmd == "setRateSync") {
             if (!devices_) return fail("device control isn't available");
             if (request.contains("all")) {
@@ -2045,6 +2053,111 @@ Json Controller::setup(const Json& request) {
     return reply;
 }
 
+// The mix following the devices (devicesChanged).
+Json Controller::followDevices() {
+    Json added = Json::array(), removed = Json::array();
+    auto result = [&] { return Json{{"added", added}, {"removed", removed}}; };
+    if (!devices_) return result();
+    const auto list = devices_->backend().list();
+    std::set<std::string> presentNow;
+    for (const auto& d : list)
+        if (d.present && d.enabled) presentNow.insert(d.id);
+    const bool knew = devicePresentKnown_;
+    const std::set<std::string> before = std::move(devicePresent_);
+    devicePresent_ = presentNow;
+    devicePresentKnown_ = true;
+    if (!autoDevices_ || list.empty()) {  // (an empty list: Windows didn't answer, not every device gone)
+        deviceGoneSince_.clear();
+        return result();
+    }
+    // The device a node is on: a source or output on a device of its own (not Windows' default,
+    // the clock's master, an app or Faider's players).
+    auto deviceOf = [](const graph::Node& n) -> std::string {
+        if (n.kind != NodeKind::Source && n.kind != NodeKind::Output) return {};
+        std::string k = n.deviceKey;
+        if (k.rfind("loopback:", 0) == 0) k = k.substr(9);
+        if (k.empty() || k == "default" || k == "master" || k == "pads" || k == "tape" || k.rfind("app:", 0) == 0) return {};
+        return k;
+    };
+    auto gone = [&](const std::string& id) {
+        for (const auto& d : list)
+            if (d.id == id) return !d.present && d.enabled;  // (switched off on purpose: not gone)
+        return true;  // (not found at all)
+    };
+
+    // Gone: timed from when it was first seen gone; deleted once that's past the grace time.
+    const auto now = std::chrono::steady_clock::now();
+    std::map<std::string, std::chrono::steady_clock::time_point> since;
+    {
+        const auto& g = engine_.graph();
+        for (const auto& n : g.nodes())
+            if (const std::string id = deviceOf(n); !id.empty() && gone(id)) {
+                const auto it = deviceGoneSince_.find(id);
+                since[id] = it == deviceGoneSince_.end() ? now : it->second;
+            }
+        deviceGoneSince_ = since;
+        Json edits = Json::array();
+        std::set<uint32_t> removing;
+        for (const auto& n : g.nodes()) {
+            const std::string id = deviceOf(n);
+            if (id.empty() || !since.count(id) || now - since[id] < deviceGrace_) continue;
+            if (removing.insert(n.id.value).second) removed.push_back(n.name);
+            if (n.kind == NodeKind::Source)  // (the channel it fed: nothing else can feed it)
+                for (const auto& e : g.edges())
+                    if (!e.key && e.from == n.id)
+                        if (const graph::Node* to = g.find(e.to); to && to->kind == NodeKind::Channel) removing.insert(to->id.value);
+        }
+        for (uint32_t id : removing) edits.push_back({{"op", "removeNode"}, {"id", id}});
+        if (!edits.empty() && !handle(Json{{"cmd", "apply"}, {"edits", edits}}).value("ok", false)) removed = Json::array();
+        std::erase_if(deviceGoneSince_, [&](const auto& kv) { return now - kv.second >= deviceGrace_; });
+    }
+
+    // Connected since the last look (not on the first: what was there when Faider started is
+    // already as the mix has it), not the mic cable, and not on a strip already.
+    if (!knew) return result();
+    for (const auto& d : list) {
+        if (!d.present || !d.enabled || before.count(d.id) || isCable(d.name, d.flow == devices::Flow::Render)) continue;
+        const auto& g = engine_.graph();
+        bool used = false;
+        for (const auto& n : g.nodes()) used |= deviceOf(n) == d.id;
+        if (used) continue;
+        uint32_t next = 1;
+        for (const auto& n : g.nodes()) next = std::max(next, n.id.value + 1);
+        Json edits = Json::array(), feeds = Json::array();
+        const uint32_t made = next;
+        if (d.flow == devices::Flow::Capture) {
+            const uint32_t source = next++, channel = next++;
+            edits.push_back({{"op", "addNode"}, {"id", source}, {"kind", "source"}, {"name", d.name}, {"device", d.id}});
+            edits.push_back({{"op", "addNode"}, {"id", channel}, {"kind", "channel"}, {"name", d.name}});
+            edits.push_back({{"op", "connect"}, {"from", source}, {"to", channel}});
+            for (const auto& n : g.nodes())  // (into the mic cable, as Setup does: not to your own ears)
+                if (n.kind == NodeKind::Output)
+                    for (const auto& c : list)
+                        if (c.id == n.deviceKey && isCable(c.name, true)) feeds.push_back({{"op", "connect"}, {"from", channel}, {"to", n.id.value}});
+        } else {
+            edits.push_back({{"op", "addNode"}, {"id", next}, {"kind", "output"}, {"name", d.name}, {"device", d.id}});
+            // Fed what the first output you listen on is (one that isn't the mic cable).
+            for (const auto& n : g.nodes()) {
+                if (n.kind != NodeKind::Output || deviceOf(n).empty()) continue;
+                bool cable = false;
+                for (const auto& c : list) cable |= c.id == deviceOf(n) && isCable(c.name, true);
+                if (cable) continue;
+                for (const auto& e : g.edges())
+                    if (!e.key && e.to == n.id) feeds.push_back({{"op", "connect"}, {"from", e.from.value}, {"to", next}});
+                break;
+            }
+        }
+        Json all = edits;
+        for (const Json& f : feeds) all.push_back(f);
+        bool ok = handle(Json{{"cmd", "apply"}, {"edits", all}}).value("ok", false);
+        if (!ok && !feeds.empty()) ok = handle(Json{{"cmd", "apply"}, {"edits", edits}}).value("ok", false);  // (unconnected, then)
+        if (!ok) continue;
+        if (d.flow == devices::Flow::Render) handle(Json{{"cmd", "setStack"}, {"node", made}, {"slots", "output"}});
+        added.push_back(d.name);
+    }
+    return result();
+}
+
 Controller::AppRule Controller::appRuleOf(const Json& j) const {
     AppRule r{lower(field<std::string>(j, "exe")), field<uint32_t>(j, "to")};
     if (r.exe.empty() || r.exe.size() > 260) throw std::runtime_error("an app rule needs the program (\"exe\")");
@@ -2342,6 +2455,13 @@ void Controller::tick() {
     glideStep();
     sendMeters();
     checkTriggers();
+    // The devices a new mix uses looked at once, then those gone every 2 s (gone long enough?).
+    if (followPending_ || (!deviceGoneSince_.empty() && std::chrono::steady_clock::now() >= nextDeviceCheck_)) {
+        followPending_ = false;
+        nextDeviceCheck_ = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        if (const Json c = followDevices(); !c["removed"].empty() || !c["added"].empty())
+            emit({{"event", "devices"}, {"added", c["added"]}, {"removed", c["removed"]}});
+    }
     runMacros();
     runDucks();
     engine_.refreshLatency();
@@ -2476,7 +2596,12 @@ void Controller::glideStep() {
     if (t >= 1.0) glides_.clear();
 }
 
-void Controller::devicesChanged() { emit({{"event", "devices"}}); }
+Json Controller::devicesChanged() {
+    followPending_ = false;
+    Json changes = followDevices();
+    emit({{"event", "devices"}, {"added", changes["added"]}, {"removed", changes["removed"]}});
+    return changes;
+}
 
 modifiers::Modifier* Controller::modifier(uint32_t node, uint32_t slot) const {
     auto stack = engine_.stackForControl(NodeId{node});
@@ -2525,6 +2650,7 @@ Json Controller::session() const {
     for (const auto& k : rateSync_)
         synced.push_back({{"id", k.id}, {"name", k.name}, {"flow", k.flow == devices::Flow::Render ? "playback" : "recording"}});
     s["rateSync"] = {{"all", rateSyncAll_}, {"devices", synced}};
+    s["autoDevices"] = autoDevices_;
     Json appRules = Json::array();
     for (const auto& r : appRules_) appRules.push_back({{"exe", r.exe}, {"to", r.to}});
     s["appRules"] = appRules;
@@ -2619,6 +2745,9 @@ std::string Controller::loadSession(const Json& s) {
         rateSync_.clear();
         const Json rateSync = s.value("rateSync", Json::object());
         rateSyncAll_ = rateSync.value("all", false);
+        autoDevices_ = s.value("autoDevices", true);
+        deviceGoneSince_.clear();
+        followPending_ = true;
         for (const Json& j : rateSync.value("devices", Json::array()))
             if (j.is_object() && (!j.value("id", "").empty() || !j.value("name", "").empty()))
                 rateSync_.push_back({j.value("id", ""), j.value("name", ""), j.value("flow", "") == "recording" ? devices::Flow::Capture : devices::Flow::Render});

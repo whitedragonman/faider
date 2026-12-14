@@ -237,6 +237,7 @@ countries: cn sg
 "Quit" = "退出"
 "%1 Hz, %2 samples" = "%1 Hz，%2 个采样"
 "%1 plugins removed" = "已移除 %1 个插件"
+"%1 removed" = "已移除 %1"
 "%1 unavailable, using default (%2)" = "%1 不可用，使用默认设备 (%2)"
 "%1, %2 Hz, %3 samples" = "%1，%2 Hz，%3 个采样"
 "%1: %2 plugins added" = "%1：已添加 %2 个插件"

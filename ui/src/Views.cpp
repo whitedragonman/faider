@@ -2615,6 +2615,9 @@ DevicesView::DevicesView(Model& model) : model_(model) {
         model_.run(Json{{"cmd", "setRateSync"}, {"all", syncAll_.getToggleState()}});
         refresh();
     };
+    auto_.setButtonText(TRANS("Auto"));
+    auto_.onClick = [this] { model_.run(Json{{"cmd", "setAutoDevices"}, {"on", auto_.getToggleState()}}); };
+    addAndMakeVisible(auto_);
     clockRate_.setColour(Label::textColourId, colours::dim);
     addAndMakeVisible(syncAll_);
     addAndMakeVisible(clockRate_);
@@ -2723,6 +2726,7 @@ void DevicesView::showSync() {
     const bool all = s.value("all", false);
     const Json chosen = s.value("devices", Json::array()), errors = s.value("errors", Json::object());
     syncAll_.setToggleState(all, dontSendNotification);
+    auto_.setToggleState(model_.controller().handle(Json{{"cmd", "autoDevices"}}).value("on", true), dontSendNotification);
     clockRate_.setText(String(s.value("rate", 0)) + " Hz", dontSendNotification);
     for (auto& r : rows_) {
         const bool on = all || std::find(chosen.begin(), chosen.end(), Json(r->id)) != chosen.end();
@@ -2737,6 +2741,7 @@ void DevicesView::resized() {
     auto top = getLocalBounds().reduced(8).removeFromTop(28);
     syncAll_.setBounds(top.removeFromLeft(110));
     clockRate_.setBounds(top.removeFromLeft(120));
+    auto_.setBounds(top.removeFromRight(80));
     viewport_.setBounds(getLocalBounds().reduced(8).withTrimmedTop(34));
     const int width = viewport_.getMaximumVisibleWidth();
     int y = 0;

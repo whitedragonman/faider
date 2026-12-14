@@ -237,6 +237,7 @@ countries: ja
 "Quit" = "終了"
 "%1 Hz, %2 samples" = "%1 Hz、%2 サンプル"
 "%1 plugins removed" = "%1 個のプラグインを削除"
+"%1 removed" = "%1 を削除しました"
 "%1 unavailable, using default (%2)" = "%1 は使用できません。既定を使用 (%2)"
 "%1, %2 Hz, %3 samples" = "%1、%2 Hz、%3 サンプル"
 "%1: %2 plugins added" = "%1: %2 個のプラグインを追加"

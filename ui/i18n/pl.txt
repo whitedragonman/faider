@@ -237,6 +237,7 @@ countries: pl
 "Quit" = "Zakończ"
 "%1 Hz, %2 samples" = "%1 Hz, %2 próbek"
 "%1 plugins removed" = "Usunięto wtyczki: %1"
+"%1 removed" = "Usunięto %1"
 "%1 unavailable, using default (%2)" = "%1 niedostępne, używane domyślne (%2)"
 "%1, %2 Hz, %3 samples" = "%1, %2 Hz, %3 próbek"
 "%1: %2 plugins added" = "%1: dodano wtyczki: %2"

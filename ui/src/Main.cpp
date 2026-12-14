@@ -319,7 +319,18 @@ public:
                 light_ = ui::Light::of(e);
                 showTrayLight(false);
                 sendLightMidi(false);
-            } else if (kind == "devices") log_.add("Devices changed");
+            } else if (kind == "devices") {
+                log_.add("Devices changed");
+                // The mix following them (Devices > Auto): strips added and deleted.
+                for (const auto& n : e.value("added", control::Json::array())) {
+                    log_.add("Strip added for " + String::fromUTF8(n.get<std::string>().c_str()));
+                    notice("devices", TRANS("%1 added").replace("%1", String::fromUTF8(n.get<std::string>().c_str())));
+                }
+                for (const auto& n : e.value("removed", control::Json::array())) {
+                    log_.add("Strip deleted: " + String::fromUTF8(n.get<std::string>().c_str()) + " (its device has gone)");
+                    notice("devices", TRANS("%1 removed").replace("%1", String::fromUTF8(n.get<std::string>().c_str())), true);
+                }
+            }
             else if (kind == "talkingMuted" && ui::settings::getInt("warnMutedTalk", 1) != 0) {
                 log_.add(text("name") + " is muted, but you're talking", true);
                 if (tray_) tray_->showInfoBubble(TRANS("Your mic is muted"), text("name"));  // (the window may be behind a game)

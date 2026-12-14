@@ -1582,6 +1582,86 @@ void echoCancelKey() {
     CHECK(!again.contains("key") && !e.graph().keyOf(graph::NodeId{id["Microphone"]}));
 }
 
+// The mix following the devices: one connected gets a strip, one gone (past the grace time) loses
+// its strip, one switched off keeps it; off ("autoDevices"), nothing moves; kept in the session.
+void autoDevices() {
+    engine::Engine e(48000.0, 256);
+    CableDevices backend;
+    devices::DeviceControl dc(backend);
+    control::Controller c(e, &dc);
+    c.setDeviceGrace(std::chrono::milliseconds(0));
+    CHECK(ok(c, {{"cmd", "autoDevices"}})["on"] == true);
+    ok(c, {{"cmd", "setup"}, {"listen", {"{spk}"}}, {"mics", {"{mic}"}}, {"cable", "{cin}"}, {"apps", {{{"exe", "game.exe"}}}}});
+    auto idOf = [&](const std::string& name) {
+        for (const auto& n : e.graph().nodes())
+            if (n.name == name) return n.id;
+        return graph::NodeId{};
+    };
+    CHECK(c.devicesChanged()["added"].empty());  // (what's there at the first look isn't new)
+    const size_t before = e.graph().nodes().size();
+
+    // A mic plugged in: a source and channel, into the mic cable.
+    backend.devices.push_back({"{usb}", "USB Mic", devices::Flow::Capture, true, true});
+    Json r = c.devicesChanged();
+    CHECK(r["added"] == Json::array({"USB Mic"}) && r["removed"].empty());
+    CHECK(e.graph().nodes().size() == before + 2);
+    const auto usbChannel = [&] {
+        for (const auto& n : e.graph().nodes())
+            if (n.kind == graph::NodeKind::Channel && n.name == "USB Mic") return n.id;
+        return graph::NodeId{};
+    }();
+    CHECK(e.graph().hasEdge(usbChannel, idOf("Mic for apps")));
+    CHECK(c.devicesChanged()["added"].empty());  // (once)
+
+    // Headphones plugged in: an output fed what the first output is (the game).
+    backend.devices.push_back({"{hp}", "USB Headset", devices::Flow::Render, true, true});
+    r = c.devicesChanged();
+    CHECK(r["added"] == Json::array({"USB Headset"}));
+    bool fedGame = false;
+    for (const auto& ed : e.graph().edges())
+        if (!ed.key && ed.to == idOf("USB Headset") && e.graph().hasEdge(ed.from, idOf("Headphones"))) fedGame = true;
+    CHECK(fedGame);
+    // A cable connected isn't given a strip.
+    backend.devices.push_back({"{c2}", "CABLE Input (VB-Audio Virtual Cable)", devices::Flow::Render, true, true});
+    CHECK(c.devicesChanged()["added"].empty());
+
+    // The first mic unplugged: its source and the channel it fed deleted.
+    backend.devices[2].present = false;  // {mic}
+    r = c.devicesChanged();
+    CHECK(r["removed"] == Json::array({"Headset Mic"}));
+    CHECK(!e.graph().find(idOf("Microphone")) && idOf("Microphone").value == 0);
+    // Switched off (on purpose): kept.
+    for (auto& d : backend.devices)
+        if (d.id == "{usb}") d.present = d.enabled = false;
+    CHECK(c.devicesChanged()["removed"].empty() && usbChannel.value && e.graph().find(usbChannel));
+
+    // Within the grace time: kept, then deleted from tick once it's past.
+    c.setDeviceGrace(std::chrono::milliseconds(300));
+    for (auto& d : backend.devices)
+        if (d.id == "{hp}") d.present = false;
+    CHECK(c.devicesChanged()["removed"].empty() && idOf("USB Headset").value);
+    Sleep(350);
+    for (int i = 0; i < 30 && idOf("USB Headset").value; ++i) {
+        c.tick();
+        Sleep(100);
+    }
+    CHECK(idOf("USB Headset").value == 0);
+
+    // Off: nothing added or deleted; kept in the session.
+    ok(c, {{"cmd", "setAutoDevices"}, {"on", false}});
+    c.devicesChanged();
+    backend.devices.push_back({"{m3}", "Other Mic", devices::Flow::Capture, true, true});
+    CHECK(c.devicesChanged()["added"].empty());
+    for (auto& d : backend.devices)
+        if (d.id == "{spk}") d.present = false;
+    CHECK(c.devicesChanged()["removed"].empty() && idOf("Headphones").value);
+    const Json saved = c.session();
+    CHECK(saved["autoDevices"] == false);
+    control::Controller fresh(e, &dc);
+    CHECK(fresh.loadSession(saved).empty());
+    CHECK(ok(fresh, {{"cmd", "autoDevices"}})["on"] == false);
+}
+
 void setupAndPreflight() {
     engine::Engine e(48000.0, 256);
     CableDevices backend;
@@ -1792,6 +1872,7 @@ int main() {
     mutedTalk();
     appRules();
     setupAndPreflight();
+    autoDevices();
     echoCancelKey();
     combinators();
     mixMinus();

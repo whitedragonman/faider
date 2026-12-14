@@ -41,6 +41,7 @@
 //       D = {key, target, db (-60..0, -12), hold (0..5 s, 0.3), release (0..10 s, 1)}: while the key
 //       is over -40 dB the target is down db at once (on top of its fader, which doesn't move);
 //       once the key has been quiet for hold, it comes back over release.
+//   {"cmd":"autoDevices"} / {"cmd":"setAutoDevices","on":B}  the mix follows devices (devicesChanged; kept)
 //   {"cmd":"undo"} / {"cmd":"redo"} / {"cmd":"history"} edits to the graph, stacks, parameters,
 //       faders, pans, mutes, names, colours and order; quick moves of one control are one step.
 //       Not undone: scenes recalled, recordings, players, devices, MIDI/OSC/OBS settings. A
@@ -189,7 +190,14 @@ public:
     modifiers::Modifier* modifier(uint32_t node, uint32_t slot) const;
 
     // Windows' devices changed (one came, went, or a default moved): announced as a "devices" event.
-    void devicesChanged();
+    // With "autoDevices" on (the default; saved with the mix), the mix follows them: a device
+    // connected while Faider runs gets a strip (a recording device a source and channel into the mic
+    // cable, a playback device an output fed what the first output is), and a source or output whose
+    // device has gone (unplugged or not found; one switched off isn't gone) is deleted once it has
+    // been gone for the grace time (30 s), with the channel a gone source fed. Returns
+    // {"added":[names],"removed":[names]} for what it did now (deletions also come from tick()).
+    Json devicesChanged();
+    void setDeviceGrace(std::chrono::milliseconds grace) { deviceGrace_ = grace; }
     // SteamVR started or stopped (the console's SteamVR overlay sees it): a "steamvr" event, and the
     // steamvrStart / steamvrStop triggers.
     void steamVrChanged(bool running);
@@ -347,6 +355,13 @@ private:
     bool rateDirty_ = true;
     std::map<std::string, std::string> rateSyncErrors_;
     void syncRates();
+    bool autoDevices_ = true;
+    std::chrono::milliseconds deviceGrace_{30000};
+    std::set<std::string> devicePresent_;  // ids present (and on) at the last look
+    bool devicePresentKnown_ = false, followPending_ = true;
+    std::map<std::string, std::chrono::steady_clock::time_point> deviceGoneSince_;  // ids a node uses
+    std::chrono::steady_clock::time_point nextDeviceCheck_{};
+    Json followDevices();
     std::set<std::string> appsSeen_, devicesSeen_;
     bool appsKnown_ = false, devicesKnown_ = false, devicesDirty_ = false;
     std::chrono::steady_clock::time_point nextAppCheck_{};

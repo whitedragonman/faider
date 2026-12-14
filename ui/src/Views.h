@@ -368,6 +368,7 @@ private:
     std::string shape_;
     uint64_t seenChanges_ = 0;
     juce::ToggleButton syncAll_;  // every device at the clock's rate (each row has its own Sync)
+    juce::ToggleButton auto_;     // the mix follows devices (autoDevices)
     juce::Label clockRate_;
     juce::Viewport viewport_;
     juce::Component content_;
