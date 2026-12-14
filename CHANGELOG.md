@@ -154,8 +154,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Settings > General: zoom (75-200%), start with Windows (in the tray), and Windows audio boost:
   audiodg to High priority through faider-boost.exe, which Windows asks about first (only from
   Program Files); undone by a Windows audio restart, which is noticed and offered again in Check.
-- Setup (first start, and Settings > Setup): where you listen, microphones, the cable apps hear
-  you on, programs; Build adds that mix. Check (pre-flight): VB-CABLE, the mic output, muted on the
+- The first start opens the manual's Getting started, which shows how to add your devices (the
+  Setup page that asked four questions is gone; the `setup` command stays). Check (pre-flight): VB-CABLE, the mic output, muted on the
   way, Windows' defaults on the cable, solos, outputs off; each with a fix; run after each start.
 - Notices in the window's corner: a device connected or gone, a strip clipping (`clip` event), a
   scene, a macro, undo and redo (`undo`, `redo` events); each kind switchable.

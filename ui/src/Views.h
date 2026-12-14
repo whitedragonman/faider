@@ -1040,31 +1040,6 @@ private:
     juce::TextButton build_;
 };
 
-// Settings > Setup: four answers (where you listen, your microphones, the cable apps hear you on,
-// programs), then Build adds that mix.
-class SetupView : public juce::Component {
-public:
-    explicit SetupView(Model& model);
-    void refresh();  // what's connected and playing now
-    void resized() override;
-    void paint(juce::Graphics&) override;
-    juce::Button& buildButton() { return build_; }
-    juce::Label& resultLabel() { return result_; }
-    // For checks: column 0..3, its choices.
-    size_t choices(int column) const { return columns_[column].size(); }
-    juce::ToggleButton& choice(int column, size_t i) { return *columns_[column][i].button; }
-
-private:
-    struct Choice {
-        std::unique_ptr<juce::ToggleButton> button;
-        std::string id, name;  // a device's id, or an app's exe; its name
-    };
-    Model& model_;
-    juce::Label titles_[4], result_;
-    std::vector<Choice> columns_[4];
-    juce::TextButton build_;
-};
-
 // Settings > Check (pre-flight): what could stop the mix working, each with a fix. Also run a few
 // seconds after start (shown then only if something's wrong).
 class PreflightView : public juce::Component {
@@ -1270,7 +1245,6 @@ public:
     AutomationView& automation() { return automation_; }
     MacrosView& macros() { return macros_; }
     AppsView& apps() { return apps_; }
-    SetupView& setup() { return setup_; }
     MixMinusView& mixMinus() { return mixMinus_; }
     PreflightView& preflight() { return preflight_; }
     MixView& mix() { return mix_; }
@@ -1305,7 +1279,6 @@ private:
     AutomationView automation_;
     MacrosView macros_;
     AppsView apps_;
-    SetupView setup_;
     MixMinusView mixMinus_;
     PreflightView preflight_;
     MixView mix_;

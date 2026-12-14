@@ -448,13 +448,8 @@ void console() {
         CHECK(got.getWidth() == want.getWidth() && got.getHeight() == want.getHeight());
     }
 
-    // Setup: (no device control here) only "Not now" to choose; Build with nothing says so.
     // Pre-flight: its checks listed, each with a light; a failing one has its fix.
     {
-        main.openTool("setup");
-        CHECK(main.setup().choices(2) == 1 && main.setup().choice(2, 0).getToggleState());
-        main.setup().buildButton().onClick();
-        CHECK(main.setup().resultLabel().getText() == "nothing chosen");
         CHECK(main.preflight().run() >= 0 && main.preflight().rows() >= 2);
     }
 

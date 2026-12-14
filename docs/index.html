@@ -316,7 +316,7 @@
       <li>Recording any strip or all of them, to WAV, FLAC, AIFF, OGG or (with ffmpeg) MP3, AAC, Opus and ALAC</li>
       <li>Instant replay: a strip's last 30 s to 5 min, saved by hotkey or into a pad</li>
       <li>Mix-minus feeds for guests, stem outputs, and combinators for parallel processing</li>
-      <li>A first-run Setup, and a Check that finds and fixes what's wrong</li>
+      <li>Devices followed: plugged in, a strip; gone, removed. A Check that finds and fixes what's wrong</li>
       <li>Device sample rates kept to the clock's</li>
       <li>A check for new releases</li>
       <li>Control of the devices themselves: volume, default, format, on or off</li>
@@ -426,19 +426,25 @@
 <li><a href="#the-protocol"><span class="toc-num">15</span>The protocol</a></li>
 <li><a href="#extensions"><span class="toc-num">16</span>Extensions</a></li>
 <li><a href="#files"><span class="toc-num">17</span>Files</a></li>
-<li><a href="#problems"><span class="toc-num">18</span>Problems</a><ul class="toc-sub"><li><a href="#no-sound-reaches-obs">No sound reaches OBS</a></li><li><a href="#sound-plays-twice-on-the-stream">Sound plays twice on the stream</a></li><li><a href="#crackles">Crackles</a></li><li><a href="#the-audio-started-on-the-built-in-clock">The audio started on the built-in clock</a></li><li><a href="#a-plugin-is-missing">A plugin is missing</a></li><li><a href="#a-hotkey-shows-in-use">A hotkey shows In use</a></li><li><a href="#obs-wont-connect">OBS won't connect</a></li><li><a href="#a-tablet-cant-control-faider">A tablet can't control Faider</a></li><li><a href="#something-went-wrong-earlier">Something went wrong earlier</a></li></ul></li></nav><div data-part="main"><section class="chapter" id="getting-started"><header class="chapter-head"><span class="chapter-num">1</span><h2>Getting started</h2></header>
+<li><a href="#problems"><span class="toc-num">18</span>Problems</a><ul class="toc-sub"><li><a href="#no-sound-reaches-obs">No sound reaches OBS</a></li><li><a href="#sound-plays-twice-on-the-stream">Sound plays twice on the stream</a></li><li><a href="#crackles">Crackles</a></li><li><a href="#the-audio-started-on-the-built-in-clock">The audio started on the built-in clock</a></li><li><a href="#a-plugin-is-missing">A plugin is missing</a></li><li><a href="#a-hotkey-shows-in-use">A hotkey shows In use</a></li><li><a href="#obs-wont-connect">OBS won't connect</a></li><li><a href="#a-tablet-cant-control-faider">A tablet can't control Faider</a></li><li><a href="#a-strip-disappeared">A strip disappeared</a></li><li><a href="#something-went-wrong-earlier">Something went wrong earlier</a></li></ul></li></nav><div data-part="main"><section class="chapter" id="getting-started"><header class="chapter-head"><span class="chapter-num">1</span><h2>Getting started</h2></header>
 <ol>
 <li>Run the installer. It installs Faider Console and <code>faider.exe</code>, Faider's sections as CLAP, VST3 and LV2 plugins, and the Stream Deck plugin if Stream Deck is installed.</li>
-<li>Start <strong>Faider Console</strong>. The audio runs on Windows' default playback device; change it in Settings &gt; Audio.</li>
-<li>The first time, <strong>Setup</strong> opens. Tick where you listen, your microphones, the cable apps hear you on (VB-CABLE's <strong>CABLE Input</strong>, or <strong>Not now</strong>) and any programs you want on the desk, then <strong>Build</strong>. Your microphones go to the cable, not to your own ears, so you don't hear a delayed echo of yourself. Each program gets a channel to where you listen and an app rule. Setup is in Settings any time after; <strong>Undo</strong> takes a build back.</li>
+<li>Start <strong>Faider Console</strong>. The audio runs on Windows' default playback device, through its ASIO driver when it has one; change it in Settings &gt; Audio.</li>
+<li>The desk starts empty, and the first time, this page opens in your browser. Add your devices as below.</li>
 </ol>
-<p>To build it by hand instead:</p>
-<ol start="3">
-<li><strong>+ Source</strong> &gt; Microphone.</li>
-<li><strong>+ Channel</strong>, named "Voice", and <strong>+ Output</strong> on your headset.</li>
-<li>Click the source, then the channel. Click the channel's output jack, then the output. Each pair of clicks makes a route; the same two clicks again take it away.</li>
-<li>Speak: the meters move. Open <span class="key">FX</span> on the channel to add sections.</li>
+<h3 id="your-devices">Your devices</h3>
+<p>Each device you use is a strip on the desk. A microphone is a <strong>source</strong> that feeds a <strong>channel</strong>. Headphones and speakers are <strong>outputs</strong>. To route, click a source (or a strip's output jack), then the strip it should feed. The same two clicks again take the route away.</p>
+<ol>
+<li><strong>Your microphone.</strong> <strong>+ Source</strong> &gt; your microphone by name (<strong>Microphone</strong> is Windows' default one). Then <strong>+ Channel</strong> &gt; <strong>Stereo channel</strong>, and right-click it &gt; <strong>Rename</strong> to "Voice". Click the source, then the channel.</li>
+<li><strong>Where you listen.</strong> <strong>+ Output</strong> &gt; your headphones or speakers by name. <strong>Master</strong> is the device the audio runs on (Settings &gt; Audio).</li>
+<li><strong>Programs.</strong> <strong>+ Source</strong> &gt; <strong>An app</strong> lists the programs playing sound now; <strong>Other...</strong> types one that isn't running yet. Give it a channel and route the channel to where you listen. Settings &gt; Apps can give a program a channel by itself when it starts playing.</li>
+<li><strong>Apps hear your voice</strong> (Discord, OBS, games). Install <a href="https://vb-audio.com/Cable/">VB-CABLE</a>, then <strong>+ Output</strong> &gt; <em>CABLE Input</em> and route Voice to it. In the app, choose <em>CABLE Output</em> as the microphone. Don't route Voice to your own headphones too: you'd hear yourself late, as an echo.</li>
+<li><strong>What another device plays.</strong> <strong>+ Source</strong> &gt; that playback device by name takes its sound (loopback).</li>
+<li>Speak: the meters move. <span class="key">FX</span> on the Voice channel adds sections; the sections' <strong>Preset</strong> menu has ready-made chains (<span class="key">BROADCAST</span>, <span class="key">CALLS</span>, <span class="key">CLEAN</span>).</li>
 </ol>
+<p>A strip's menu (right-click) renames, colours, switches off or removes it. <strong>Undo</strong> (Ctrl+Z) takes back any step.</p>
+<p><strong>Plugged in later.</strong> With <strong>Auto</strong> on (Settings &gt; Devices, on by default), a microphone you plug in while Faider runs gets a source and a channel routed into the mic cable, and headphones or speakers get an output that hears what your first output hears. A strip whose device has been unplugged for 30 seconds is deleted; VR headsets are kept, since they're only there while SteamVR runs. See <a href="#devices">Devices</a>.</p>
+<p><strong>Something not working?</strong> Settings &gt; Check lists what's wrong (no cable, nothing playing into it, something muted on the way) with a fix for each.</p>
 <p>Faider saves the mix within a second of each change and opens it at the next start. Settings &gt; Mix keeps mixes by name and the last 60 versions.</p>
 </section>
 <section class="chapter" id="whats-new-since-faider-02"><header class="chapter-head"><span class="chapter-num">2</span><h2>What's new since Faider 0.2</h2></header>
@@ -822,7 +828,8 @@
 <ul>
 <li><strong>Scan:</strong> Settings &gt; Plugins scans the standard folders and any you add. Each plugin is checked in a separate process, so one that crashes is listed as failed and doesn't take Faider with it.</li>
 <li><strong>Drag and drop:</strong> drop a <code>.vst3</code>, <code>.clap</code> or <code>.lv2</code> file from Explorer onto a strip.</li>
-<li><strong>Plugin windows:</strong> a plugin with its own interface shows as a placeholder with <strong>Open window</strong>.</li>
+<li><strong>Plugin windows:</strong> a plugin with its own interface shows as a placeholder with <strong>Open window</strong>. A knob turned there changes the sound at once and Faider's copy of the control follows; a preset chosen there does too.</li>
+<li><strong>Its controls:</strong> Faider lists the controls a plugin offers for automation, not its hidden ones.</li>
 <li><strong>Kept tidy:</strong> a plugin whose file has gone is dropped at start. A mix that used it still opens, without that section, and says which it left out.</li>
 </ul>
 </section>
@@ -1003,16 +1010,12 @@
 </thead>
 <tbody>
 <tr>
-<td>Setup</td>
-<td>The four questions from the first start, any time: where you listen, microphones, the cable apps hear you on, programs. <strong>Build</strong> adds that mix</td>
-</tr>
-<tr>
 <td>Mix-minus</td>
 <td>Also <strong>Mix-minus and stems...</strong> on an output's menu. Choose the main mix; tick <strong>Minus</strong> on a guest's strip for a feed of everything in the main mix but them (and any bus they're in), for their call, so they don't hear themselves; set strips' <strong>Stem</strong> to Voice, Music or Game for an output each, to record apart. <strong>Build</strong> makes the outputs on no device: pick theirs</td>
 </tr>
 <tr>
 <td>Check</td>
-<td>Pre-flight: VB-CABLE installed; an output playing into it; nothing muted or off between your microphones and it; Windows' defaults not on the cable; nothing soloed; every output on. Each problem has a fix (<strong>Unmute</strong>, <strong>Set my defaults</strong>, <strong>Clear solos</strong>...). It runs a few seconds after each start and opens only if something's wrong (<strong>At start</strong> switches that off)</td>
+<td>Pre-flight: VB-CABLE installed; an output playing into it; nothing muted or off between your microphones and it; Windows' defaults not on the cable; nothing soloed; every output on. Each problem has a fix (<strong>Unmute</strong>, <strong>Set my defaults</strong>, <strong>Clear solos</strong>, <strong>Manual</strong> for how to add an output on the cable...). It runs a few seconds after each start and opens only if something's wrong (<strong>At start</strong> switches that off)</td>
 </tr>
 <tr>
 <td>General</td>
@@ -1061,10 +1064,10 @@
 </tbody>
 </table></div>
 <h3 id="audio">Audio</h3>
-<p>The clock is the device whose timing everything follows: Windows' default playback device, a chosen playback device, an ASIO interface, or the built-in clock. <strong>Default device</strong> uses the ASIO driver of the hardware Windows plays through when there is one (a Focusrite's, say), else that device. The clock's own hardware is never opened twice: under ASIO, its Windows devices ("Analogue 1 + 2", "Speakers") are its ASIO channels, and on a playback device, an output to that device plays in the clock's own buffer. Every other device opens once, however many channels and outputs use it, and is kept in step by drift correction. If an ASIO driver resets itself (its buffer or clock changed in its own control panel), Faider opens it again as it is now; if it won't open, the built-in clock carries on and the driver is tried again every 10 seconds. Changes apply at the next start; <strong>Restart now</strong> applies them at once. If the chosen clock can't start, Faider falls back to the default device, then the built-in clock, and says so. If the master device is unplugged, another playback device at the same rate stands in (Windows' default first), and the master output plays there; with none, the built-in clock takes over. When the master is back, it takes the clock back. On the built-in clock, a playback device plugged in later takes over from it. The event log says each time the clock moves. A source or output whose device isn't connected yet (a VR headset before SteamVR starts, an app not yet running) opens by itself when it appears. Faider tries it again after 2, 4, 8 and 16 seconds, then every 30 seconds, and at once when Windows reports a device change. The event log says why it failed, and when a try was slow. Menus list connected devices only. <strong>Streams</strong> shows each open stream's drift correction, underruns, overruns, resyncs and losses.</p>
+<p>The clock is the device whose timing everything follows: Windows' default playback device, a chosen playback device, an ASIO interface, or the built-in clock. <strong>Default device</strong> uses the ASIO driver of the hardware Windows plays through when there is one (a Focusrite's, say), else that device. The clock's own hardware is never opened twice: under ASIO, its Windows devices ("Analogue 1 + 2", "Speakers") are its ASIO channels, and on a playback device, an output to that device plays in the clock's own buffer. Every other device opens once, however many channels and outputs use it, and is kept in step by drift correction. If an ASIO driver resets itself (its buffer or clock changed in its own control panel), Faider opens it again as it is now; if it won't open, the built-in clock carries on and the driver is tried again every 10 seconds. Changes apply at the next start; <strong>Restart now</strong> applies them at once. If the chosen clock can't start, Faider falls back to the default device, then the built-in clock, and says so. If the master device is unplugged, another playback device at the same rate stands in (Windows' default first), and the master output plays there; with none, the built-in clock takes over. When the master is back, it takes the clock back. On the built-in clock, a playback device plugged in later takes over from it. The event log says each time the clock moves. A source or output whose device isn't connected yet (a VR headset before SteamVR starts, an app not yet running) opens by itself when it appears; with Devices &gt; <strong>Auto</strong> on, one whose device stays gone for 30 seconds is deleted instead (VR headsets excepted). Faider tries it again after 2, 4, 8 and 16 seconds, then every 30 seconds, and at once when Windows reports a device change. The event log says why it failed, and when a try was slow. Menus list connected devices only. <strong>Streams</strong> shows each open stream's drift correction, underruns, overruns, resyncs and losses.</p>
 <h3 id="devices">Devices</h3>
 <p>For each device: volume, mute, Windows' default roles (console, multimedia, communications), format (sample rate, bit depth) and on/off. Each change is read back after it's made, so the page shows what Windows actually did.</p>
-<p><strong>Auto</strong> (top right, on by default, saved with the mix) makes the mix follow your devices. A recording device connected while Faider runs gets a source and a channel, sent to the mic cable as Setup does. A playback device gets an output that hears what your first output hears. VB-CABLE gets nothing. When a device a source or output uses has been unplugged or missing for 30 seconds, that strip is deleted, with the channel a missing source fed. A device switched off on purpose isn't missing, and neither is a VR headset (Valve Index, Quest, Vive, Pimax and others, by name). A headset is there only while SteamVR or its own app runs, so its strip stays and opens again when the headset is back. <strong>Undo</strong> brings a deleted strip back.</p>
+<p><strong>Auto</strong> (top right, on by default, saved with the mix) makes the mix follow your devices. A recording device connected while Faider runs gets a source and a channel, routed into the mic cable (an output on <em>CABLE Input</em>), not to your ears. A playback device gets an output that hears what your first output hears. VB-CABLE gets nothing. When a device a source or output uses has been unplugged or missing for 30 seconds, that strip is deleted, with the channel a missing source fed. A device switched off on purpose isn't missing, and neither is a VR headset (Valve Index, Quest, Vive, Pimax and others, by name). A headset is there only while SteamVR or its own app runs, so its strip stays and opens again when the headset is back. <strong>Undo</strong> brings a deleted strip back.</p>
 <p><strong>Sync</strong> keeps a device at the clock's sample rate (shown at the top of the page), so Windows doesn't convert its rate on the way in or out. <strong>Sync all</strong> does it for every device. Faider sets the rate when you switch it on, and sets it again whenever the device reconnects or something else changes it. It keeps the device's bit depth and channels where it can. A device that doesn't offer the clock's rate shows its Sync in red, with the reason when you point at it, and the event log says so once. The choice is saved with the mix. Changing a device's rate restarts its sound for a moment, and Faider reopens its stream at the new rate.</p>
 </section>
 <section class="chapter" id="setup-guides"><header class="chapter-head"><span class="chapter-num">13</span><h2>Setup guides</h2></header>
@@ -1426,6 +1429,8 @@ asyncio.run(main())
 <p>The WebSocket server is on in OBS, the port matches, and the password is current (Faider doesn't keep it between runs).</p>
 </div></details><details class="trouble" id="a-tablet-cant-control-faider"><summary>A tablet can't control Faider</summary><div class="trouble-body">
 <p>Tick <strong>From other devices</strong> in Settings &gt; Automation, use the address it shows, and allow Faider through Windows Firewall on private networks.</p>
+</div></details><details class="trouble" id="a-strip-disappeared"><summary>A strip disappeared</summary><div class="trouble-body">
+<p>With Settings &gt; Devices &gt; <strong>Auto</strong> on, a strip whose device was unplugged or missing for 30 seconds is deleted (a VR headset's never is). <strong>Undo</strong> brings it back while Faider is still open; after that, Settings &gt; Mix &gt; History has the versions before. To keep strips for devices that come and go, switch <strong>Auto</strong> off.</p>
 </div></details><details class="trouble" id="something-went-wrong-earlier"><summary>Something went wrong earlier</summary><div class="trouble-body">
 <p>The day's file in <code>%APPDATA%\Faider-next\logs</code> says what happened and when. After "Crashed last time", send the file from <code>crashes</code> with what you were doing.</p></div></details></section></div></template>
 <script>

@@ -1914,7 +1914,8 @@ Json Controller::preflight() const {
     if (cable)
         for (const auto& n : g.nodes())
             if (n.kind == NodeKind::Output && n.deviceKey == cable->id) micOutput = &n;
-    if (cable) check("micOutput", micOutput != nullptr, micOutput ? "An output plays into the mic cable" : "No output plays into the mic cable", "Setup", Json::array({{{"open", "setup"}}}));
+    if (cable) check("micOutput", micOutput != nullptr, micOutput ? "An output plays into the mic cable" : "No output plays into the mic cable", "Manual",
+                     Json::array({{{"open", "https://whitedragonman.github.io/faider/#getting-started"}}}));
 
     // Something muted or switched off between a microphone and the mic cable.
     if (micOutput) {

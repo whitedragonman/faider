@@ -266,7 +266,7 @@ public:
         // The last mix. One that won't load is set aside (never written over), and Faider starts empty.
         std::string unread;
         auto json = store_.load(unread);
-        firstRun_ = !json && unread.empty();  // (no mix yet: Setup opens once the window's up)
+        firstRun_ = !json && unread.empty();  // (no mix yet: the manual's Getting started opens once the window's up)
         if (json) {
             if (const std::string why = controller_->loadSession(*json); !why.empty()) {
                 const File aside = store_.setAside();
@@ -743,7 +743,7 @@ private:
     };
 
     void timerCallback() override {
-        // A few seconds after start: Setup the first time; else pre-flight, shown only if something's wrong.
+        // A few seconds after start: the manual's Getting started the first time; else pre-flight, shown only if something's wrong.
         // Every 5 s: the boost asked for, undone (Windows restarted its audio): said once.
         if (++boostTicks_ == 1000) {
             boostTicks_ = 0;
@@ -757,7 +757,7 @@ private:
             if (ui::update::due()) main_->settings().checkUpdates(true);  // (once a day at most, quietly)
             if (window_ && window_->isVisible()) main_->tip().offer("mixer");  // (the desk's tip, once)
             if (firstRun_) {
-                main_->openTool("setup");
+                URL(String(ui::kManualUrl) + "#getting-started").launchInDefaultBrowser();
             } else if (ui::PreflightView::atStart() && main_->preflight().run() > 0) {
                 main_->openTool("preflight");
                 log_.add("Pre-flight found something", true);

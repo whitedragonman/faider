@@ -19,7 +19,7 @@ change while it plays, and control from OBS, Stream Deck, MIDI, OSC or your own 
 | **Streaming** | Mix-minus feeds for guests, Voice / Music / Game stem outputs, and combinators: parallel paths summed at one fader. |
 | **Recording** | Any strip, or all at once, to WAV, FLAC, AIFF or OGG (MP3, AAC, Opus, ALAC with ffmpeg). Instant replay keeps a strip's last 30 s to 5 min, saved by hotkey or into a pad. |
 | **Pads** | 64 pads with one-shot, hold and loop, choke groups, fades and hotkeys, and a gapless tape player, each in a window of its own. |
-| **Setup** | A first-run Setup that builds the mix from your devices and apps, and a Check that finds what's wrong and fixes it. |
+| **Devices** | The mix follows them: a device plugged in gets a strip, one gone is removed (VR headsets kept). A Check finds what's wrong and fixes it. The manual's Getting started shows how to add your devices. |
 | **Plugins** | CLAP, VST3 and LV2, each checked in a separate process so a crashing plugin can't take the mix down. Drop a plugin file onto a strip to add it. Faider's own sections are also CLAP, VST3 and LV2 plugins for your DAW. |
 | **Apps as sources** | Capture one program's sound (Discord, Spotify, a game) and give it its own fader. |
 | **Meters** | Left and right after the pan, on a dB scale, with peak hold, a clip light and the highest peak. Loudness (EBU R128) on every output. |
