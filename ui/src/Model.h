@@ -107,6 +107,7 @@ public:
 private:
     void refresh();
     Json slotsOf(uint32_t node);  // the setStack form of the current stack
+    void logSection(uint32_t node, const std::string& what, const std::string& section);
 
     control::Controller& controller_;
     hosts::Catalog* catalog_;

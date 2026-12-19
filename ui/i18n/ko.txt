@@ -530,3 +530,4 @@ countries: ko
 "Live" = "라이브"
 "Recording" = "녹음 중"
 "OBS rules work both ways." = "OBS 규칙은 양방향으로 작동합니다."
+"Log" = "로그"

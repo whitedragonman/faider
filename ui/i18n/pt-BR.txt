@@ -530,3 +530,4 @@ countries: br pt
 "Live" = "Ao vivo"
 "Recording" = "Gravando"
 "OBS rules work both ways." = "As regras do OBS funcionam nos dois sentidos."
+"Log" = "Registro"

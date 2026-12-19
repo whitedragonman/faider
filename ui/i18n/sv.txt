@@ -530,3 +530,4 @@ countries: se fi
 "Live" = "Live"
 "Recording" = "Spelar in"
 "OBS rules work both ways." = "OBS-regler fungerar åt båda hållen."
+"Log" = "Logg"

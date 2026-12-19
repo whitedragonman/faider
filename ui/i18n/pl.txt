@@ -530,3 +530,4 @@ countries: pl
 "Live" = "Na żywo"
 "Recording" = "Nagrywanie"
 "OBS rules work both ways." = "Reguły OBS działają w obie strony."
+"Log" = "Dziennik"

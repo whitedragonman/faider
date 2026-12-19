@@ -530,3 +530,4 @@ countries: de at ch
 "Live" = "Live"
 "Recording" = "Aufnahme"
 "OBS rules work both ways." = "OBS-Regeln wirken in beide Richtungen."
+"Log" = "Protokoll"

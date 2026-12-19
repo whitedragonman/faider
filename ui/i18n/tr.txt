@@ -530,3 +530,4 @@ countries: tr
 "Live" = "Canlı"
 "Recording" = "Kaydediliyor"
 "OBS rules work both ways." = "OBS kuralları iki yönde de çalışır."
+"Log" = "Günlük"

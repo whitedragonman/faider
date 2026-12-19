@@ -2491,6 +2491,19 @@ DevicesView::DevicesView(Model& model) : model_(model) {
     viewport_.setViewedComponent(&content_, false);
     viewport_.setScrollBarsShown(true, false);
     addAndMakeVisible(viewport_);
+    logTitle_.setText(TRANS("Log").toUpperCase(), dontSendNotification);
+    logTitle_.setFont(Font(FontOptions(11.0f, Font::bold)));
+    logTitle_.setColour(Label::textColourId, colours::dim);
+    log_.setMultiLine(true, false);
+    log_.setReadOnly(true);
+    log_.setCaretVisible(false);
+    log_.setScrollbarsShown(true);
+    log_.setFont(Font(FontOptions(Font::getDefaultMonospacedFontName(), 12.0f, Font::plain)));
+    log_.setColour(TextEditor::backgroundColourId, colours::panel);
+    log_.setColour(TextEditor::textColourId, colours::text);
+    log_.setColour(TextEditor::outlineColourId, colours::line);
+    addChildComponent(logTitle_);
+    addChildComponent(log_);
     model_.addChangeListener(this);
     refresh();
     startTimer(2000);
@@ -2506,6 +2519,19 @@ void DevicesView::changeListenerCallback(ChangeBroadcaster*) {
 }
 
 void DevicesView::refresh() {
+    // The log: newest at the bottom, kept in view.
+    if (logTail) {
+        const String text = logTail(200).joinIntoString("\n");
+        if (text != log_.getText()) {
+            log_.setText(text, false);
+            log_.moveCaretToEnd();
+        }
+        if (!log_.isVisible()) {
+            logTitle_.setVisible(true);
+            log_.setVisible(true);
+            resized();
+        }
+    }
     // Connected devices only: one unplugged (or a headset that's off) isn't listed. Switched-off
     // ones are, so they can be switched on again.
     Json list = Json::array();
@@ -2609,7 +2635,13 @@ void DevicesView::resized() {
     syncAll_.setBounds(top.removeFromLeft(110));
     clockRate_.setBounds(top.removeFromLeft(120));
     auto_.setBounds(top.removeFromRight(80));
-    viewport_.setBounds(getLocalBounds().reduced(8).withTrimmedTop(34));
+    auto body = getLocalBounds().reduced(8).withTrimmedTop(34);
+    if (log_.isVisible()) {
+        log_.setBounds(body.removeFromBottom(std::min(160, body.getHeight() / 3)));
+        logTitle_.setBounds(body.removeFromBottom(20));
+        body.removeFromBottom(4);
+    }
+    viewport_.setBounds(body);
     const int width = viewport_.getMaximumVisibleWidth();
     int y = 0;
     for (auto& r : rows_) {

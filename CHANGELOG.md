@@ -64,7 +64,8 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Every device change in the event log, in the earlier Faider's words: `added: NAME`,
   `removed: NAME`, `NAME: active -> unplugged` (active, disabled, unplugged), `Windows default
   playback: NAME` (the `devices` event's `log`). A strip's stream opening says its device by name,
-  not its id.
+  not its id; a section added or removed is logged (`Voice: inserted Gate`). The log's latest lines
+  show live along the bottom of Settings > Devices, as on the earlier Faider's Devices tab.
 
 ### Plugins and extensions
 - Headphone EQ (dev.faider.headphone): preamp and ten bands; Headphone EQ... on an output's menu fills it

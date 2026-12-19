@@ -530,3 +530,4 @@ countries: cn sg
 "Live" = "直播中"
 "Recording" = "录制中"
 "OBS rules work both ways." = "OBS 规则双向生效。"
+"Log" = "日志"

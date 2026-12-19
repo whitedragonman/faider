@@ -143,17 +143,33 @@ Json Model::slotsOf(uint32_t node) {
     return slots;
 }
 
+// "Voice: inserted Gate" / "Voice: removed Gate" to the log, as the original said it.
+void Model::logSection(uint32_t node, const std::string& what, const std::string& section) {
+    if (!onMessage || section.empty()) return;
+    const auto n = this->node(node);
+    onMessage((n ? n->value("name", std::string()) : std::to_string(node)) + ": " + what + " " + section, false);
+}
+
 std::string Model::addSection(uint32_t node, const std::string& modifier) {
     Json slots = slotsOf(node);
     slots.push_back({{"modifier", modifier}});
-    return run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
+    std::string why = run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
+    if (why.empty()) {
+        const Json now = stack(node).value("slots", Json::array());
+        if (!now.empty()) logSection(node, "inserted", now.back().value("name", modifier));
+    }
+    return why;
 }
 
 std::string Model::removeSection(uint32_t node, uint32_t slot) {
     Json slots = slotsOf(node);
     if (slot >= slots.size()) return lastError_ = "no such section";
+    const Json before = stack(node).value("slots", Json::array());
+    const std::string name = slot < before.size() ? before[slot].value("name", std::string()) : std::string();
     slots.erase(slots.begin() + static_cast<std::ptrdiff_t>(slot));
-    return run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
+    std::string why = run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
+    if (why.empty()) logSection(node, "removed", name);
+    return why;
 }
 
 std::string Model::moveSection(uint32_t node, uint32_t slot, int by) {

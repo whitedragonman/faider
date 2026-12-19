@@ -357,6 +357,7 @@ public:
             else if (model_) model_->report(TRANS("Restart failed").toStdString());
         };
         content->setAudioSystem(&audio_);
+        content->devices().logTail = [this](int lines) { return log_.tail(lines); };
         content->mix().setStore(&store_);
         content->settings().restartNow = audio_.restartNow;
         content->lightPage().midiOutputs = [] { return windows::MidiOutput::devices(); };

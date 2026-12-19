@@ -530,3 +530,4 @@ countries: fr be ca ch
 "Live" = "En direct"
 "Recording" = "Enregistrement"
 "OBS rules work both ways." = "Les règles OBS marchent dans les deux sens."
+"Log" = "Journal"

@@ -326,6 +326,9 @@ public:
     void refresh();
     size_t rows() const { return rows_.size(); }
     juce::ToggleButton& syncAllButton() { return syncAll_; }  // (for checks)
+    // The event log's last lines, shown live along the bottom (as the original's Devices tab had it).
+    std::function<juce::StringArray(int lines)> logTail;
+    juce::String logText() const { return log_.getText(); }
 
 private:
     struct Row;
@@ -343,7 +346,8 @@ private:
     uint64_t seenChanges_ = 0;
     juce::ToggleButton syncAll_;  // every device at the clock's rate (each row has its own Sync)
     juce::ToggleButton auto_;     // the mix follows devices (autoDevices)
-    juce::Label clockRate_;
+    juce::Label clockRate_, logTitle_;
+    juce::TextEditor log_;
     juce::Viewport viewport_;
     juce::Component content_;
 };

@@ -530,3 +530,4 @@ countries: ja
 "Live" = "ライブ"
 "Recording" = "録音中"
 "OBS rules work both ways." = "OBS ルールは双方向に働きます。"
+"Log" = "ログ"

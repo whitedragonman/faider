@@ -530,3 +530,4 @@ countries: es mx ar co cl pe
 "Live" = "En directo"
 "Recording" = "Grabando"
 "OBS rules work both ways." = "Las reglas de OBS funcionan en ambos sentidos."
+"Log" = "Registro"

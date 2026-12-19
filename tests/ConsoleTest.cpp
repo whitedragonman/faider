@@ -1416,6 +1416,11 @@ void console() {
     CHECK(main.devices().rows() == 0);
     main.devices().setSize(800, 400);
     CHECK(drawn(main.devices().createComponentSnapshot(main.devices().getLocalBounds())) > 0.0f);  // (its short "No devices")
+    // The event log, live along the bottom (device changes, as the original showed them).
+    main.devices().logTail = [](int) { return StringArray{"10:00:01  added: USB Mic", "10:00:05  USB Mic: active -> unplugged"}; };
+    main.devices().refresh();
+    CHECK(main.devices().logText().contains("USB Mic: active -> unplugged"));
+    main.devices().logTail = nullptr;
 
     // In another language: the interface is built in it (each language's table is checked whole by
     // TranslationTest).

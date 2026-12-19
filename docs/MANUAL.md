@@ -340,7 +340,7 @@ For each device: volume, mute, Windows' default roles (console, multimedia, comm
 
 **Sync** keeps a device at the clock's sample rate (shown at the top of the page), so Windows doesn't convert its rate on the way in or out. **Sync all** does it for every device. Faider sets the rate when you switch it on, and sets it again whenever the device reconnects or something else changes it. It keeps the device's bit depth and channels where it can. A device that doesn't offer the clock's rate shows its Sync in red, with the reason when you point at it, and the event log says so once. The choice is saved with the mix. Changing a device's rate restarts its sound for a moment, and Faider reopens its stream at the new rate.
 
-**The event log** writes every device change, as the original Faider did: `added: USB Mic`, `removed: USB Mic`, `Speakers: active -> unplugged` (states: active, disabled, unplugged), `Windows default playback: Speakers`. A device connected or gone also shows a notice. Each strip says which device it opened, by name.
+**The event log** writes every device change, as the original Faider did: `added: USB Mic`, `removed: USB Mic`, `Speakers: active -> unplugged` (states: active, disabled, unplugged), `Windows default playback: Speakers`. A device connected or gone also shows a notice. Each strip says which device it opened, by name, and adding or removing a section is written too (`Voice: inserted Gate`). The log's latest lines show live along the bottom of this page.
 
 ## Setup guides
 

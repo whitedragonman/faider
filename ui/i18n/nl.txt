@@ -530,3 +530,4 @@ countries: nl be
 "Live" = "Live"
 "Recording" = "Opname"
 "OBS rules work both ways." = "OBS-regels werken in beide richtingen."
+"Log" = "Logboek"

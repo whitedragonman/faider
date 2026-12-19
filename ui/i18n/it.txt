@@ -530,3 +530,4 @@ countries: it ch
 "Live" = "In onda"
 "Recording" = "Registrazione"
 "OBS rules work both ways." = "Le regole OBS funzionano in entrambi i sensi."
+"Log" = "Registro"
