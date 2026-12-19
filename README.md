@@ -2,7 +2,7 @@
 
 **Audio routing and mixing for Windows.** Microphones, apps, files and pads in; headsets, speakers,
 streams and recordings out. Everything in between is one routing graph you can see on the desk,
-change while it plays, and control from OBS, Stream Deck, MIDI, OSC or your own scripts.
+change while it plays, and control from OBS, MIDI, hotkeys and macros.
 
 [**Manual**](https://whitedragonman.github.io/faider/) · [Download](https://github.com/whitedragonman/faider/releases) ·
 [Changelog](CHANGELOG.md) · [Writing an extension](docs/SDK.md) · [Earlier version (faider-legacy)](https://github.com/whitedragonman/faider-legacy)
@@ -26,7 +26,7 @@ change while it plays, and control from OBS, Stream Deck, MIDI, OSC or your own 
 | **Devices** | Volume, mute, Windows' default roles, format and on/off for every device, read back after each change. One master clock (a device, ASIO or the built-in clock) with the rest kept in step, and their sample rates kept to the clock's (Sync). |
 | **Safe** | Saved within a second of every change, the last 60 versions kept, a mix that won't load set aside instead of lost, undo for nearly everything, an event log and crash reports. Mixes export and import as files, and a problem report zips the logs in one click. |
 
-## Control it from anywhere
+## Control it your way
 
 | | |
 |---|---|
@@ -34,23 +34,20 @@ change while it plays, and control from OBS, Stream Deck, MIDI, OSC or your own 
 | **Hotkeys** | System-wide, even while a game has focus: mute, hold to talk, scenes, pads, macros. |
 | **Activation light** | Mic live, talking, recording and push to talk in one light: a dot on top of games, the tray icon, the SteamVR mic badge, and a MIDI controller's LEDs. |
 | **In game and VR** | A tray mini mixer, an overlay that shows whether your mic is live, and in SteamVR the mini mixer on the dashboard with a mic badge on your head or either hand. |
-| **Macros** | Steps (scene, mute, volume, wait, pad, record) run from a key, OSC, or a trigger: an app starting, a device connecting, a strip going loud or silent, a time of day. Momentary macros undo their mutes and volumes when the key is let go (push to talk). |
+| **Macros** | Steps (scene, mute, volume, wait, pad, record) run from a key or a trigger: an app starting, a device connecting, a strip going loud or silent, a time of day. Momentary macros undo their mutes and volumes when the key is let go (push to talk). |
 | **Ducking** | Music drops while you talk and comes back after, without moving its fader. |
-| **OSC** | Every strip by name (`/faider/strip/Voice/fader -6`), with feedback and meters for tablet apps. |
-| **Stream Deck, MIDI** | A Stream Deck plugin, and MIDI learn for any fader, pan, mute or parameter, or a whole desk at once in MIDI map mode (Ctrl+L). |
-| **Scripts** | One JSON command set over WebSocket, with an event for every change. |
-| **No screen** | `faider.exe` runs the same engine and protocol on a streaming PC. |
+| **MIDI** | MIDI learn for any fader, pan, mute or parameter, or a whole desk at once in MIDI map mode (Ctrl+L). |
 
-![Settings > Automation: OSC targets and the messages received, and OBS rules](docs/images/automation.png)
+![Settings > Automation: the OBS connection and its rules](docs/images/automation.png)
 
 ## Install
 
 Download the installer from [Releases](https://github.com/whitedragonman/faider/releases) and run it.
-It installs Faider Console and `faider.exe`, Faider's sections as CLAP, VST3 and LV2 plugins, and the
-Stream Deck plugin if Stream Deck is installed. Windows 10 and 11, 64-bit.
+It installs Faider Console and Faider's sections as CLAP, VST3 and LV2 plugins. Windows 10 and 11,
+64-bit.
 
 Then follow [Getting started](https://whitedragonman.github.io/faider/#getting-started) in the
-manual, and the setup guides for [OBS, Discord, Stream Deck, MIDI and more](https://whitedragonman.github.io/faider/#setup-guides).
+manual, and the setup guides for [OBS, Discord, MIDI and more](https://whitedragonman.github.io/faider/#setup-guides).
 
 ## Build it
 
@@ -65,7 +62,6 @@ ctest --test-dir build -C Release --output-on-failure
 | Program | Where |
 |---|---|
 | The console | `build\FaiderConsole_artefacts\Release\Faider Console.exe` |
-| No window | `build\Release\faider.exe` (`--clock` runs without a device) |
 | Plugins | `build\Release\Faider.clap`, `build\vst3\Release\Faider.vst3`, `build\lv2\Release\Faider.lv2` |
 
 The installer (Inno Setup 6):
@@ -85,11 +81,11 @@ before giving anyone a build with ASIO in it.
 |---|---|
 | `sdk/` | The section interface (C, MIT): built-ins, plugin hosts and extensions all implement it |
 | `core/` | The routing graph, the engine and its sections, device control |
-| `control/` | The command set, WebSocket, OSC, OBS, MIDI, macros |
+| `control/` | The command set, OBS, MIDI, macros |
 | `hosts/` | CLAP, VST3 and LV2 hosting and scanning |
 | `platform/windows/` | WASAPI, ASIO, app capture, devices |
 | `ui/` | The console (JUCE) |
-| `plugins/` | Faider as CLAP, VST3 and LV2; the Stream Deck plugin |
+| `plugins/` | Faider as CLAP, VST3 and LV2 |
 | `tests/` | One program per area; each prints PASS or FAIL |
 
 ## Licence

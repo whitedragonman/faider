@@ -185,16 +185,6 @@
   .chapter ol.steps > li.done { color: var(--muted); }
   .steps-count { font: 500 12px/1.4 var(--mono); color: var(--muted); margin: -4px 0 8px; }
 
-  /* OSC ADDRESS BUILDER */
-  .builder { background: var(--paper); border: 1px solid var(--rule); border-radius: 4px; padding: 16px; display: grid; gap: 12px; margin: 6px 0 20px; }
-  .builder-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-  .builder label { display: grid; gap: 4px; font: 600 11px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-  .builder select, .builder input { font: 15px var(--body); color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; padding: 8px 10px; text-transform: none; letter-spacing: 0; }
-  .builder-out { display: flex; gap: 8px; }
-  .builder-out output { flex: 1; min-width: 0; font: 500 14px var(--mono); color: var(--route); background: var(--panel); border: 1px solid var(--rule); border-radius: 3px; padding: 9px 12px; overflow-x: auto; white-space: nowrap; }
-  .builder-copy { font: 600 12px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: #10261a; background: linear-gradient(#7ef0a4, #46c873); border: 0; border-radius: 3px; padding: 0 14px; cursor: pointer; }
-  .builder [hidden] { display: none !important; }
-  .builder-hint { margin: 0; font-size: 13.5px; color: var(--muted); }
 
   .strip-sec.s-fx { background: #3a3d42; }
   .strip-sec.s-meter { background: linear-gradient(90deg, #2c8a4f 0 34%, #77787e 34%); }
@@ -306,7 +296,6 @@
     $('toc-mobile').replaceChildren (...part ('toc'));
     $('manual-body').replaceChildren (...part ('main'));
     guides();
-    builder();
     picker.closest('.search').hidden = picker.options.length < 2;  // (one language: no picker)
     document.querySelectorAll('img[data-shot]').forEach(img => { img.src = shots[img.dataset.shot] || ''; });
     chapters = [...document.querySelectorAll('.chapter')];
@@ -346,51 +335,6 @@
         li.prepend(box);
       });
       update();
-    });
-  }
-
-  // The OSC address builder: what to do and to what, as the message to send.
-  function builder() {
-    const what = $('b-what');
-    if (!what) return;
-    const name = $('b-name'), two = $('b-two'), value = $('b-value'), out = $('b-out'), hint = $('b-hint');
-    const seg = s => (s.trim() || '?').replace(/[\s#*,/?[\]{}]+/g, '_');
-    const kinds = {
-      fader: { name: 'Strip', value: 'dB', def: '-6', make: (n, t, v) => ['/faider/strip/' + n + '/fader', v], hint: '0 dB is unity; -96 is silence; +12 at most.' },
-      volume: { name: 'Strip', value: '%', def: '80', make: (n, t, v) => ['/faider/strip/' + n + '/volume', String(Math.max(0, Math.min(100, parseFloat(v) || 0)) / 100)], hint: 'Sent as 0 to 1: the fader\u2019s travel, as Simple mode shows it.' },
-      mute: { name: 'Strip', value: '1 mutes, 0 unmutes', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/mute', v], hint: '' },
-      on: { name: 'Strip', value: '1 on, 0 off', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/on', v], hint: 'Mute, the other way round.' },
-      solo: { name: 'Strip', value: '1 solo, 0 off', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/solo', v], hint: 'Channels and buses.' },
-      pan: { name: 'Strip', value: '-1 left to +1 right', def: '0', make: (n, t, v) => ['/faider/strip/' + n + '/pan', v], hint: '' },
-      record: { name: 'Strip', value: '1 starts, 0 stops', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/record', v], hint: 'Recordings go to Music\\Faider.' },
-      section: { name: 'Strip', two: 'Section (from 1)', twoDef: '1', value: '1 in, 0 out', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/section/' + (parseInt(t, 10) || 1) + '/in', v], hint: 'The section\u2019s place on the strip, from the top.' },
-      scene: { name: 'Scene', value: 'Glide seconds', def: '', make: (n, t, v) => ['/faider/scene/' + n, v], hint: 'A glide of 1 is read as a button press: use 2 or more.' },
-      macro: { name: 'Macro', make: n => ['/faider/macro/' + n, ''], hint: 'Runs on the press; a release (0) is ignored.' },
-      pad: { name: 'Pads source', two: 'Pad (from 1)', twoDef: '1', make: (n, t) => ['/faider/pad/' + n + '/' + (parseInt(t, 10) || 1), ''], hint: '' },
-      route: { name: 'From', two: 'To', twoDef: 'Stream', value: '1 connects, 0 disconnects', def: '1', make: (n, t, v) => ['/faider/route/' + n + '/' + seg(t), v], hint: 'Only routes the desk allows.' },
-    };
-    let last = null;
-    const build = () => {
-      const k = kinds[what.value];
-      if (last !== what.value) {
-        last = what.value;
-        $('b-name-label').textContent = k.name;
-        $('b-two-wrap').hidden = !k.two; if (k.two) { $('b-two-label').textContent = k.two; two.value = k.twoDef; }
-        $('b-value-wrap').hidden = !k.value; if (k.value) { $('b-value-label').textContent = k.value; value.value = k.def; }
-        name.value = k.name === 'Scene' ? 'Live' : k.name === 'Macro' ? 'Go live' : k.name === 'Pads source' ? 'Pads' : (['Live', 'Go live', 'Pads'].includes(name.value) ? 'Voice' : name.value);
-      }
-      const [address, arg] = k.make(seg(name.value), two.value, value.value.trim());
-      out.textContent = address + (arg !== '' ? ' ' + arg : '');
-      hint.textContent = k.hint;
-    };
-    [what, name, two, value].forEach(el => el.addEventListener('input', build));
-    build();
-    $('b-copy').addEventListener('click', e => {
-      const b = e.currentTarget, text = out.textContent;
-      const said = ok => { b.textContent = ok ? 'Copied' : 'Select and copy'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); };
-      const select = () => { const r = document.createRange(); r.selectNodeContents(out); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => said(true), () => { select(); said(false); });
-      else { select(); said(false); }
     });
   }
 

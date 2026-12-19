@@ -1,12 +1,10 @@
-// The control protocol: crypto against published vectors, the JSON commands, sessions, the
-// WebSocket (and refusing a foreign web page), OSC, OBS (against a stand-in OBS with a password),
-// and the Stream Deck plugin end to end through Node (skipped without Node).
+// The control protocol: crypto against published vectors, the JSON commands, sessions, and OBS
+// (against a stand-in OBS with a password).
 
 #include "Check.h"
 #include "faider/control/Controller.h"
 #include "faider/control/Crypto.h"
 #include "faider/control/Obs.h"
-#include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
 #include "faider/control/Plugins.h"
 #include "faider/devices/DeviceControl.h"
@@ -108,6 +106,13 @@ void commands() {
     Json s = ok(c, {{"cmd", "stack"}, {"node", 10}});
     CHECK(s["slots"].size() == 2 && s["slots"][0]["bypassed"] == true);
     CHECK(std::fabs(s["slots"][1]["params"][0]["value"].get<float>() + 6.0f) < 1e-4f);
+    // Sections kept whole ({"keep": I}): a section added in front and the rest moved, each as it was.
+    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.width"}}, {{"keep", 1}}, {{"keep", 0}}}}});
+    s = ok(c, {{"cmd", "stack"}, {"node", 10}});
+    CHECK(s["slots"].size() == 3 && s["slots"][1]["modifier"] == "dev.faider.gain" && s["slots"][2]["bypassed"] == true);
+    CHECK(std::fabs(s["slots"][1]["params"][0]["value"].get<float>() + 6.0f) < 1e-4f);
+    CHECK(c.handle(Json{{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"keep", 7}}}}})["ok"] == false);  // (no such section)
+    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"keep", 2}}, {{"keep", 1}}}}});
 
     // Parameters are checked now and applied by the audio thread's next block.
     CHECK(ok(c, {{"cmd", "setParam"}, {"node", 10}, {"slot", 1}, {"param", 0}, {"value", 3.0}})["ok"] == true);
@@ -150,22 +155,10 @@ void commands() {
     const Json apps = ok(c, {{"cmd", "apps"}})["apps"];
     CHECK(apps.size() == 3 && apps[0]["name"] == "Discord" && apps[1]["name"] == "Google Chrome" && apps[2]["name"] == "Spotify");
 
-    // The version: one number everywhere (CMakeLists.txt's), the Stream Deck plugin's manifest too.
+    // The version: one number everywhere (CMakeLists.txt's).
     Json v = ok(c, {{"cmd", "version"}});
     CHECK(v["version"] == FAIDER_VERSION && v["protocol"] == FAIDER_PROTOCOL_VERSION);
     CHECK(std::string(builtin::find("dev.faider.gate")->version) == FAIDER_VERSION);
-    {
-        std::FILE* f = nullptr;
-        const std::string manifest = std::string(FAIDER_STREAMDECK_PLUGIN).substr(0, std::string(FAIDER_STREAMDECK_PLUGIN).rfind("bin/")) + "manifest.json";
-        fopen_s(&f, manifest.c_str(), "rb");
-        CHECK(f != nullptr);
-        if (f) {
-            std::string text;
-            for (int ch; (ch = std::fgetc(f)) != EOF;) text += static_cast<char>(ch);
-            std::fclose(f);
-            CHECK(Json::parse(text, nullptr, false).value("Version", "") == std::string(FAIDER_VERSION) + ".0");
-        }
-    }
 
     Json m = ok(c, {{"cmd", "modifiers"}});
     CHECK(m["modifiers"].size() == 20);
@@ -281,10 +274,6 @@ void stripsAndUndo() {
     CHECK(e.pan(voice) == -0.5f && std::any_of(events.begin(), events.end(), [](const Json& ev) { return ev["event"] == "pan"; }));
     c.onEvent = nullptr;
     CHECK(c.handle(Json{{"cmd", "setPan"}, {"node", 1}, {"pan", 0.0}})["ok"] == false);
-    auto osc = control::Controller::fromOsc({"/faider/pan", {int32_t{10}, 0.25f}});
-    CHECK(osc && (*osc)["cmd"] == "setPan" && (*osc)["pan"] == 0.25f);
-    auto oscFader = control::Controller::fromOsc({"/faider/fader", {int32_t{10}, -3.0f}});
-    CHECK(oscFader && (*oscFader)["cmd"] == "setFader");
 
     // MIDI: a CC on pan (0 left, 64 middle, 127 right).
     ok(c, {{"cmd", "midiMap"}, {"mapping", {{"source", {{"kind", "cc"}, {"number", 10}}}, {"target", {{"action", "pan"}, {"node", 10}}}}}});
@@ -451,139 +440,7 @@ void hotkeys() {
     CHECK(ok(c, {{"cmd", "hotkeyRemove"}, {"index", 0}})["ok"] == true);
 }
 
-// OSC by name: strips, routes, scenes, sections, any command; buttons let go ignored; the volume
-// matches the console's fader travel; numbers still work.
-void oscByName() {
-    engine::Engine e(48000.0, 256);
-    control::Controller c(e);
-    ok(c, kGraph);
-    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "addNode"}, {"id", 20}, {"kind", "bus"}, {"name", "Headset mix"}}}}});
-    auto run = [&](const std::string& address, std::vector<control::OscArg> args) {
-        auto cmd = c.oscCommand({address, std::move(args)});
-        if (cmd) CHECK(c.handle(*cmd)["ok"] == true);
-        return cmd.has_value();
-    };
-    const graph::NodeId voice{10};
-    CHECK(run("/faider/strip/Voice/fader", {-6.0f}) && std::fabs(e.fader(voice) + 6.0f) < 1e-4f);
-    CHECK(run("/faider/strip/voice/mute", {int32_t{1}}) && e.muted(voice));
-    CHECK(run("/faider/strip/VOICE/on", {true}) && !e.muted(voice));
-    CHECK(run("/faider/strip/10/pan", {-0.5f}) && std::fabs(e.pan(voice) + 0.5f) < 1e-4f);
-    CHECK(run("/faider/strip/Voice/volume", {1.0f}) && e.fader(voice) == engine::kFaderMax);
-    CHECK(run("/faider/strip/Voice/volume", {0.0f}) && e.fader(voice) == engine::kFaderMin);
-    CHECK(std::fabs(control::Controller::dbToVolume(-12.0f) - 0.5) < 1e-6);  // (the fader's middle)
-    CHECK(std::fabs(control::Controller::volumeToDb(control::Controller::dbToVolume(-30.0f)) + 30.0f) < 1e-3f);
-    CHECK(!c.oscCommand({"/faider/strip/Mic/fader", {0.0f}}));  // (a source isn't a strip)
-    CHECK(!c.oscCommand({"/faider/strip/Nobody/fader", {0.0f}}));
-    // Routes by name (spaces, _ and - alike): on, on again (nothing to do), off.
-    CHECK(run("/faider/route/Mic/Headset_mix", {int32_t{1}}) && e.graph().hasEdge(graph::NodeId{1}, graph::NodeId{20}));
-    CHECK(!c.oscCommand({"/faider/route/Mic/Headset_mix", {int32_t{1}}}));
-    CHECK(run("/faider/route/mic/headset-mix", {int32_t{0}}) && !e.graph().hasEdge(graph::NodeId{1}, graph::NodeId{20}));
-    // Scenes: by name; a button let go does nothing; a glide in seconds.
-    ok(c, {{"cmd", "sceneSave"}, {"name", "Live Show"}});
-    CHECK(c.oscCommand({"/faider/scene/live_show", {int32_t{1}}}).value()["name"] == "Live Show");
-    CHECK(!c.oscCommand({"/faider/scene/live_show", {int32_t{0}}}));
-    CHECK(c.oscCommand({"/faider/scene/LiveShow", {3.0f}}).value()["glide"] == 3.0);
-    CHECK(!c.oscCommand({"/faider/scene/nothing", {}}));
-    // A section in or out, by its place (from 1).
-    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gate"}}}}});
-    CHECK(run("/faider/strip/Voice/section/1/in", {false}));
-    e.process(256);  // (in or out reaches the section through the audio thread)
-    CHECK(ok(c, {{"cmd", "stack"}, {"node", 10}})["slots"][0]["bypassed"] == true);
-    CHECK(!c.oscCommand({"/faider/strip/Voice/section/0/in", {true}}));
-    // Any command; undo; recording only with a folder.
-    CHECK(c.oscCommand({"/faider/cmd", {std::string(R"({"cmd":"version"})")}}).value()["cmd"] == "version");
-    CHECK(!c.oscCommand({"/faider/cmd", {std::string("not json")}}));
-    CHECK(c.oscCommand({"/faider/undo", {}}).value()["cmd"] == "undo");
-    CHECK(!c.oscCommand({"/faider/undo", {int32_t{0}}}));
-    CHECK(!c.oscCommand({"/faider/strip/Voice/record", {true}}));
-    c.setRecordFolder("C:\\rec");
-    const auto rec = c.oscCommand({"/faider/strip/Voice/record", {true}});
-    CHECK(rec && (*rec)["path"].get<std::string>().rfind("C:\\rec\\Voice ", 0) == 0);
-    CHECK(c.oscCommand({"/faider/strip/Voice/record", {false}}).value()["cmd"] == "recordStop");
-    // By id, as before.
-    CHECK(c.oscCommand({"/faider/fader", {int32_t{10}, -3.0f}}).value()["cmd"] == "setFader");
-    CHECK(!c.oscCommand({"/elsewhere/strip/Voice/fader", {0.0f}}));
-}
-
-// OSC feedback: changes by name too; a sync sends every strip's state; meters at a target's rate.
-void oscFeedback() {
-    engine::Engine e(48000.0, 256);
-    control::Controller c(e);
-    ok(c, kGraph);
-    control::OscServer listener;
-    std::string error;
-    CHECK(listener.start(0, error));
-    CHECK(c.handle(Json{{"cmd", "oscTargetAdd"}, {"host", "127.0.0.1"}, {"port", listener.port()}, {"meters", 31}})["ok"] == false);
-    ok(c, {{"cmd", "oscTargetAdd"}, {"host", "127.0.0.1"}, {"port", listener.port()}, {"meters", 30}});
-    auto collect = [&](auto done) {
-        std::vector<control::OscMessage> got;
-        for (int i = 0; i < 200 && !done(got); ++i) {
-            for (auto& m : listener.take()) got.push_back(std::move(m));
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-        return got;
-    };
-    auto find = [](const std::vector<control::OscMessage>& got, const std::string& address) -> const control::OscMessage* {
-        for (const auto& m : got)
-            if (m.address == address) return &m;
-        return nullptr;
-    };
-    const graph::NodeId voice10{10};
-    // A fader moved: its dB and its volume, by name.
-    ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", -12.0f}});
-    auto got = collect([&](const auto& g) { return find(g, "/faider/strip/Voice/volume") != nullptr; });
-    CHECK(find(got, "/faider/strip/Voice/fader") && std::get<float>(find(got, "/faider/strip/Voice/fader")->args[0]) == -12.0f);
-    CHECK(find(got, "/faider/strip/Voice/volume") && std::fabs(std::get<float>(find(got, "/faider/strip/Voice/volume")->args[0]) - 0.5f) < 1e-4f);
-    // A section in or out: by its place from 1.
-    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gate"}}}}});
-    listener.take();
-    ok(c, {{"cmd", "setBypassed"}, {"node", 10}, {"slot", 0}, {"bypassed", true}});
-    got = collect([&](const auto& g) { return find(g, "/faider/strip/Voice/section/1/in") != nullptr; });
-    CHECK(find(got, "/faider/strip/Voice/section/1/in") && !std::get<bool>(find(got, "/faider/strip/Voice/section/1/in")->args[0]));
-    // /faider/sync: every strip's state.
-    listener.take();
-    const auto sync = c.oscCommand({"/faider/sync", {}});
-    CHECK(sync && (*sync)["cmd"] == "oscSync");
-    ok(c, *sync);
-    got = collect([&](const auto& g) { return find(g, "/faider/strip/Speakers/pan") != nullptr; });
-    CHECK(find(got, "/faider/strip/Voice/on") && find(got, "/faider/strip/Speakers/fader") && !find(got, "/faider/strip/Mic/fader"));
-    // Meters, at the target's rate: levels and what each is doing (sources too).
-    listener.take();
-    c.tick();
-    got = collect([&](const auto& g) { return find(g, "/faider/source/Mic/activity") != nullptr; });
-    CHECK(find(got, "/faider/strip/Voice/level") && find(got, "/faider/source/Mic/level"));
-    CHECK(find(got, "/faider/source/Mic/activity") && std::get<std::string>(find(got, "/faider/source/Mic/activity")->args[0]) == "silent");
-    // What came in, logged with what came of it (a real packet, through serve).
-    control::OscServer in;
-    CHECK(in.start(0, error));
-    control::sendOsc("127.0.0.1", in.port(), {"/faider/strip/Voice/mute", {true}});
-    control::sendOsc("127.0.0.1", in.port(), {"/faider/nothing", {int32_t{1}}});
-    Json log;
-    for (int i = 0; i < 200 && log.size() < 2; ++i) {
-        c.serve(nullptr, &in);
-        log = ok(c, {{"cmd", "oscLog"}})["messages"];
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    CHECK(log.size() == 2 && log[0]["address"] == "/faider/strip/Voice/mute" && log[0]["args"] == "T" && log[0]["result"] == "ok");
-    CHECK(log[1]["result"] == "unknown" && e.muted(voice10));
-    in.stop();
-    // Kept in a session, with its rate.
-    const Json s = ok(c, {{"cmd", "session"}})["session"];
-    CHECK(s["oscTargets"][0]["meters"] == 30);
-    // Open to other devices: still reached from this PC.
-    control::OscServer open;
-    CHECK(open.start(0, error, true) && open.network());
-    control::sendOsc("127.0.0.1", open.port(), {"/faider/undo", {}});
-    std::vector<control::OscMessage> heard;
-    for (int i = 0; i < 100 && heard.empty(); ++i) {
-        heard = open.take();
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    CHECK(heard.size() == 1 && heard[0].address == "/faider/undo");
-    open.stop();
-    listener.stop();
-}
-// Macros: checked; steps run in turn, a wait holding the rest; nesting stops; run by OSC and hotkey.
+// Macros: checked; steps run in turn, a wait holding the rest; nesting stops; run by hotkey.
 // Triggers: checked; a level held, a scene recalled, an app started; kept in sessions; a macro
 // removed takes its triggers.
 void macros() {
@@ -605,7 +462,6 @@ void macros() {
     CHECK(c.handle(Json{{"cmd", "macroRun"}, {"name", "nothing"}})["ok"] == false);
     ok(c, {{"cmd", "macroSet"}, {"name", "Loop"}, {"steps", {{{"cmd", "macroRun"}, {"name", "Loop"}}}}});
     ok(c, {{"cmd", "macroRun"}, {"name", "Loop"}});  // (runs itself: stops, 8 deep)
-    CHECK(c.oscCommand({"/faider/macro/go_live", {}}).value()["name"] == "Go live");
     ok(c, {{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F8"}, {"action", "macro"}, {"macro", "Go live"}}}});
     ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
     ok(c, {{"cmd", "hotkeyPress"}, {"index", 0}});
@@ -756,7 +612,7 @@ void ducking() {
     CHECK(ok(c, {{"cmd", "ducks"}})["ducks"].empty());
 }
 // Solo: the others cut but what feeds or is fed by the soloed (outputs never); not kept. Switching
-// off and spacers: kept, undoable. OSC solo, with feedback.
+// off and spacers: kept, undoable.
 void soloAndStrips() {
     engine::Engine e(48000.0, 256);
     control::Controller c(e);
@@ -800,20 +656,6 @@ void soloAndStrips() {
     // Removing the soloed bus: nothing's soloed, nothing's cut.
     ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", 40}}}}});
     CHECK(!e.soloCut(music) && !e.soloCut(voice));
-    // OSC.
-    CHECK(c.oscCommand({"/faider/strip/Voice/solo", {true}}).value()["cmd"] == "setSolo");
-    control::OscServer listener;
-    std::string error;
-    CHECK(listener.start(0, error));
-    ok(c, {{"cmd", "oscTargetAdd"}, {"host", "127.0.0.1"}, {"port", listener.port()}});
-    ok(c, {{"cmd", "setSolo"}, {"node", 10}, {"solo", true}});
-    std::vector<control::OscMessage> got;
-    for (int i = 0; i < 100 && got.empty(); ++i) {
-        for (auto& m : listener.take()) got.push_back(std::move(m));
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    CHECK(got.size() == 1 && got[0].address == "/faider/strip/Voice/solo" && std::get<bool>(got[0].args[0]));
-    listener.stop();
 }
 void midi() {
     engine::Engine e(48000.0, 256);
@@ -909,16 +751,6 @@ void midi() {
     CHECK(ok(c, {{"cmd", "midiMappings"}})["mappings"].empty());
 }
 
-// The next reply (not an event) from a WebSocket.
-std::optional<std::string> reply(control::WebSocketClient& client, int timeoutMs = 2000) {
-    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
-    while (std::chrono::steady_clock::now() < until) {
-        auto text = client.receive(100);
-        if (text && !Json::parse(*text).contains("event")) return text;
-    }
-    return std::nullopt;
-}
-
 void events() {
     engine::Engine e(48000.0, 256);
     control::Controller c(e);
@@ -931,48 +763,6 @@ void events() {
     c.handle(Json{{"cmd", "setFader"}, {"node", 1}, {"db", 0.0}});  // refused: no event
     CHECK(seen.back()["event"] == "fader" && seen.back()["node"] == 10);
 
-    // To OSC targets: a mute arrives as /faider/mute.
-    control::OscServer listener;
-    std::string error;
-    CHECK(listener.start(0, error));
-    CHECK(ok(c, {{"cmd", "oscTargetAdd"}, {"host", "127.0.0.1"}, {"port", listener.port()}})["ok"] == true);
-    CHECK(c.handle(Json{{"cmd", "oscTargetAdd"}, {"host", "127.0.0.1"}, {"port", 70000}})["ok"] == false);
-    ok(c, {{"cmd", "setMute"}, {"node", 30}, {"muted", true}});
-    std::vector<control::OscMessage> got;
-    for (int i = 0; i < 100 && got.size() < 3; ++i) {  // (by id, then by name: /mute and /on)
-        for (auto& m : listener.take()) got.push_back(std::move(m));
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    CHECK(got.size() == 3 && got[0].address == "/faider/mute" && std::get<int32_t>(got[0].args[0]) == 30 && std::get<bool>(got[0].args[1]));
-    CHECK(got[1].address == "/faider/strip/Speakers/mute" && std::get<bool>(got[1].args[0]));
-    CHECK(got[2].address == "/faider/strip/Speakers/on" && !std::get<bool>(got[2].args[0]));
-    CHECK(ok(c, {{"cmd", "oscTargets"}})["targets"].size() == 1);
-
-    // To WebSocket clients: one client's change, the other hears it.
-    control::WebSocketServer server;
-    CHECK(server.start(0, error));
-    control::WebSocketClient a, b;
-    CHECK(a.connect("127.0.0.1", server.port(), "/", error) && b.connect("127.0.0.1", server.port(), "/", error));
-    for (int i = 0; i < 50 && server.clients() < 2; ++i) {
-        c.serve(&server, nullptr);
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    a.send(Json{{"cmd", "setFader"}, {"node", 10}, {"db", -9.0}, {"id", 1}}.dump());
-    std::optional<Json> heard;
-    for (int i = 0; i < 200 && !heard; ++i) {
-        c.serve(&server, nullptr);
-        if (auto text = b.receive(10)) {
-            Json j = Json::parse(*text);
-            if (j.value("event", "") == "fader" && j["db"] == -9.0) heard = j;  // (earlier events may come first)
-        }
-    }
-    CHECK(heard && (*heard)["event"] == "fader" && (*heard)["db"] == -9.0);
-
-    // Kept in the session.
-    engine::Engine e2(48000.0, 256);
-    control::Controller c2(e2);
-    CHECK(c2.loadSession(c.session()).empty());
-    CHECK(ok(c2, {{"cmd", "oscTargets"}})["targets"].size() == 1);
 }
 
 void scenes() {
@@ -1147,86 +937,6 @@ void recording() {
     CHECK(ok(c, {{"cmd", "replay"}})["armed"] == false && c.handle(Json{{"cmd", "replaySave"}})["ok"] == false);
 }
 
-void webSocket() {
-    engine::Engine e(48000.0, 256);
-    control::Controller c(e);
-    control::WebSocketServer server;
-    std::string error;
-    CHECK(server.start(0, error));
-    std::atomic<bool> stop{false};
-    std::thread control([&] {
-        while (!stop) {
-            c.serve(&server, nullptr);
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    });
-
-    control::WebSocketClient client;
-    CHECK(client.connect("127.0.0.1", server.port(), "/", error));
-    CHECK(client.send(kGraph.dump()));
-    auto answer = reply(client);
-    CHECK(answer && Json::parse(*answer)["ok"] == true);
-    CHECK(client.send(R"({"cmd":"graph","id":7})"));
-    answer = reply(client);
-    CHECK(answer && Json::parse(*answer)["id"] == 7 && Json::parse(*answer)["nodes"].size() == 3);
-
-    // A big message (the 64-bit length form) both ways.
-    Json big = {{"cmd", "nope"}, {"padding", std::string(200000, 'x')}};
-    CHECK(client.send(big.dump()));
-    answer = reply(client, 3000);
-    CHECK(answer && Json::parse(*answer)["ok"] == false);
-
-    // A page on another site is turned away; a local one is let in.
-    control::WebSocketClient evil, local;
-    const uint32_t refusedBefore = server.refused();
-    CHECK(!evil.connect("127.0.0.1", server.port(), "/", error, 2000, "https://evil.example"));
-    CHECK(server.refused() == refusedBefore + 1);
-    CHECK(local.connect("127.0.0.1", server.port(), "/", error, 2000, "http://localhost:8080"));
-    stop = true;
-    control.join();
-}
-
-void osc() {
-    control::OscMessage m{"/faider/param", {int32_t{10}, int32_t{1}, int32_t{0}, -12.5f}};
-    const std::string packet = control::buildOsc(m);
-    CHECK(packet.size() % 4 == 0);
-    auto back = control::parseOsc(reinterpret_cast<const uint8_t*>(packet.data()), packet.size());
-    CHECK(back.size() == 1 && back[0].address == "/faider/param" && back[0].args.size() == 4);
-    CHECK(std::get<float>(back[0].args[3]) == -12.5f);
-    // A bundle of two.
-    std::string bundle = std::string("#bundle\0", 8) + std::string(8, '\0');
-    for (const auto& msg : {m, control::OscMessage{"/faider/mute", {std::string("dev"), true}}}) {
-        const std::string p = control::buildOsc(msg);
-        const auto n = static_cast<uint32_t>(p.size());
-        bundle += static_cast<char>(n >> 24) + std::string() + static_cast<char>(n >> 16) + static_cast<char>(n >> 8) + static_cast<char>(n);
-        bundle += p;
-    }
-    auto two = control::parseOsc(reinterpret_cast<const uint8_t*>(bundle.data()), bundle.size());
-    CHECK(two.size() == 2 && two[1].address == "/faider/mute" && std::get<bool>(two[1].args[1]));
-    CHECK(control::parseOsc(reinterpret_cast<const uint8_t*>("junk"), 4).empty());
-
-    auto cmd = control::Controller::fromOsc(m);
-    CHECK(cmd && (*cmd)["cmd"] == "setParam" && (*cmd)["node"] == 10 && (*cmd)["value"] == -12.5);
-    CHECK(!control::Controller::fromOsc({"/faider/param", {int32_t{1}}}));
-    CHECK(!control::Controller::fromOsc({"/elsewhere", {}}));
-
-    // Over UDP into a running controller.
-    engine::Engine e(48000.0, 256);
-    control::Controller c(e);
-    ok(c, kGraph);
-    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gate"}}, {{"modifier", "dev.faider.gain"}}}}});
-    control::OscServer server;
-    std::string error;
-    CHECK(server.start(0, error));
-    CHECK(control::sendOsc("127.0.0.1", server.port(), m));
-    for (int i = 0; i < 100 && std::fabs(e.stack(graph::NodeId{10})->at(1).param(0) + 12.5f) > 1e-4f; ++i) {
-        c.serve(nullptr, &server);
-        e.process(256);
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    CHECK(std::fabs(e.stack(graph::NodeId{10})->at(1).param(0) + 12.5f) < 1e-4f);
-}
-
 // A stand-in for obs-websocket 5: password "secret"; scene "Gaming"; an event after identifying.
 void obs() {
     control::WebSocketServer fake;
@@ -1303,7 +1013,7 @@ void obs() {
                  {"data", {{"inputName", "Mic/Aux"}, {"inputMuted", "$muted"}}}})["ok"] == true);
     CHECK(c.handle(Json{{"cmd", "obsRuleAdd"}, {"from", "elsewhere"}})["ok"] == false);
     ok(c, {{"cmd", "setMute"}, {"node", 30}, {"muted", true}});
-    c.serve(nullptr, nullptr);
+    c.serve();
     {
         std::lock_guard<std::mutex> lock(lastMuteLock);
         CHECK(lastMute == Json({{"inputName", "Mic/Aux"}, {"inputMuted", true}}));
@@ -1315,56 +1025,6 @@ void obs() {
     CHECK(ok(c, {{"cmd", "obsRuleRemove"}, {"from", "faider"}, {"index", 0}})["ok"] == true);
     stop = true;
     obsThread.join();
-}
-
-// The Stream Deck plugin under Node, between a stand-in Stream Deck and a running controller.
-void streamDeck() {
-    char node[MAX_PATH] = {};
-    if (!SearchPathA(nullptr, "node.exe", nullptr, MAX_PATH, node, nullptr)) {
-        std::printf("Stream Deck plugin: skipped (no Node.js)\n");
-        return;
-    }
-    engine::Engine e(48000.0, 256);
-    control::Controller c(e);
-    ok(c, kGraph);
-    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gain"}}}}});
-    control::WebSocketServer faider, deck;
-    std::string error;
-    CHECK(faider.start(0, error) && deck.start(0, error));
-
-    SetEnvironmentVariableA("FAIDER_PORT", std::to_string(faider.port()).c_str());
-    std::string command = std::string("\"") + node + "\" \"" FAIDER_STREAMDECK_PLUGIN "\" -port " + std::to_string(deck.port()) +
-                          " -pluginUUID test-uuid -registerEvent registerPlugin -info {}";
-    STARTUPINFOA si{sizeof si};
-    PROCESS_INFORMATION pi{};
-    CHECK(CreateProcessA(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi));
-
-    bool registered = false, okShown = false;
-    uint64_t deckClient = 0;
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (std::chrono::steady_clock::now() < until && !okShown) {
-        c.serve(&faider, nullptr);
-        e.process(256);
-        for (const auto& m : deck.take()) {
-            Json j = Json::parse(m.text);
-            if (j.value("event", "") == "registerPlugin" && j.value("uuid", "") == "test-uuid") {
-                registered = true;
-                deckClient = m.client;
-                deck.send(deckClient, Json{{"event", "keyDown"}, {"action", "dev.faider.param"}, {"context", "key1"},
-                                           {"payload", {{"settings", {{"node", 10}, {"slot", 0}, {"param", 0}, {"value", "-9"}}}}}}.dump());
-            }
-            if (j.value("event", "") == "showOk" && j.value("context", "") == "key1") okShown = true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    e.process(256);
-    std::printf("Stream Deck plugin: registered %d, key answered %d\n", registered, okShown);
-    CHECK(registered);
-    CHECK(okShown);
-    CHECK(std::fabs(e.stack(graph::NodeId{10})->at(0).param(0) + 9.0f) < 1e-4f);
-    TerminateProcess(pi.hProcess, 0);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
 }
 
 // Devices kept at the clock's rate: one or all, the nearest format at that rate, again when one
@@ -1597,33 +1257,29 @@ void autoDevices() {
             if (n.name == name) return n.id;
         return graph::NodeId{};
     };
-    CHECK(c.devicesChanged()["added"].empty());  // (what's there at the first look isn't new)
+    CHECK(c.devicesChanged()["log"].empty());  // (the first look is silent)
     const size_t before = e.graph().nodes().size();
 
-    // A mic plugged in: a source and channel, into the mic cable.
+    // A mic plugged in: logged, never given a strip.
     backend.devices.push_back({"{usb}", "USB Mic", devices::Flow::Capture, true, true});
+    backend.states["{usb}"] = {};
     Json r = c.devicesChanged();
-    CHECK(r["added"] == Json::array({"USB Mic"}) && r["removed"].empty());
-    CHECK(e.graph().nodes().size() == before + 2);
-    const auto usbChannel = [&] {
-        for (const auto& n : e.graph().nodes())
-            if (n.kind == graph::NodeKind::Channel && n.name == "USB Mic") return n.id;
-        return graph::NodeId{};
-    }();
-    CHECK(e.graph().hasEdge(usbChannel, idOf("Mic for apps")));
-    CHECK(c.devicesChanged()["added"].empty());  // (once)
-
-    // Headphones plugged in: an output fed what the first output is (the game).
+    CHECK(r["log"] == Json::array({"added: USB Mic"}) && r["removed"].empty());
+    CHECK(e.graph().nodes().size() == before);
+    CHECK(c.devicesChanged()["log"].empty());  // (once)
+    // A new playback device that becomes Windows' default: both logged, no strip.
     backend.devices.push_back({"{hp}", "USB Headset", devices::Flow::Render, true, true});
+    backend.states["{hp}"] = {};
+    backend.setDefault("{hp}", devices::Role::Console);
     r = c.devicesChanged();
-    CHECK(r["added"] == Json::array({"USB Headset"}));
-    bool fedGame = false;
-    for (const auto& ed : e.graph().edges())
-        if (!ed.key && ed.to == idOf("USB Headset") && e.graph().hasEdge(ed.from, idOf("Headphones"))) fedGame = true;
-    CHECK(fedGame);
-    // A cable connected isn't given a strip.
-    backend.devices.push_back({"{c2}", "CABLE Input (VB-Audio Virtual Cable)", devices::Flow::Render, true, true});
-    CHECK(c.devicesChanged()["added"].empty());
+    CHECK(r["log"] == Json::array({"added: USB Headset", "Windows default playback: USB Headset"}));
+    CHECK(e.graph().nodes().size() == before);
+    // Unplugged and back: state changes (back, it's Windows' default again).
+    backend.devices.back().present = false;
+    CHECK(c.devicesChanged()["log"] == Json::array({"USB Headset: active -> unplugged"}));
+    backend.devices.back().present = true;
+    CHECK(c.devicesChanged()["log"] == Json::array({"USB Headset: unplugged -> active", "Windows default playback: USB Headset"}));
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "addNode"}, {"id", 90}, {"kind", "output"}, {"name", "USB Headset"}, {"device", "{hp}"}}}}});
 
     // The first mic unplugged: its source and the channel it fed deleted.
     backend.devices[2].present = false;  // {mic}
@@ -1633,12 +1289,14 @@ void autoDevices() {
     // Switched off (on purpose): kept.
     for (auto& d : backend.devices)
         if (d.id == "{usb}") d.present = d.enabled = false;
-    CHECK(c.devicesChanged()["removed"].empty() && usbChannel.value && e.graph().find(usbChannel));
+    CHECK(c.devicesChanged()["removed"].empty());
 
-    // A VR headset's mic (by its hardware's name): given a strip, but never deleted (it goes
-    // whenever SteamVR closes), even when it isn't listed at all.
+    // A VR headset's mic (by its hardware's name): never deleted (it goes whenever SteamVR
+    // closes), even when it isn't listed at all.
     backend.devices.push_back({"{vr}", "Headset Microphone", devices::Flow::Capture, true, true, "Valve VR Radio & HMD Mic"});
-    CHECK(c.devicesChanged()["added"] == Json::array({"Headset Microphone"}));
+    backend.states["{vr}"] = {};
+    c.devicesChanged();
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "addNode"}, {"id", 91}, {"kind", "source"}, {"name", "Headset Microphone"}, {"device", "{vr}"}}}}});
     std::erase_if(backend.devices, [](const devices::DeviceInfo& d) { return d.id == "{vr}"; });
     CHECK(c.devicesChanged()["removed"].empty() && idOf("Headset Microphone").value);
     c.tick();
@@ -1656,11 +1314,12 @@ void autoDevices() {
     }
     CHECK(idOf("USB Headset").value == 0);
 
-    // Off: nothing added or deleted; kept in the session.
+    // Off: nothing deleted, still logged; kept in the session.
     ok(c, {{"cmd", "setAutoDevices"}, {"on", false}});
     c.devicesChanged();
     backend.devices.push_back({"{m3}", "Other Mic", devices::Flow::Capture, true, true});
-    CHECK(c.devicesChanged()["added"].empty());
+    backend.states["{m3}"] = {};
+    CHECK(c.devicesChanged()["log"] == Json::array({"added: Other Mic"}));
     for (auto& d : backend.devices)
         if (d.id == "{spk}") d.present = false;
     CHECK(c.devicesChanged()["removed"].empty() && idOf("Headphones").value);
@@ -1784,7 +1443,7 @@ void rateSync() {
 
     Json s = ok(c, {{"cmd", "rateSync"}});
     CHECK(!s["all"].get<bool>() && s["devices"].empty() && s["rate"] == 48000);
-    c.serve(nullptr, nullptr);
+    c.serve();
     CHECK(backend.now["{a}"].sampleRate == 44100);  // nothing chosen: nothing touched
 
     // One device: the clock's rate, keeping its bits and channels.
@@ -1798,7 +1457,7 @@ void rateSync() {
     // Windows (or another app) changes it back: put right at the next devices change.
     backend.now["{a}"] = {44100, 16, 2, false};
     c.devicesChanged();
-    c.serve(nullptr, nullptr);
+    c.serve();
     CHECK(backend.now["{a}"].sampleRate == 48000);
 
     // All: the mic too (mono, 24-bit kept); the old one can't, said once and shown.
@@ -1807,7 +1466,7 @@ void rateSync() {
     CHECK(backend.now["{c}"].sampleRate == 44100);
     CHECK(count("rateSyncFailed") == 1);
     c.devicesChanged();
-    c.serve(nullptr, nullptr);
+    c.serve();
     CHECK(count("rateSyncFailed") == 1);
     s = ok(c, {{"cmd", "rateSync"}});
     CHECK(s["all"].get<bool>() && s["errors"].contains("{c}") && !s["errors"].contains("{a}"));
@@ -1891,8 +1550,6 @@ int main() {
     stripsAndUndo();
     pluginsKept();
     hotkeys();
-    oscByName();
-    oscFeedback();
     macros();
     ducking();
     soloAndStrips();
@@ -1900,9 +1557,6 @@ int main() {
     events();
     scenes();
     recording();
-    webSocket();
-    osc();
     obs();
-    streamDeck();
     return finish("ControlTest");
 }

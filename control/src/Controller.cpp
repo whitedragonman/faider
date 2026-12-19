@@ -220,102 +220,10 @@ engine::TapePlayer* Controller::tapeOf(const Json& request) {
     return it->second.get();
 }
 
-std::string Controller::oscName(uint32_t node) const {
-    const graph::Node* n = engine_.graph().find(NodeId{node});
-    if (!n) return std::to_string(node);
-    std::string out = n->name;
-    for (char& ch : out)  // (what an OSC address can't hold; incoming names ignore _ anyway)
-        if (std::string_view(" #*,/?[]{}").find(ch) != std::string_view::npos) ch = '_';
-    return out.empty() ? std::to_string(node) : out;
-}
-
-std::vector<OscMessage> Controller::namedOsc(const Json& event) const {
-    std::vector<OscMessage> out;
-    const std::string kind = event.value("event", "");
-    if (!event.contains("node")) return out;
-    const uint32_t node = event["node"].get<uint32_t>();
-    const std::string at = "/faider/strip/" + oscName(node);
-    if (kind == "fader") {
-        const float db = event["db"].get<float>();
-        out.push_back({at + "/fader", {db}});
-        out.push_back({at + "/volume", {static_cast<float>(dbToVolume(db))}});
-    } else if (kind == "pan") {
-        out.push_back({at + "/pan", {event["pan"].get<float>()}});
-    } else if (kind == "mute") {
-        const bool muted = event["muted"].get<bool>();
-        out.push_back({at + "/mute", {muted}});
-        out.push_back({at + "/on", {!muted}});
-    } else if (kind == "solo") {
-        out.push_back({at + "/solo", {event["solo"].get<bool>()}});
-    } else if (kind == "bypass") {
-        out.push_back({at + "/section/" + std::to_string(event["slot"].get<uint32_t>() + 1) + "/in", {!event["bypassed"].get<bool>()}});
-    } else if (kind == "param") {
-        out.push_back({at + "/section/" + std::to_string(event["slot"].get<uint32_t>() + 1) + "/" + std::to_string(event["param"].get<uint32_t>() + 1),
-                       {event["value"].get<float>()}});
-    }
-    return out;
-}
-
-// Every strip's state, by name, to every target (a surface just started asks for it).
-void Controller::oscSync() {
-    if (oscTargets_.empty()) return;
-    for (const auto& n : engine_.graph().nodes()) {
-        if (n.kind == NodeKind::Source) continue;
-        std::vector<OscMessage> all;
-        for (const Json& e : {Json{{"event", "fader"}, {"node", n.id.value}, {"db", engine_.fader(n.id)}},
-                              Json{{"event", "pan"}, {"node", n.id.value}, {"pan", engine_.pan(n.id)}},
-                              Json{{"event", "mute"}, {"node", n.id.value}, {"muted", engine_.muted(n.id)}}})
-            for (auto& m : namedOsc(e)) all.push_back(std::move(m));
-        for (const auto& t : oscTargets_)
-            for (const auto& m : all) sendOsc(t.host, t.port, m);
-    }
-}
-
-// Levels and what each node is doing, to the targets that asked, at their rate.
-void Controller::sendMeters() {
-    const auto now = std::chrono::steady_clock::now();
-    std::vector<OscMessage> all;
-    bool built = false;
-    for (auto& t : oscTargets_) {
-        if (t.meters <= 0 || now < t.next) continue;
-        t.next = now + std::chrono::milliseconds(1000 / t.meters);
-        if (!built) {
-            built = true;
-            for (const auto& n : engine_.graph().nodes()) {
-                const float level = engine_.level(n.id);
-                const bool source = n.kind == NodeKind::Source;
-                const std::string at = (source ? "/faider/source/" : "/faider/strip/") + oscName(n.id.value);
-                const char* activity = !source && engine_.muted(n.id) ? "off" : level > 0.001f ? "playing" : "silent";
-                all.push_back({at + "/level", {std::min(level, 1.0f)}});
-                all.push_back({at + "/activity", {std::string(activity)}});
-            }
-        }
-        for (const auto& m : all) sendOsc(t.host, t.port, m);
-    }
-}
-
 void Controller::emit(Json event) {
-    // OSC targets at once (UDP: nothing to wait for).
-    std::optional<OscMessage> osc;
     const std::string kind = event.value("event", "");
-    if (kind == "fader") osc = OscMessage{"/faider/fader", {static_cast<int32_t>(event["node"].get<uint32_t>()), event["db"].get<float>()}};
-    else if (kind == "pan") osc = OscMessage{"/faider/pan", {static_cast<int32_t>(event["node"].get<uint32_t>()), event["pan"].get<float>()}};
-    else if (kind == "mute") osc = OscMessage{"/faider/mute", {static_cast<int32_t>(event["node"].get<uint32_t>()), event["muted"].get<bool>()}};
-    else if (kind == "param")
-        osc = OscMessage{"/faider/param", {static_cast<int32_t>(event["node"].get<uint32_t>()), static_cast<int32_t>(event["slot"].get<uint32_t>()),
-                                          static_cast<int32_t>(event["param"].get<uint32_t>()), event["value"].get<float>()}};
-    else if (kind == "bypass")
-        osc = OscMessage{"/faider/bypass", {static_cast<int32_t>(event["node"].get<uint32_t>()), static_cast<int32_t>(event["slot"].get<uint32_t>()),
-                                           event["bypassed"].get<bool>()}};
     if (kind == "scene") fire("scene", [&](const Json& t) { return t.value("name", "") == event.value("name", ""); });
     if (kind == "devices") devicesDirty_ = rateDirty_ = true;
-    if (!oscTargets_.empty()) {
-        const auto named = namedOsc(event);
-        for (const auto& t : oscTargets_) {
-            if (osc) sendOsc(t.host, t.port, *osc);
-            for (const auto& m : named) sendOsc(t.host, t.port, m);
-        }
-    }
     if (onEvent) onEvent(event);
     pending_.push_back(std::move(event));
 }
@@ -394,28 +302,55 @@ std::string Controller::buildStack(const graph::Node& node, const Json& slots, s
                                    std::vector<std::string>* leftOut) const {
     if (!slots.is_array()) return "\"slots\" isn't a list";
     auto stack = std::make_shared<modifiers::Stack>(engine_.sampleRate(), engine_.maxFrames(), node.channels);
+    // {"keep": I}: the node's section I as it is now (its modifier, bypass, parameters and its
+    // whole state: a plugin's preset, IR or sample too), so editing the stack loses nothing.
+    std::optional<Json> current;
+    auto keep = [&](size_t i) -> std::optional<Json> {
+        if (!current) {
+            auto now = engine_.stack(node.id);
+            current = now ? slotsJson(*now) : Json::array();
+        }
+        return i < current->size() ? std::optional<Json>((*current)[i]) : std::nullopt;
+    };
     for (size_t i = 0; i < slots.size(); ++i) {
-        const Json& s = slots[i];
+        Json s = slots[i];
+        if (s.is_object() && s.contains("keep")) {
+            const Json& at = s["keep"];
+            const auto k = at.is_number_integer() && at.get<int64_t>() >= 0 ? keep(static_cast<size_t>(at.get<int64_t>())) : std::nullopt;
+            if (!k) return "slot " + std::to_string(i) + ": no section " + s["keep"].dump() + " to keep";
+            s = *k;
+        }
         const std::string id = field<std::string>(s, "modifier");
         const auto* d = findModifier(id);
-        // A plugin that has gone: left out (and said), so the rest of the session still loads.
         const bool plugin = id.rfind("clap:", 0) == 0 || id.rfind("vst3:", 0) == 0 || id.rfind("lv2:", 0) == 0;
+        const std::string label = node.name + ": " + s.value("name", plugin ? id.substr(id.find(':') + 1) : id);
+        // A plugin that has gone or won't load: left out (and said), so the rest of the session
+        // still loads.
         if (!d && plugin && leftOut) {
-            leftOut->push_back(node.name + ": " + s.value("name", id.substr(id.find(':') + 1)));
+            leftOut->push_back(label);
             continue;
         }
         if (!d) return "slot " + std::to_string(i) + ": no modifier \"" + id + "\"";
-        if (auto e = stack->insert(stack->size(), d); e != modifiers::LoadError::None)
+        if (auto e = stack->insert(stack->size(), d); e != modifiers::LoadError::None) {
+            if (plugin && leftOut) {
+                leftOut->push_back(label + " (" + modifiers::toString(e) + ")");
+                continue;
+            }
             return "slot " + std::to_string(i) + " (" + id + "): " + modifiers::toString(e);
+        }
         auto& m = stack->at(stack->size() - 1);
-        // Its own state first (a plugin's), then the parameters over it.
+        // Its own state first (a plugin's), then the parameters over it. A plugin whose state was
+        // taken already has its parameters in it: setting them again would only race it.
+        bool stated = false;
         if (s.contains("state")) {
             std::vector<uint8_t> state;
             if (!s["state"].is_string() || !unbase64(s["state"].get<std::string>(), state))
                 return "slot " + std::to_string(i) + ": \"state\" isn't base64";
-            if (!m.loadState(state.data(), state.size())) return "slot " + std::to_string(i) + " ("+ id + "): its state was refused";
+            stated = m.loadState(state.data(), state.size());
+            if (!stated && !leftOut) return "slot " + std::to_string(i) + " (" + id + "): its state was refused";
+            if (!stated) leftOut->push_back(label + " (its settings were refused: it starts as new)");
         }
-        if (s.contains("params")) {
+        if (s.contains("params") && !(plugin && stated)) {
             if (!s["params"].is_object()) return "slot " + std::to_string(i) + ": \"params\" isn't an object";
             for (const auto& [key, value] : s["params"].items()) {
                 uint32_t param = 0;
@@ -424,7 +359,8 @@ std::string Controller::buildStack(const graph::Node& node, const Json& slots, s
                 } catch (...) {
                     return "slot " + std::to_string(i) + ": parameter \"" + key + "\" isn't a number";
                 }
-                if (!value.is_number() || !m.setParam(param, value.get<float>()))
+                // (loading a mix: a parameter a newer version doesn't have is skipped)
+                if ((!value.is_number() || !m.setParam(param, value.get<float>())) && !leftOut)
                     return "slot " + std::to_string(i) + ": parameter " + key + " can't be set to " + value.dump();
             }
         }
@@ -1191,7 +1127,6 @@ Json Controller::handleOne(const Json& request) {
         } else if (cmd == "setAutoDevices") {
             autoDevices_ = field<bool>(request, "on");
             deviceGoneSince_.clear();
-            devicePresentKnown_ = false;  // (from now: what's connected next)
             followPending_ = true;
             reply["on"] = autoDevices_;
         } else if (cmd == "setRateSync") {
@@ -1411,27 +1346,6 @@ Json Controller::handleOne(const Json& request) {
             reply["current"] = t->current();
             reply["position"] = t->position();
             if (auto e = t->lastError(); !e.empty()) reply["warning"] = e;
-        } else if (cmd == "oscTargets") {
-            Json list = Json::array();
-            for (const auto& t : oscTargets_) list.push_back({{"host", t.host}, {"port", t.port}, {"meters", t.meters}});
-            reply["targets"] = list;
-        } else if (cmd == "oscTargetAdd") {
-            const auto host = field<std::string>(request, "host");
-            const auto port = field<int>(request, "port");
-            if (host.empty() || port <= 0 || port > 65535) return fail("a target is a host and a port (1..65535)");
-            const int meters = request.value("meters", 0);
-            if (meters < 0 || meters > 30) return fail("meters: 0..30 a second");
-            oscTargets_.push_back({host, static_cast<uint16_t>(port), meters});
-        } else if (cmd == "oscSync") {
-            oscSync();
-        } else if (cmd == "oscLog") {
-            Json messages = Json::array();
-            for (const Json& m : oscLog_) messages.push_back(m);
-            reply["messages"] = messages;
-        } else if (cmd == "oscTargetRemove") {
-            const auto index = field<size_t>(request, "index");
-            if (index >= oscTargets_.size()) return fail("no such target");
-            oscTargets_.erase(oscTargets_.begin() + static_cast<std::ptrdiff_t>(index));
         } else if (cmd == "obsConnect") {
             obsHost_ = request.value("host", obsHost_);
             obsPort_ = static_cast<uint16_t>(request.value("port", static_cast<int>(obsPort_)));
@@ -1488,52 +1402,7 @@ std::string Controller::handle(const std::string& request) {
     return reply.dump();
 }
 
-std::optional<Json> Controller::fromOsc(const OscMessage& m) {
-    auto num = [&](size_t i) -> std::optional<double> {
-        if (i >= m.args.size()) return std::nullopt;
-        if (auto* v = std::get_if<int32_t>(&m.args[i])) return *v;
-        if (auto* v = std::get_if<float>(&m.args[i])) return *v;
-        return std::nullopt;
-    };
-    auto flag = [&](size_t i) -> std::optional<bool> {
-        if (i >= m.args.size()) return std::nullopt;
-        if (auto* v = std::get_if<bool>(&m.args[i])) return *v;
-        if (auto n = num(i)) return *n >= 0.5;
-        return std::nullopt;
-    };
-    auto text = [&](size_t i) -> std::optional<std::string> {
-        if (i < m.args.size())
-            if (auto* v = std::get_if<std::string>(&m.args[i])) return *v;
-        return std::nullopt;
-    };
-    if (m.address == "/faider/param" && num(0) && num(1) && num(2) && num(3))
-        return Json{{"cmd", "setParam"}, {"node", static_cast<int64_t>(*num(0))}, {"slot", static_cast<int64_t>(*num(1))},
-                    {"param", static_cast<int64_t>(*num(2))}, {"value", *num(3)}};
-    if (m.address == "/faider/bypass" && num(0) && num(1) && flag(2))
-        return Json{{"cmd", "setBypassed"}, {"node", static_cast<int64_t>(*num(0))}, {"slot", static_cast<int64_t>(*num(1))}, {"bypassed", *flag(2)}};
-    if (m.address == "/faider/fader" && num(0) && num(1))
-        return Json{{"cmd", "setFader"}, {"node", static_cast<int64_t>(*num(0))}, {"db", *num(1)}};
-    if (m.address == "/faider/pan" && num(0) && num(1))
-        return Json{{"cmd", "setPan"}, {"node", static_cast<int64_t>(*num(0))}, {"pan", *num(1)}};
-    if (m.address == "/faider/volume" && text(0) && num(1)) return Json{{"cmd", "setVolume"}, {"device", *text(0)}, {"value", *num(1)}};
-    if (m.address == "/faider/mute" && text(0) && flag(1)) return Json{{"cmd", "setMuted"}, {"device", *text(0)}, {"muted", *flag(1)}};
-    return std::nullopt;
-}
-
 namespace {
-// An OSC address segment or a name, as matched: letters and digits only, lower case.
-std::string oscKey(const std::string& s) {
-    std::string out;
-    for (unsigned char ch : s)
-        if (std::isalnum(ch)) out += static_cast<char>(std::tolower(ch));
-        else if (ch >= 0x80) out += static_cast<char>(ch);  // (other scripts kept as they are)
-    return out;
-}
-// "3" -> 3; anything else -> -1.
-long oscNumber(const std::string& s) {
-    if (s.empty() || s.size() > 9 || !std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c); })) return -1;
-    return std::stol(s);
-}
 // JUCE's skew for a fader whose middle is -12 dB (as the console's faders are drawn).
 double faderSkew() {
     return std::log(0.5) / std::log((-12.0 - engine::kFaderMin) / (engine::kFaderMax - engine::kFaderMin));
@@ -1549,135 +1418,6 @@ float Controller::volumeToDb(double volume) {
 double Controller::dbToVolume(float db) {
     const double n = (std::clamp(db, engine::kFaderMin, engine::kFaderMax) - engine::kFaderMin) / (engine::kFaderMax - engine::kFaderMin);
     return n <= 0.0 ? 0.0 : std::pow(n, faderSkew());
-}
-
-std::optional<uint32_t> Controller::oscNode(const std::string& segment, bool strips, bool sources) const {
-    if (const long id = oscNumber(segment); id >= 0) {
-        const graph::Node* n = engine_.graph().find(NodeId{static_cast<uint32_t>(id)});
-        if (n && (n->kind == NodeKind::Source ? sources : strips)) return n->id.value;
-    }
-    const std::string key = oscKey(segment);
-    if (key.empty()) return std::nullopt;
-    for (bool wantSource : {false, true}) {
-        if (wantSource ? !sources : !strips) continue;
-        for (const auto& n : engine_.graph().nodes())
-            if ((n.kind == NodeKind::Source) == wantSource && oscKey(n.name) == key) return n.id.value;
-    }
-    return std::nullopt;
-}
-
-std::optional<Json> Controller::oscCommand(const OscMessage& m) const {
-    std::vector<std::string> p;
-    for (size_t at = 0; at <= m.address.size();) {
-        const size_t slash = std::min(m.address.find('/', at), m.address.size());
-        if (slash > at) p.push_back(m.address.substr(at, slash - at));
-        at = slash + 1;
-    }
-    if (p.size() < 2 || p[0] != "faider") return std::nullopt;
-    auto num = [&](size_t i) -> std::optional<double> {
-        if (i >= m.args.size()) return std::nullopt;
-        if (auto* v = std::get_if<int32_t>(&m.args[i])) return *v;
-        if (auto* v = std::get_if<float>(&m.args[i])) return *v;
-        return std::nullopt;
-    };
-    auto flag = [&](size_t i) -> std::optional<bool> {
-        if (i >= m.args.size()) return std::nullopt;
-        if (auto* v = std::get_if<bool>(&m.args[i])) return *v;
-        if (auto n = num(i)) return *n >= 0.5;
-        return std::nullopt;
-    };
-    auto text = [&](size_t i) -> std::optional<std::string> {
-        if (i < m.args.size())
-            if (auto* v = std::get_if<std::string>(&m.args[i])) return *v;
-        return std::nullopt;
-    };
-    const bool letGo = flag(0).has_value() && !*flag(0);  // (a button's release: one-shots ignore it)
-    const std::string& what = p[1];
-
-    if (what == "cmd" && p.size() == 2 && text(0)) {
-        Json j = Json::parse(*text(0), nullptr, false);
-        if (j.is_object()) return j;
-        return std::nullopt;
-    }
-    if (what == "sync" && p.size() == 2) {
-        if (letGo) return std::nullopt;
-        return Json{{"cmd", "oscSync"}};
-    }
-    if ((what == "undo" || what == "redo") && p.size() == 2) {
-        if (letGo) return std::nullopt;
-        return Json{{"cmd", what}};
-    }
-    if (what == "strip" && p.size() >= 4) {
-        const auto node = oscNode(p[2], true, false);
-        if (!node) return std::nullopt;
-        const std::string& f = p[3];
-        if (p.size() == 4) {
-            if (f == "fader" && num(0)) return Json{{"cmd", "setFader"}, {"node", *node}, {"db", *num(0)}};
-            if (f == "volume" && num(0)) return Json{{"cmd", "setFader"}, {"node", *node}, {"db", volumeToDb(*num(0))}};
-            if (f == "mute" && flag(0)) return Json{{"cmd", "setMute"}, {"node", *node}, {"muted", *flag(0)}};
-            if (f == "on" && flag(0)) return Json{{"cmd", "setMute"}, {"node", *node}, {"muted", !*flag(0)}};
-            if (f == "solo" && flag(0)) return Json{{"cmd", "setSolo"}, {"node", *node}, {"solo", *flag(0)}};
-            if (f == "pan" && num(0)) return Json{{"cmd", "setPan"}, {"node", *node}, {"pan", *num(0)}};
-            if (f == "record" && flag(0)) {
-                if (!*flag(0)) return Json{{"cmd", "recordStop"}, {"node", *node}};
-                if (recordFolder_.empty()) return std::nullopt;
-                return Json{{"cmd", "record"}, {"node", *node}, {"path", recordPath(*node)}};
-            }
-            return std::nullopt;
-        }
-        if (p.size() == 6 && f == "section") {
-            const long slot = oscNumber(p[4]);
-            if (slot < 1) return std::nullopt;
-            if (p[5] == "in" && flag(0))
-                return Json{{"cmd", "setBypassed"}, {"node", *node}, {"slot", slot - 1}, {"bypassed", !*flag(0)}};
-            const long param = oscNumber(p[5]);
-            if (param >= 1 && num(0))
-                return Json{{"cmd", "setParam"}, {"node", *node}, {"slot", slot - 1}, {"param", param - 1}, {"value", *num(0)}};
-        }
-        return std::nullopt;
-    }
-    if (what == "macro" && p.size() == 3) {
-        if (letGo) return std::nullopt;
-        for (const auto& [name, steps] : macros_)
-            if (oscKey(name) == oscKey(p[2])) return Json{{"cmd", "macroRun"}, {"name", name}};
-        return std::nullopt;
-    }
-    if (what == "scene" && p.size() == 3) {
-        if (letGo) return std::nullopt;
-        for (const auto& [name, scene] : scenes_)
-            if (oscKey(name) == oscKey(p[2])) {
-                Json c = {{"cmd", "sceneRecall"}, {"name", name}};
-                if (num(0) && *num(0) > 1.0) c["glide"] = *num(0);  // (1: a button's press, not a glide)
-                return c;
-            }
-        return std::nullopt;
-    }
-    if (what == "pad" && p.size() == 4) {
-        if (letGo) return std::nullopt;
-        const auto node = oscNode(p[2], false, true);
-        if (!node) return std::nullopt;
-        if (p[3] == "stop") return Json{{"cmd", "padStop"}, {"node", *node}};
-        const long pad = oscNumber(p[3]);
-        if (pad >= 1) return Json{{"cmd", "padTrigger"}, {"node", *node}, {"pad", pad - 1}};
-        return std::nullopt;
-    }
-    if (what == "tape" && p.size() == 4) {
-        if (letGo) return std::nullopt;
-        const auto node = oscNode(p[2], false, true);
-        if (!node) return std::nullopt;
-        if (p[3] == "play") return Json{{"cmd", "tapePlay"}, {"node", *node}};
-        if (p[3] == "pause") return Json{{"cmd", "tapePause"}, {"node", *node}};
-        if (p[3] == "next") return Json{{"cmd", "tapeNext"}, {"node", *node}};
-        return std::nullopt;
-    }
-    if (what == "route" && p.size() == 4) {
-        const auto from = oscNode(p[2], true, true), to = oscNode(p[3], true, false);
-        if (!from || !to) return std::nullopt;
-        const bool want = flag(0).value_or(true);
-        if (want == engine_.graph().hasEdge(NodeId{*from}, NodeId{*to})) return std::nullopt;  // (as it is already)
-        return Json{{"cmd", "apply"}, {"edits", {{{"op", want ? "connect" : "disconnect"}, {"from", *from}, {"to", *to}}}}};
-    }
-    return fromOsc(m);  // (the addresses by id)
 }
 
 // ---- solo
@@ -2063,20 +1803,41 @@ Json Controller::setup(const Json& request) {
     return reply;
 }
 
-// The mix following the devices (devicesChanged).
+// What changed in Windows' devices since the last look, as the original Faider logged it
+// ("added: NAME", "removed: NAME", "NAME: active -> unplugged", "Windows default playback: NAME"),
+// and the mix following them (devicesChanged).
 Json Controller::followDevices() {
-    Json added = Json::array(), removed = Json::array();
-    auto result = [&] { return Json{{"added", added}, {"removed", removed}}; };
+    Json removed = Json::array(), log = Json::array();
+    auto result = [&] { return Json{{"removed", removed}, {"log", log}}; };
     if (!devices_) return result();
     const auto list = devices_->backend().list();
-    std::set<std::string> presentNow;
-    for (const auto& d : list)
-        if (d.present && d.enabled) presentNow.insert(d.id);
-    const bool knew = devicePresentKnown_;
-    const std::set<std::string> before = std::move(devicePresent_);
-    devicePresent_ = presentNow;
-    devicePresentKnown_ = true;
-    if (!autoDevices_ || list.empty()) {  // (an empty list: Windows didn't answer, not every device gone)
+    if (list.empty()) {  // (Windows didn't answer, not every device gone)
+        deviceGoneSince_.clear();
+        return result();
+    }
+    {
+        std::map<std::string, SeenDevice> now;
+        for (const auto& d : list) {
+            SeenDevice s{d.name, !d.enabled ? "disabled" : !d.present ? "unplugged" : "active", d.flow == devices::Flow::Render, false};
+            if (d.present && d.enabled)
+                if (const auto st = devices_->backend().state(d.id)) s.isDefault = st->defaultFor[static_cast<size_t>(devices::Role::Console)];
+            now[d.id] = std::move(s);
+        }
+        if (endpointsKnown_) {
+            for (const auto& [id, s] : now) {
+                const auto was = endpoints_.find(id);
+                if (was == endpoints_.end()) log.push_back("added: " + s.name);
+                else if (was->second.state != s.state) log.push_back(s.name + ": " + was->second.state + " -> " + s.state);
+                if (s.isDefault && (was == endpoints_.end() || !was->second.isDefault))
+                    log.push_back(std::string("Windows default ") + (s.playback ? "playback" : "recording") + ": " + s.name);
+            }
+            for (const auto& [id, s] : endpoints_)
+                if (!now.count(id)) log.push_back("removed: " + s.name);
+        }
+        endpoints_ = std::move(now);
+        endpointsKnown_ = true;
+    }
+    if (!autoDevices_) {
         deviceGoneSince_.clear();
         return result();
     }
@@ -2096,76 +1857,31 @@ Json Controller::followDevices() {
         return true;  // (not found at all)
     };
 
-    // Gone: timed from when it was first seen gone; deleted once that's past the grace time.
+    // Gone: timed from when it was first seen gone; deleted once that's past the grace time. New
+    // devices are never given a strip: that's the user's to do.
     const auto now = std::chrono::steady_clock::now();
     std::map<std::string, std::chrono::steady_clock::time_point> since;
-    {
-        const auto& g = engine_.graph();
-        for (const auto& n : g.nodes())
-            if (const std::string id = deviceOf(n); !id.empty() && gone(id) && !isVr(n.name) && !isVr(deviceNames_[id])) {
-                const auto it = deviceGoneSince_.find(id);
-                since[id] = it == deviceGoneSince_.end() ? now : it->second;
-            }
-        deviceGoneSince_ = since;
-        Json edits = Json::array();
-        std::set<uint32_t> removing;
-        for (const auto& n : g.nodes()) {
-            const std::string id = deviceOf(n);
-            if (id.empty() || !since.count(id) || now - since[id] < deviceGrace_) continue;
-            if (removing.insert(n.id.value).second) removed.push_back(n.name);
-            if (n.kind == NodeKind::Source)  // (the channel it fed: nothing else can feed it)
-                for (const auto& e : g.edges())
-                    if (!e.key && e.from == n.id)
-                        if (const graph::Node* to = g.find(e.to); to && to->kind == NodeKind::Channel) removing.insert(to->id.value);
+    const auto& g = engine_.graph();
+    for (const auto& n : g.nodes())
+        if (const std::string id = deviceOf(n); !id.empty() && gone(id) && !isVr(n.name) && !isVr(deviceNames_[id])) {
+            const auto it = deviceGoneSince_.find(id);
+            since[id] = it == deviceGoneSince_.end() ? now : it->second;
         }
-        for (uint32_t id : removing) edits.push_back({{"op", "removeNode"}, {"id", id}});
-        if (!edits.empty() && !handle(Json{{"cmd", "apply"}, {"edits", edits}}).value("ok", false)) removed = Json::array();
-        std::erase_if(deviceGoneSince_, [&](const auto& kv) { return now - kv.second >= deviceGrace_; });
+    deviceGoneSince_ = since;
+    Json edits = Json::array();
+    std::set<uint32_t> removing;
+    for (const auto& n : g.nodes()) {
+        const std::string id = deviceOf(n);
+        if (id.empty() || !since.count(id) || now - since[id] < deviceGrace_) continue;
+        if (removing.insert(n.id.value).second) removed.push_back(n.name);
+        if (n.kind == NodeKind::Source)  // (the channel it fed: nothing else can feed it)
+            for (const auto& e : g.edges())
+                if (!e.key && e.from == n.id)
+                    if (const graph::Node* to = g.find(e.to); to && to->kind == NodeKind::Channel) removing.insert(to->id.value);
     }
-
-    // Connected since the last look (not on the first: what was there when Faider started is
-    // already as the mix has it), not the mic cable, and not on a strip already.
-    if (!knew) return result();
-    for (const auto& d : list) {
-        if (!d.present || !d.enabled || before.count(d.id) || isCable(d.name, d.flow == devices::Flow::Render)) continue;
-        const auto& g = engine_.graph();
-        bool used = false;
-        for (const auto& n : g.nodes()) used |= deviceOf(n) == d.id;
-        if (used) continue;
-        uint32_t next = 1;
-        for (const auto& n : g.nodes()) next = std::max(next, n.id.value + 1);
-        Json edits = Json::array(), feeds = Json::array();
-        const uint32_t made = next;
-        if (d.flow == devices::Flow::Capture) {
-            const uint32_t source = next++, channel = next++;
-            edits.push_back({{"op", "addNode"}, {"id", source}, {"kind", "source"}, {"name", d.name}, {"device", d.id}});
-            edits.push_back({{"op", "addNode"}, {"id", channel}, {"kind", "channel"}, {"name", d.name}});
-            edits.push_back({{"op", "connect"}, {"from", source}, {"to", channel}});
-            for (const auto& n : g.nodes())  // (into the mic cable, as Setup does: not to your own ears)
-                if (n.kind == NodeKind::Output)
-                    for (const auto& c : list)
-                        if (c.id == n.deviceKey && isCable(c.name, true)) feeds.push_back({{"op", "connect"}, {"from", channel}, {"to", n.id.value}});
-        } else {
-            edits.push_back({{"op", "addNode"}, {"id", next}, {"kind", "output"}, {"name", d.name}, {"device", d.id}});
-            // Fed what the first output you listen on is (one that isn't the mic cable).
-            for (const auto& n : g.nodes()) {
-                if (n.kind != NodeKind::Output || deviceOf(n).empty()) continue;
-                bool cable = false;
-                for (const auto& c : list) cable |= c.id == deviceOf(n) && isCable(c.name, true);
-                if (cable) continue;
-                for (const auto& e : g.edges())
-                    if (!e.key && e.to == n.id) feeds.push_back({{"op", "connect"}, {"from", e.from.value}, {"to", next}});
-                break;
-            }
-        }
-        Json all = edits;
-        for (const Json& f : feeds) all.push_back(f);
-        bool ok = handle(Json{{"cmd", "apply"}, {"edits", all}}).value("ok", false);
-        if (!ok && !feeds.empty()) ok = handle(Json{{"cmd", "apply"}, {"edits", edits}}).value("ok", false);  // (unconnected, then)
-        if (!ok) continue;
-        if (d.flow == devices::Flow::Render) handle(Json{{"cmd", "setStack"}, {"node", made}, {"slots", "output"}});
-        added.push_back(d.name);
-    }
+    for (uint32_t id : removing) edits.push_back({{"op", "removeNode"}, {"id", id}});
+    if (!edits.empty() && !handle(Json{{"cmd", "apply"}, {"edits", edits}}).value("ok", false)) removed = Json::array();
+    std::erase_if(deviceGoneSince_, [&](const auto& kv) { return now - kv.second >= deviceGrace_; });
     return result();
 }
 
@@ -2292,38 +2008,11 @@ std::string Controller::recordPath(uint32_t node) const {
     return path;
 }
 
-// One OSC message in: run, and logged with what came of it (Settings > Automation shows the log).
-void Controller::serveOsc(const OscMessage& m) {
-    std::string args;
-    for (const auto& a : m.args) {
-        if (!args.empty()) args += " ";
-        if (auto* i = std::get_if<int32_t>(&a)) args += std::to_string(*i);
-        else if (auto* f = std::get_if<float>(&a)) args += Json(*f).dump();
-        else if (auto* b = std::get_if<bool>(&a)) args += *b ? "T" : "F";
-        else if (auto* s = std::get_if<std::string>(&a)) args += "\"" + *s + "\"";
-    }
-    Json entry = {{"address", m.address}, {"args", args}};
-    if (auto command = oscCommand(m)) {
-        const Json reply = handle(*command);
-        entry["result"] = reply.value("ok", false) ? std::string("ok") : reply.value("error", std::string("refused"));
-    } else {
-        entry["result"] = "unknown";
-    }
-    oscLog_.push_back(std::move(entry));
-    while (oscLog_.size() > 50) oscLog_.pop_front();
-}
-
-void Controller::serve(WebSocketServer* ws, OscServer* osc) {
-    if (ws)
-        for (const auto& m : ws->take()) ws->send(m.client, handle(m.text));
-    if (osc)
-        for (const auto& m : osc->take())
-            serveOsc(m);
+void Controller::serve() {
     if (obs_->connected()) obsBridge_->pump(0);  // OBS events -> Faider commands (which may add events)
     std::vector<Json> events;
     events.swap(pending_);
     for (const Json& e : events) {
-        if (ws) ws->broadcast(e.dump());
         std::string why;
         if (obs_->connected()) obsBridge_->forward(e, why);
     }
@@ -2464,14 +2153,13 @@ void Controller::tick() {
     watchMutedTalk();
     watchLight();
     glideStep();
-    sendMeters();
     checkTriggers();
     // The devices a new mix uses looked at once, then those gone every 2 s (gone long enough?).
     if (followPending_ || (!deviceGoneSince_.empty() && std::chrono::steady_clock::now() >= nextDeviceCheck_)) {
         followPending_ = false;
         nextDeviceCheck_ = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-        if (const Json c = followDevices(); !c["removed"].empty() || !c["added"].empty())
-            emit({{"event", "devices"}, {"added", c["added"]}, {"removed", c["removed"]}});
+        if (const Json c = followDevices(); !c["removed"].empty() || !c["log"].empty())
+            emit({{"event", "devices"}, {"removed", c["removed"]}, {"log", c["log"]}});
     }
     runMacros();
     runDucks();
@@ -2610,7 +2298,7 @@ void Controller::glideStep() {
 Json Controller::devicesChanged() {
     followPending_ = false;
     Json changes = followDevices();
-    emit({{"event", "devices"}, {"added", changes["added"]}, {"removed", changes["removed"]}});
+    emit({{"event", "devices"}, {"removed", changes["removed"]}, {"log", changes["log"]}});
     return changes;
 }
 
@@ -2636,9 +2324,6 @@ Json Controller::session() const {
     Json midi = Json::array();
     for (const auto& m : midi_) midi.push_back(toJson(m));
     s["midi"] = midi;
-    Json osc = Json::array();
-    for (const auto& t : oscTargets_) osc.push_back({{"host", t.host}, {"port", t.port}, {"meters", t.meters}});
-    s["oscTargets"] = osc;
     Json in = Json::array(), out = Json::array();
     for (const auto& r : obsBridge_->rules()) in.push_back({{"event", r.event}, {"match", r.match}, {"command", r.command}});
     for (const auto& r : obsBridge_->outRules()) out.push_back({{"match", r.match}, {"request", r.request}, {"data", r.data}});
@@ -2794,10 +2479,6 @@ std::string Controller::loadSession(const Json& s) {
             } catch (const std::exception&) {
             }
         }
-        oscTargets_.clear();
-        if (s.contains("oscTargets"))
-            for (const Json& t : s["oscTargets"])
-                oscTargets_.push_back({t.value("host", "127.0.0.1"), static_cast<uint16_t>(t.value("port", 0)), std::clamp(t.value("meters", 0), 0, 30)});
         obsBridge_->clear();
         if (s.contains("obs")) {
             const Json& o = s["obs"];

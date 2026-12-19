@@ -214,6 +214,8 @@ struct Instance {
     uint32_t maxFrames = 0;
     std::vector<float> inData, outData, cvData;
     std::vector<std::vector<uint8_t>> atoms;
+    std::vector<LV2_Atom_Sequence*> atomOuts;  // given their room again before each run
+    LV2_URID chunkType = 0;
     int32_t latencyPort = -1;
     std::atomic<uint32_t> latency{0};
 
@@ -285,6 +287,7 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
     // Every port connected: audio to our buffers, controls to their values, CV to silence, atom
     // ports to an empty sequence (inputs) or room for one (outputs).
     const LV2_URID sequence = mapUri(nullptr, LV2_ATOM__Sequence), chunk = mapUri(nullptr, LV2_ATOM__Chunk);
+    inst->chunkType = chunk;
     for (const Port& p : ports) {
         void* where = nullptr;
         if (p.audio) {
@@ -300,6 +303,7 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
             auto* seq = reinterpret_cast<LV2_Atom_Sequence*>(inst->atoms.back().data());
             seq->atom.size = p.input ? sizeof(LV2_Atom_Sequence_Body) : static_cast<uint32_t>(8192 - sizeof(LV2_Atom));
             seq->atom.type = p.input ? sequence : chunk;
+            if (!p.input) inst->atomOuts.push_back(seq);
             where = seq;
         }
         inst->descriptor->connect_port(inst->handle, p.index, where);
@@ -334,8 +338,16 @@ void process(void* self, float* const* ch, uint32_t channels, uint32_t frames) {
     auto* inst = static_cast<Instance*>(self);
     frames = std::min(frames, inst->maxFrames);
     const auto ins = static_cast<uint32_t>(inst->audioIn.size()), outs = static_cast<uint32_t>(inst->audioOut.size());
-    for (uint32_t p = 0; p < ins; ++p)
-        std::memcpy(inst->inData.data() + static_cast<size_t>(p) * inst->maxFrames, ch[std::min(p, channels - 1)], sizeof(float) * frames);
+    std::array<float*, 64> to{};
+    const uint32_t fed = std::min<uint32_t>(ins, static_cast<uint32_t>(to.size()));
+    for (uint32_t p = 0; p < fed; ++p) to[p] = inst->inData.data() + static_cast<size_t>(p) * inst->maxFrames;
+    feedPlugin(ch, channels, to.data(), fed, frames);
+    // An output sequence's size is its room going in and what the plugin wrote coming out: room
+    // again, every run.
+    for (LV2_Atom_Sequence* seq : inst->atomOuts) {
+        seq->atom.size = static_cast<uint32_t>(8192 - sizeof(LV2_Atom));
+        seq->atom.type = inst->chunkType;
+    }
     inst->descriptor->run(inst->handle, frames);
     for (uint32_t c = 0; c < channels; ++c)
         std::memcpy(ch[c], inst->outData.data() + static_cast<size_t>(std::min(c, outs - 1)) * inst->maxFrames, sizeof(float) * frames);

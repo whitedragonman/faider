@@ -303,6 +303,16 @@ struct Instance {
     std::vector<Mapping> mappings;
     std::map<Vst::ParamID, size_t> indexOf;
     ParamChanges changes, outChanges;
+    // Set by Faider's own changes (on the audio thread), taken to the controller on the control
+    // thread (syncController), so its state and its window match what the processor plays.
+    std::unique_ptr<std::atomic<bool>[]> toController;
+
+    void syncController() {
+        if (!controller || !toController) return;
+        for (size_t i = 0; i < infos.size(); ++i)
+            if (toController[i].exchange(false, std::memory_order_acquire))
+                controller->setParamNormalized(infos[i].id, mappings[i].toNormal(values[i].load(std::memory_order_relaxed)));
+    }
 
     // The plugin's window -> the audio thread: one writer (the UI thread), one reader.
     struct Edit {
@@ -349,6 +359,7 @@ struct Instance {
 
 tresult PLUGIN_API Handler::restartComponent(int32 flags) {
     if ((flags & Vst::kLatencyChanged) && owner_->processor) owner_->latency = owner_->processor->getLatencySamples();
+    owner_->syncController();  // (Faider's own changes first: else they'd be read back as they were)
     if ((flags & Vst::kParamValuesChanged) && owner_->controller)  // (a preset chosen in its window, say)
         for (const auto& [id, i] : owner_->indexOf) owner_->storeNormal(id, owner_->controller->getParamNormalized(id));
     return kResultOk;
@@ -544,6 +555,10 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
             inst->mappings.push_back(std::move(m));
         }
         inst->values = std::make_unique<std::atomic<float>[]>(inst->infos.size());
+        inst->toController = std::make_unique<std::atomic<bool>[]>(inst->infos.size());
+        // Every parameter it has (a hidden one too) may change in one block.
+        inst->changes.setCapacity(static_cast<size_t>(std::max(0, n)) + 16);
+        inst->outChanges.setCapacity(static_cast<size_t>(std::max(0, n)) + 16);
         for (size_t i = 0; i < inst->infos.size(); ++i) {
             inst->infos[i].name = inst->names[i].c_str();
             inst->infos[i].unit = inst->units[i].c_str();
@@ -573,7 +588,7 @@ void process(void* self, float* const* ch, uint32_t channels, uint32_t frames) {
         inst->processing = true;
     }
     frames = std::min(frames, inst->maxFrames);
-    for (uint32_t p = 0; p < inst->pluginIn; ++p) std::memcpy(inst->inPtrs[p], ch[std::min(p, channels - 1)], sizeof(float) * frames);
+    feedPlugin(ch, channels, inst->inPtrs.data(), inst->pluginIn, frames);
 
     // Knobs turned in the plugin's window since the last block.
     const uint32_t end = inst->editWrite.load(std::memory_order_acquire);
@@ -637,6 +652,7 @@ void setParam(void* self, uint32_t id, float value) {
     if (it == inst->indexOf.end()) return;
     const size_t i = it->second;
     inst->values[i].store(value, std::memory_order_relaxed);
+    if (inst->toController) inst->toController[i].store(true, std::memory_order_release);
     int32 index = 0;
     if (Vst::IParamValueQueue* q = inst->changes.addParameterData(id, index)) q->addPoint(0, inst->mappings[i].toNormal(value), index);
 }
@@ -645,6 +661,7 @@ void setParam(void* self, uint32_t id, float value) {
 // State: "FV3S", then the component's state and the controller's (each a 32-bit length and bytes).
 int saveState(const void* self, void (*write)(void*, const void*, uint32_t), void* ctx) {
     const auto* inst = static_cast<const Instance*>(self);
+    const_cast<Instance*>(inst)->syncController();  // (control thread: its controller's state as played)
     auto* component = new MemoryStream;
     auto* controller = new MemoryStream;
     const bool ok = inst->component->getState(component) == kResultOk;
@@ -705,6 +722,7 @@ int paramText(const void* self, uint32_t id, float value, char* out, uint32_t si
 int editorOpen(void* self, void* parent, uint32_t* width, uint32_t* height) {
     auto* inst = static_cast<Instance*>(self);
     if (!inst->controller || inst->view) return 0;
+    inst->syncController();
     IPlugView* view = inst->controller->createView(Vst::ViewType::kEditor);
     if (!view) return 0;
     ViewRect rect{};

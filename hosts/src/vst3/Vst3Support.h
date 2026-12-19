@@ -119,7 +119,10 @@ public:
 
 class ParamChanges : public Vst::IParameterChanges {
 public:
-    static constexpr int32 kCapacity = 256;
+    // Room for this many parameters a block (sized once, before the audio starts: never grown
+    // on the audio thread).
+    explicit ParamChanges(size_t capacity = 256) : queues(capacity) {}
+    void setCapacity(size_t capacity) { queues.assign(std::max<size_t>(capacity, 1), ParamQueue{}); count = 0; }
     tresult PLUGIN_API queryInterface(const TUID queried, void** obj) override {
         QUERY_INTERFACE(queried, obj, FUnknown::iid, Vst::IParameterChanges)
         QUERY_INTERFACE(queried, obj, Vst::IParameterChanges::iid, Vst::IParameterChanges)
@@ -138,7 +141,7 @@ public:
                 index = i;
                 return &queues[static_cast<size_t>(i)];
             }
-        if (count == kCapacity) return nullptr;
+        if (count == static_cast<int32>(queues.size())) return nullptr;
         index = count;
         ParamQueue& q = queues[static_cast<size_t>(count++)];
         q.id = id;
@@ -146,7 +149,7 @@ public:
         return &q;
     }
     void clear() { count = 0; }
-    std::array<ParamQueue, kCapacity> queues;
+    std::vector<ParamQueue> queues;
     int32 count = 0;
 };
 

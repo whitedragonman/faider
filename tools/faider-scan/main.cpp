@@ -2,13 +2,31 @@
 // offers, one line each:
 //   plugin<TAB>id<TAB>name<TAB>vendor<TAB>version<TAB>inputs<TAB>outputs
 // or error<TAB>why. Exit 0: found some; 2: none (or a plain error); anything else: it crashed.
-// Faider runs it so a plugin that crashes while scanned takes only this process down.
+// Faider runs it so a plugin that crashes while scanned takes only this process down. Each plugin
+// found is also tried as the mix runs it: started at 48 kHz, eight blocks of silence through it,
+// its state saved, and closed; one that won't start is said (error<TAB>name: why) and left out.
 
 #include "faider/hosts/Catalog.h"
 #include "faider/hosts/Extensions.h"
 
 #include <cstdio>
 #include <string>
+#include <vector>
+
+namespace {
+// Started, run on silence, saved and closed, as the mix will: false if it wouldn't start.
+bool tryOut(const faider_modifier_descriptor* d) {
+    const faider_modifier_vtable* v = d->vtable;
+    void* self = v->create(d, 48000.0, 256, 2);
+    if (!self) return false;
+    std::vector<float> left(256, 0.0f), right(256, 0.0f);
+    float* channels[2] = {left.data(), right.data()};
+    for (int block = 0; block < 8; ++block) v->process(self, channels, 2, 256);
+    if (FAIDER_VTABLE_HAS(v, save_state)) v->save_state(self, [](void*, const void*, uint32_t) {}, nullptr);
+    v->destroy(self);
+    return true;
+}
+}  // namespace
 
 int main(int argc, char** argv) {
     if (argc != 3) {
@@ -56,10 +74,19 @@ int main(int argc, char** argv) {
             if (c == '\t' || c == '\n' || c == '\r') c = ' ';
         return s;
     };
-    for (const auto& p : found)
+    faider::hosts::Catalog catalog;
+    size_t usable = 0;
+    for (const auto& p : found) {
+        std::fflush(stdout);  // (what came before is said even if this one crashes)
+        if (!tryOut(catalog.add(p))) {
+            std::printf("error\t%s: it wouldn't start\n", clean(p.name).c_str());
+            continue;
+        }
+        ++usable;
         std::printf("plugin\t%s\t%s\t%s\t%s\t%u\t%u\n", clean(p.id).c_str(), clean(p.name).c_str(), clean(p.vendor).c_str(),
                     clean(p.version).c_str(), p.inputs, p.outputs);
+    }
     if (!error.empty()) std::printf("error\t%s\n", clean(error).c_str());
     std::fflush(stdout);
-    return found.empty() ? 2 : 0;
+    return usable == 0 ? 2 : 0;
 }

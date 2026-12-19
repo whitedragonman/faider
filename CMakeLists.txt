@@ -217,7 +217,7 @@ add_custom_command(TARGET faider_lv2 POST_BUILD
     COMMAND faider-lv2-ttl "$<TARGET_FILE_DIR:faider_lv2>" "$<TARGET_FILE_NAME:faider_lv2>"
     COMMENT "Writing the LV2 bundle's .ttl")
 
-# ---- Control (milestone 5): the JSON protocol, WebSocket, OSC, OBS ----
+# ---- Control (milestone 5): the JSON protocol, MIDI, OBS ----
 FetchContent_Declare(nlohmann_json URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
     URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
 FetchContent_GetProperties(nlohmann_json)
@@ -230,7 +230,6 @@ target_include_directories(json_headers INTERFACE "${nlohmann_json_SOURCE_DIR}/i
 add_library(faider_control STATIC
     control/src/Crypto.cpp
     control/src/WebSocket.cpp
-    control/src/Osc.cpp
     control/src/Controller.cpp
     control/src/Obs.cpp
     control/src/Midi.cpp
@@ -296,10 +295,6 @@ add_custom_command(TARGET FaiderConsole POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OPENVR_DLL}" "$<TARGET_FILE_DIR:FaiderConsole>"
     COMMENT "faider-scan.exe, faider-boost.exe and openvr_api.dll beside the console")
 
-# The program: the engine on this machine's devices, answering the control protocol.
-add_executable(faider app/Main.cpp)
-target_link_libraries(faider PRIVATE faider_control faider_windows shell32)
-faider_warnings(faider)
 
 enable_testing()
 foreach(test GraphTest DeviceControlTest ModifierTest StripTest EngineTest DriftFifoTest PlayersTest WindowsDevicesTest AudioHostTest)
@@ -336,12 +331,9 @@ add_dependencies(PluginHostTest faider_clap faider_vst3 faider_lv2 faider-scan c
 faider_warnings(PluginHostTest)
 add_test(NAME PluginHostTest COMMAND PluginHostTest)
 
-# The control protocol, WebSocket, OSC, OBS (a stand-in) and the Stream Deck plugin (under Node,
-# if it's installed).
+# The control protocol, and OBS (a stand-in).
 add_executable(ControlTest tests/ControlTest.cpp)
 target_link_libraries(ControlTest PRIVATE faider_control)
-target_compile_definitions(ControlTest PRIVATE
-    FAIDER_STREAMDECK_PLUGIN="${CMAKE_SOURCE_DIR}/plugins/streamdeck/dev.faider.sdPlugin/bin/plugin.js")
 faider_warnings(ControlTest)
 add_test(NAME ControlTest COMMAND ControlTest)
 

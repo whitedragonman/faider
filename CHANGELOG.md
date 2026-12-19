@@ -1,10 +1,8 @@
 # Changelog
 
 The version is set in one place, `CMakeLists.txt`'s `project()`. From there it reaches the
-console, the `faider` program (`faider --version`), every built-in section (the version the
-plugin formats report), sessions (`"faider"`), the control protocol (`{"cmd":"version"}`) and the
-installer. The Stream Deck plugin's `manifest.json` carries the same number with a fourth part,
-and ControlTest checks that it matches.
+console, every built-in section (the version the plugin formats report), sessions (`"faider"`),
+the control protocol (`{"cmd":"version"}`) and the installer.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/). Versions follow
 [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change sessions or the
@@ -57,13 +55,16 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Sync: chosen devices, or all of them, kept at the clock's sample rate, and set again when they
   reconnect or something changes them (`rateSync`, `setRateSync`; saved with the mix).
 - Menus and the Devices page list connected devices only.
-- Devices > Auto (on by default; `autoDevices`, `setAutoDevices`; saved with the mix): the mix follows
-  the devices. One connected while Faider runs gets a strip (a recording device a source and channel
-  into the mic cable, a playback device an output fed what the first output is; VB-CABLE none). A
-  source or output whose device has been unplugged or missing for 30 s is deleted, with the channel
-  a missing source fed (undo brings it back). A device switched off isn't missing, nor is a VR
+- Devices > Auto (on by default; `autoDevices`, `setAutoDevices`; saved with the mix): a source or
+  output whose device has been unplugged or missing for 30 s is deleted, with the channel a missing
+  source fed (undo brings it back). A device connected while Faider runs is never given a strip or
+  connected by itself. A device switched off isn't missing, nor is a VR
   headset (by its name or its hardware's: Valve, HMD, Oculus, Quest, Vive, Pimax...; there only while
   SteamVR or its app runs).
+- Every device change in the event log, in the earlier Faider's words: `added: NAME`,
+  `removed: NAME`, `NAME: active -> unplugged` (active, disabled, unplugged), `Windows default
+  playback: NAME` (the `devices` event's `log`). A strip's stream opening says its device by name,
+  not its id.
 
 ### Plugins and extensions
 - Headphone EQ (dev.faider.headphone): preamp and ten bands; Headphone EQ... on an output's menu fills it
@@ -74,8 +75,24 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   play as its sidechain (an output may now key a strip; set by itself when added). 10 ms latency.
   Not in Faider's own plugins (no sidechain input there).
 - CLAP, VST3 and LV2 plugins as sections, scanned out of process (a plugin that crashes is
-  reported, not fatal). Their state is saved in sessions, and their editors open in their own
-  windows.
+  reported, not fatal). Their state is saved in sessions. A scan also starts each plugin, runs
+  eight blocks of silence through it, saves its state and closes it, in that separate process: one
+  that crashes or won't start is listed as failed rather than reaching the mix.
+- Adding, removing or moving a section no longer resets the plugins on that strip: each section is
+  kept whole (`setStack` slot `{"keep": I}`), its plugin's state too (presets, loaded files, hidden
+  settings), not just its listed parameters. Before, every edit to a strip's sections recreated its
+  plugins from their parameters alone.
+- Plugins are worked from inside Faider only: every plugin's controls are listed in its section,
+  and Faider opens no plugin windows.
+- A mix opens even if one of its plugins won't load or refuses its saved settings: that section is
+  left out (or starts as new), and the mix says which.
+- VST3: Faider's own changes reach the plugin's controller too, so its saved state matches what it
+  plays; the change lists are sized to the plugin (more than 256 parameters were cut off).
+- CLAP: a value the plugin changes itself (a preset it loads) is followed; Faider answers the
+  params, latency and state host extensions; every audio port gets buffers (a sidechain silent),
+  the main port by its flag; hidden parameters aren't listed.
+- LV2: an output atom port gets its room back before every run.
+- A mono plugin on a stereo strip hears both sides (their sum), not the left alone.
 - VST3: a knob turned in a plugin's own window now changes the sound (it reached the plugin's
   editor but not its audio), and Faider's controls follow it; a preset chosen there does too.
   Only a plugin's real controls are listed (Kilohearts plugins listed about 2,000 hidden "MIDI"
@@ -88,9 +105,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   process before they load.
 
 ### Control
-- One JSON command set over WebSocket (127.0.0.1 only; foreign web pages are refused) and OSC.
-  Events go out for every change.
-- OBS (obs-websocket 5) rules in both directions; a Stream Deck plugin; MIDI mapping with learn.
+- One JSON command set inside the console, with an event for every change. Remote control (the
+  WebSocket server, OSC, the windowless `faider` program and the Stream Deck plugin) is out for
+  now; what it works with will be decided later.
+- OBS (obs-websocket 5) rules in both directions; MIDI mapping with learn.
 - Settings > MIDI as the earlier Faider had it: learning is cancelled by Learn again (Cancel), Esc
   or leaving the page; inputs switched on or off one by one (kept per PC) and Refresh; Clear all
   (`midiClear`); the last control moved, and a mapping's row lit while its control moves; a pad as
@@ -104,8 +122,7 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   keys listed under them (In Faider).
 - Settings > General: Restart now after choosing a language; Pin to one core for Boost (and the
   core shown with the priority); Save report... (the last three event logs, the last crash, the
-  settings and versions, zipped; never the mix). Settings > Automation: OSC On (off: nothing
-  listens; the port and network choice are kept).
+  settings and versions, zipped; never the mix).
 - Settings > Mix: Export... and Import... (a mix as a file anywhere; the one before kept in
   history). Removing a saved mix or a macro asks first. Scenes can be deleted (right-click Recall,
   or Find), asked first.
@@ -176,11 +193,6 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   other audio programs tidy theirs: a plugin whose file has gone is dropped at start, and one a full
   scan no longer finds in the folders it scanned is dropped then. A session that uses a plugin that
   has gone still loads, without that section, and says which it left out.
-- A plugin with its own window is shown in a strip's sections as a placeholder (what it is, In/Out,
-  move, remove) with an Open window button, rather than a list of its parameters. Plugins without
-  a window, and Faider's own sections, show their controls. The plugin's window sits in a native
-  window of its own inside the editor window (as JUCE's own hosts do), and the editor window draws in
-  software (moving it was holding up the mouse).
 - Adding an app as a source: the apps using audio now are listed by their own names ("Spotify",
   "Discord"), one each; typing a name is still there for an app that isn't running yet. The same
   list is {"cmd":"apps"} in the control protocol.
@@ -210,16 +222,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Simple and Pro modes on the desk. Simple: each strip On/Off, its volume in %, and Playing, Silent
   or Off; wires lit while they carry sound. Pro: the whole desk. Sources now have a level
   (`meters` reports it).
-- OSC by name: /faider/strip/Voice/fader, /volume (as Simple's %), /mute, /on, /pan, /record,
-  sections; scenes, pads, tape, routes, undo and redo; /faider/cmd runs any command. Buttons let go
-  are ignored by one-shot addresses. The addresses by id still work.
-- OSC feedback by name (the addresses OSC takes), /faider/sync for a surface that has just started,
-  and meters per target (level and playing/silent/off, 1-30 a second), kept in sessions.
-- Settings > Automation: the OSC port, OSC targets (with meters), the last OSC messages in (and what
-  came of each: {"cmd":"oscLog"}), the OBS connection and its rules, with forms for an OBS scene
-  recalling a Faider scene and a strip's mute muting an OBS input.
+- Settings > Automation: the OBS connection and its rules, with forms for an OBS scene recalling a
+  Faider scene and a strip's mute muting an OBS input.
 - Macros (Settings > Macros): steps run in turn (scene, mute, unmute, volume, wait, pad, record,
-  another macro, or any command), run from the page, a hotkey, OSC or the protocol, and by
+  another macro, or any command), run from the page or a hotkey, and by
   triggers: an app starting or closing, a device connecting or going, a strip or source loud or
   silent for a time, a time of day, a scene recalled. Kept in sessions. `record` without a path
   uses the record folder.
@@ -231,13 +237,12 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   next start).
 - Solo (S): the other channels and buses cut but what feeds or is fed by the soloed, outputs never;
   not kept. Switching a strip off (no processing, silent, drawn dim) and spacers on the desk: strip
-  menu, undoable, kept. OSC /solo.
+  menu, undoable, kept.
 - Strip meters: left and right bars for a stereo strip (after the pan, so panning shows), on a dB scale with its marks, the peak held, a clip light that stays, and the
   highest peak as a number (a click clears them).
-- OSC from other devices (a tablet): Settings > Automation, off by default, showing this PC's
-  address; faider.exe --osc-network. Each strip's and source's node number in its tooltip.
+- Each strip's and source's node number in its tooltip.
 - The website (https://whitedragonman.github.io/faider/), built as the earlier Faider's was: a home
-  page, the manual (from docs/MANUAL.md, with setup guides as checklists and an OSC address builder)
+  page, the manual (from docs/MANUAL.md, with setup guides as checklists)
   and the credits, generated by tools/manual-page/build.py. Tools > Manual in the console opens it.
 - The manual: docs/MANUAL.md.
 - Twelve languages besides English. Most of the text is new and machine-written, so it needs

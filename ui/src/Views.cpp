@@ -90,7 +90,7 @@ const std::pair<const char*, const char*> kTips[] = {
     {"plugins", NEEDS_TRANS("Scan once after installing plugins. Failed plugins are listed, not loaded.")},
     {"midi", NEEDS_TRANS("Learn, then move a control. Esc or Cancel stops learning.")},
     {"hotkeys", NEEDS_TRANS("Hotkeys work while a game has focus. Delete clears a key.")},
-    {"automation", NEEDS_TRANS("OSC addresses are listed in the manual. OBS rules work both ways.")},
+    {"automation", NEEDS_TRANS("OBS rules work both ways.")},
     {"light", NEEDS_TRANS("Choose a MIDI output and a note per signal to light a controller's buttons.")},
     {"macros", NEEDS_TRANS("Momentary undoes a macro's mutes and volumes when its key is let go.")},
     {"apps", NEEDS_TRANS("A program with a rule gets its own channel when it plays.")},
@@ -189,107 +189,6 @@ void ask(Component* owner, const String& question, const String& yes, std::funct
     NEEDS_TRANS("param"), NEEDS_TRANS("pad"), NEEDS_TRANS("sections"), NEEDS_TRANS("colour"), NEEDS_TRANS("strip order"), NEEDS_TRANS("switch"), NEEDS_TRANS("spacer"),
     NEEDS_TRANS("routing"),
 };
-
-// ---------------------------------------------------------------- Editors
-
-// A section's own editor in a window of its own. The plugin's view is a child of this window's
-// native handle. It remembers which modifier it shows: if that section has been rebuilt since,
-// it's a different modifier (the old one closed its view as it went), so it's left alone.
-namespace {
-void useSoftwareRenderer(ComponentPeer* peer) {
-    if (!peer) return;
-    if (const int software = peer->getAvailableRenderingEngines().indexOf("Software Renderer"); software >= 0) peer->setCurrentRenderingEngine(software);
-}
-
-// The plugin's view goes into a native window of its own, a child of the editor window (as JUCE's
-// own hosts do): attached straight to a window JUCE draws on the GPU, moving it held up the mouse.
-struct PluginHolder final : HWNDComponent {
-    struct Inner final : Component {
-        Inner() { setOpaque(true); }
-        void paint(Graphics& g) override { g.fillAll(Colours::black); }
-    };
-    Inner inner;
-    PluginHolder() {
-        setOpaque(true);
-        inner.addToDesktop(0);
-        useSoftwareRenderer(inner.getPeer());
-        if (auto* peer = inner.getPeer()) setHWND(peer->getNativeHandle());
-    }
-    void* handle() const { return getHWND(); }
-    void paint(Graphics& g) override { g.fillAll(Colours::black); }
-};
-}  // namespace
-
-struct Editors::Window : DocumentWindow {
-    Model& model;
-    uint32_t node, slot;
-    const void* modifier;
-    PluginHolder holder;
-    bool open = false;
-    std::function<void()> onClose;
-    Window(Model& m, uint32_t n, uint32_t s, const String& title)
-        : DocumentWindow(title, colours::background, DocumentWindow::closeButton), model(m), node(n), slot(s),
-          modifier(m.controller().modifier(n, s)) {
-        setUsingNativeTitleBar(true);
-        holder.setSize(400, 300);
-        setContentNonOwned(&holder, true);
-        setVisible(true);
-        useSoftwareRenderer(getPeer());
-        uint32_t w = 0, h = 0;
-        if (holder.handle()) open = model.openEditor(node, slot, holder.handle(), w, h);
-        if (open && w > 0 && h > 0) {
-            holder.setSize(static_cast<int>(w), static_cast<int>(h));
-            setContentNonOwned(&holder, true);
-        }
-        holder.updateHWNDBounds();
-    }
-    bool current() const { return model.controller().modifier(node, slot) == modifier; }
-    ~Window() override {
-        if (open && current()) model.closeEditor(node, slot);
-    }
-    void closeButtonPressed() override {
-        if (onClose) onClose();
-    }
-};
-
-Editors::Editors(Model& model) : model_(model) { model_.addChangeListener(this); }
-
-Editors::~Editors() {
-    model_.removeChangeListener(this);
-    windows_.clear();
-}
-
-void Editors::closeAll() { windows_.clear(); }
-
-bool Editors::isOpen(uint32_t node, uint32_t slot) const {
-    for (auto& w : windows_)
-        if (w->node == node && w->slot == slot) return true;
-    return false;
-}
-
-bool Editors::open(uint32_t node, uint32_t slot, const String& title) {
-    for (auto& w : windows_)
-        if (w->node == node && w->slot == slot && w->current()) {
-            w->toFront(true);
-            return true;
-        }
-    auto window = std::make_unique<Window>(model_, node, slot, title);
-    if (!window->open) {
-        model_.report(TRANS("%1: editor failed").replace("%1", title).toStdString());
-        return false;
-    }
-    Window* raw = window.get();
-    window->onClose = [this, raw] {
-        std::erase_if(windows_, [raw](const auto& w) { return w.get() == raw; });
-    };
-    windows_.push_back(std::move(window));
-    return true;
-}
-
-void Editors::changeListenerCallback(ChangeBroadcaster*) {
-    // A section gone or rebuilt: its window goes too.
-    std::erase_if(windows_, [](const auto& w) { return !w->current(); });
-}
 
 // ---------------------------------------------------------------- Look
 
@@ -647,7 +546,7 @@ struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, F
 struct MixerView::Source : Component, SettableTooltipClient {
     uint32_t id = 0;
     String device, state;  // state: Simple shows it in place of the device
-    // (SettableTooltipClient: its node number, for Stream Deck and scripts)
+    // (SettableTooltipClient: its node number)
     Colour colour;
     bool armed = false, selected = false, dragging = false, simple = false, playing = false;
     Label name;
@@ -1118,8 +1017,8 @@ struct MixerView::MapOverlay : Component, private Timer {
     int pulse_ = 0;
 };
 
-MixerView::MixerView(Model& model, Editors* editors)
-    : model_(model), editors_(editors), desk_(std::make_unique<Desk>(*this)), wires_(std::make_unique<Wires>(*this)) {
+MixerView::MixerView(Model& model)
+    : model_(model), desk_(std::make_unique<Desk>(*this)), wires_(std::make_unique<Wires>(*this)) {
     model_.addChangeListener(this);
     save_.setButtonText(TRANS("Save scene..."));
     recall_.setButtonText(TRANS("Recall"));
@@ -2027,7 +1926,7 @@ void MixerView::updateSections(Strip& s) {
 void MixerView::openSections(uint32_t node) {
     if (drawerNode_ == node && drawerTarget_ > 0.0f) return closeSections();  // (FX again: shut)
     model_.select(node);
-    drawer_ = std::make_unique<StackView>(model_, node, editors_);
+    drawer_ = std::make_unique<StackView>(model_, node);
     drawer_->setOnClose([this] { closeSections(); });
     desk_->addAndMakeVisible(*drawer_);
     wires_->toFront(false);
@@ -2270,11 +2169,7 @@ struct StackView::Slot : Component {
     uint32_t index = 0;
     Label title;
     ToggleButton in{TRANS("In")};
-    TextButton up{"^"}, down{"v"}, remove{"x"}, edit{TRANS("Open window")};
-    // A plugin with its own window: a placeholder (what it is, and a button to its window) rather
-    // than its parameters, which its window shows as its makers meant.
-    bool hasEditor = false;
-    Label placeholder;
+    TextButton up{"^"}, down{"v"}, remove{"x"};
     LedMeter meter;
     struct Control {
         uint32_t param = 0;
@@ -2288,7 +2183,7 @@ struct StackView::Slot : Component {
     };
     std::vector<Control> controls;
 
-    int heightNeeded() const { return hasEditor ? 34 + 44 : 34 + 26 * static_cast<int>(controls.size()); }
+    int heightNeeded() const { return 34 + 26 * static_cast<int>(controls.size()); }
     void paint(Graphics& g) override {
         g.setColour(in.getToggleState() ? colours::raised : colours::panel);
         g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(2.0f), 4.0f);
@@ -2302,12 +2197,6 @@ struct StackView::Slot : Component {
         up.setBounds(top.removeFromRight(26));
         in.setBounds(top.removeFromRight(50));
         title.setBounds(top);
-        if (hasEditor) {
-            auto row = b.removeFromTop(40).reduced(0, 4);
-            edit.setBounds(row.removeFromRight(150));
-            placeholder.setBounds(row);
-            return;
-        }
         for (auto& c : controls) {
             auto row = b.removeFromTop(26);
             c.label->setBounds(row.removeFromLeft(140));
@@ -2319,9 +2208,7 @@ struct StackView::Slot : Component {
     }
 };
 
-StackView::StackView(Model& model, uint32_t node, Editors* editors)
-    : model_(model), fixed_(node), ownEditors_(editors ? nullptr : std::make_unique<Editors>(model)),
-      editors_(editors ? editors : ownEditors_.get()) {
+StackView::StackView(Model& model, uint32_t node) : model_(model), fixed_(node) {
     model_.addChangeListener(this);
     title_.setFont(Font(FontOptions(18.0f, Font::bold)));
     addAndMakeVisible(title_);
@@ -2423,22 +2310,9 @@ void StackView::rebuild() {
         slot->up.onClick = [this, index] { model_.moveSection(target(), index, -1); };
         slot->down.onClick = [this, index] { model_.moveSection(target(), index, +1); };
         slot->remove.onClick = [this, index] { model_.removeSection(target(), index); };
-        slot->hasEditor = s.value("editor", false);
-        if (slot->hasEditor) {
-            slot->edit.onClick = [this, index, name = str(s, "name")] {
-                const auto n = model_.node(target());
-                editors_->open(target(), index, (n ? str(*n, "name") + ": " : String()) + name);
-            };
-            slot->edit.setColour(TextButton::buttonColourId, colours::accent.darker(0.3f));
-            slot->addAndMakeVisible(slot->edit);
-            slot->placeholder.setText(str(s, "vendor"), dontSendNotification);
-            slot->placeholder.setColour(Label::textColourId, colours::dim);
-            slot->addAndMakeVisible(slot->placeholder);
-        }
         for (Component* c : std::initializer_list<Component*>{&slot->title, &slot->in, &slot->up, &slot->down, &slot->remove, &slot->meter})
             slot->addAndMakeVisible(c);
         for (const Json& p : s["params"]) {
-            if (slot->hasEditor) break;  // (its window has them)
             Slot::Control c;
             c.param = p["id"];
             c.readOnly = p.value("readOnly", false);
@@ -2532,7 +2406,7 @@ void StackView::timerCallback() {
             for (const Json& p : js["params"]) {
                 if (p["id"] != c.param) continue;
                 const float v = p["value"].get<float>();
-                // Changed elsewhere (undo, MIDI, OSC, a scene): followed, unless it's in hand.
+                // Changed elsewhere (undo, MIDI, a scene): followed, unless it's in hand.
                 if (c.reading)
                     c.reading->setText(p.contains("text") ? TRANS(str(p, "text")) : String(v, 1) + " " + str(p, "unit"), dontSendNotification);
                 if (c.slider && !c.slider->isMouseButtonDown() && std::fabs(c.slider->getValue() - v) > 1.0e-4)
@@ -2557,12 +2431,6 @@ ComboBox* StackView::paramChoice(uint32_t slot, uint32_t param) {
         if (s->index == slot)
             for (auto& c : s->controls)
                 if (c.param == param) return c.choice.get();
-    return nullptr;
-}
-
-Button* StackView::editButton(uint32_t slot) {
-    for (auto& s : slots_)
-        if (s->index == slot && s->hasEditor) return &s->edit;
     return nullptr;
 }
 
@@ -4266,62 +4134,11 @@ struct AutomationView::Row : Component {
 };
 
 AutomationView::AutomationView(Model& model) : model_(model) {
-    for (auto [label, text] : {std::pair{&oscTitle_, "OSC"}, {&obsTitle_, "OBS"}}) {
-        label->setText(text, dontSendNotification);
-        label->setFont(Font(FontOptions(15.0f, Font::bold)));
-    }
-    for (auto [label, text] : {std::pair{&targetsTitle_, TRANS("Targets")}, {&monitorTitle_, TRANS("Received")}, {&rulesTitle_, TRANS("Rules")}}) {
-        label->setText(text.toUpperCase(), dontSendNotification);
-        label->setFont(Font(FontOptions(11.0f, Font::bold)));
-        label->setColour(Label::textColourId, colours::dim);
-    }
-    portLabel_.setText(TRANS("Port"), dontSendNotification);
-    port_.setInputRestrictions(5, "0123456789");
-    applyPort_.setButtonText(TRANS("Apply"));
-    applyPort_.onClick = [this] {
-        const int p = port_.getText().getIntValue();
-        if (p < 1 || p > 65535) return model_.report(TRANS("Port: 1-65535").toStdString());
-        if (!setOscPort) return;
-        if (const std::string why = setOscPort(p); !why.empty()) model_.report(why);
-        refresh();
-    };
-    oscOn_.setButtonText(TRANS("On"));
-    oscOn_.setToggleState(true, dontSendNotification);
-    oscOn_.onClick = [this] {
-        if (!setOscOn) return;
-        if (const std::string why = setOscOn(oscOn_.getToggleState()); !why.empty()) model_.report(why);
-        refresh();
-    };
-    addAndMakeVisible(oscOn_);
-    network_.setButtonText(TRANS("From other devices"));
-    network_.onClick = [this] {
-        if (!setOscNetwork) return;
-        if (const std::string why = setOscNetwork(network_.getToggleState()); !why.empty()) model_.report(why);
-        refresh();
-    };
-    // This PC's addresses on the network: what a tablet sends to.
-    StringArray addresses;
-    for (const auto& a : IPAddress::getAllAddresses(false))
-        if (a != IPAddress::local() && !a.toString().startsWith("169.254")) addresses.add(a.toString());
-    address_.setText(addresses.isEmpty() ? String() : TRANS("This PC") + ": " + addresses.joinIntoString(", "), dontSendNotification);
-    address_.setColour(Label::textColourId, colours::dim);
-    host_.setTextToShowWhenEmpty(TRANS("Host"), colours::dim);
-    host_.setText("127.0.0.1", dontSendNotification);
-    targetPort_.setTextToShowWhenEmpty(TRANS("Port"), colours::dim);
-    targetPort_.setInputRestrictions(5, "0123456789");
-    meters_.addItemList({TRANS("No meters"), TRANS("Meters 10/s"), TRANS("Meters 30/s")}, 1);
-    meters_.setSelectedId(1, dontSendNotification);
-    addTarget_.setButtonText(TRANS("Add"));
-    addTarget_.onClick = [this] {
-        static const int rates[] = {0, 10, 30};
-        if (model_.run(Json{{"cmd", "oscTargetAdd"}, {"host", host_.getText().trim().toStdString()}, {"port", targetPort_.getText().getIntValue()},
-                            {"meters", rates[std::max(0, meters_.getSelectedItemIndex())]}}).empty())
-            targetPort_.clear();
-        refresh();
-    };
-    monitor_.setJustificationType(Justification::topLeft);
-    monitor_.setFont(Font(FontOptions(Font::getDefaultMonospacedFontName(), 12.0f, Font::plain)));
-    monitor_.setColour(Label::backgroundColourId, colours::panel);
+    obsTitle_.setText("OBS", dontSendNotification);
+    obsTitle_.setFont(Font(FontOptions(15.0f, Font::bold)));
+    rulesTitle_.setText(TRANS("Rules").toUpperCase(), dontSendNotification);
+    rulesTitle_.setFont(Font(FontOptions(11.0f, Font::bold)));
+    rulesTitle_.setColour(Label::textColourId, colours::dim);
     obsHost_.setTextToShowWhenEmpty(TRANS("Host"), colours::dim);
     obsPort_.setTextToShowWhenEmpty(TRANS("Port"), colours::dim);
     obsPort_.setInputRestrictions(5, "0123456789");
@@ -4358,14 +4175,12 @@ AutomationView::AutomationView(Model& model) : model_(model) {
         refresh();
     };
     obsState_.setColour(Label::textColourId, colours::dim);
-    for (TextEditor* e : {&port_, &host_, &targetPort_, &obsHost_, &obsPort_, &obsPassword_, &obsScene_, &obsInput_}) {
+    for (TextEditor* e : {&obsHost_, &obsPort_, &obsPassword_, &obsScene_, &obsInput_}) {
         e->setJustification(Justification::centredLeft);
         e->setIndents(8, 0);
     }
-    for (Component* c : std::initializer_list<Component*>{&oscTitle_, &obsTitle_, &targetsTitle_, &monitorTitle_, &rulesTitle_, &portLabel_,
-                                                          &monitor_, &obsState_, &network_, &address_, &port_, &host_, &targetPort_, &obsHost_, &obsPort_,
-                                                          &obsPassword_, &obsScene_, &obsInput_, &applyPort_, &addTarget_, &connect_,
-                                                          &addSceneRule_, &addMuteRule_, &meters_, &faiderScene_, &strip_})
+    for (Component* c : std::initializer_list<Component*>{&obsTitle_, &rulesTitle_, &obsState_, &obsHost_, &obsPort_, &obsPassword_, &obsScene_,
+                                                          &obsInput_, &connect_, &addSceneRule_, &addMuteRule_, &faiderScene_, &strip_})
         addAndMakeVisible(c);
     const Json status = model_.controller().handle(Json{{"cmd", "obsStatus"}});
     obsHost_.setText(String::fromUTF8(status.value("host", std::string("127.0.0.1")).c_str()), dontSendNotification);
@@ -4374,21 +4189,15 @@ AutomationView::AutomationView(Model& model) : model_(model) {
     startTimer(250);
 }
 
-Button* AutomationView::removeTargetButton(size_t i) { return i < targets_.size() ? &targets_[i]->remove : nullptr; }
 Button* AutomationView::removeRuleButton(size_t i) { return i < rules_.size() ? &rules_[i]->remove : nullptr; }
 String AutomationView::ruleText(size_t i) const { return i < rules_.size() ? rules_[i]->text.getText() : String(); }
 
 void AutomationView::refresh() {
     auto& c = model_.controller();
-    if (oscPort && !port_.hasKeyboardFocus(false)) port_.setText(String(oscPort()), dontSendNotification);
-    if (oscNetwork) network_.setToggleState(oscNetwork(), dontSendNotification);
-    if (oscOn) oscOn_.setToggleState(oscOn(), dontSendNotification);
-    address_.setVisible(network_.getToggleState() && oscOn_.getToggleState());
-    const Json targets = c.handle(Json{{"cmd", "oscTargets"}}).value("targets", Json::array());
     const Json rules = c.handle(Json{{"cmd", "obsRules"}});
     const Json scenes = c.handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
     const Json nodes = model_.graph()["nodes"];
-    const std::string shape = targets.dump() + rules.dump() + scenes.dump() + nodes.dump();
+    const std::string shape = rules.dump() + scenes.dump() + nodes.dump();
     if (shape != shape_) {
         shape_ = shape;
         auto nameOf = [&](uint32_t id) {
@@ -4396,21 +4205,6 @@ void AutomationView::refresh() {
                 if (n["id"].get<uint32_t>() == id) return str(n, "name");
             return String(static_cast<int>(id));
         };
-        targets_.clear();
-        for (size_t i = 0; i < targets.size(); ++i) {
-            const Json& t = targets[i];
-            auto row = std::make_unique<Row>();
-            const int m = t.value("meters", 0);
-            row->text.setText(String::fromUTF8(t.value("host", std::string()).c_str()) + ":" + String(t.value("port", 0)) +
-                                  (m > 0 ? "   " + TRANS("Meters") + " " + String(m) + "/s" : String()),
-                              dontSendNotification);
-            row->remove.onClick = [this, i] {
-                model_.run(Json{{"cmd", "oscTargetRemove"}, {"index", i}});
-                refresh();
-            };
-            addAndMakeVisible(*row);
-            targets_.push_back(std::move(row));
-        }
         rules_.clear();
         auto addRule = [&](const String& text, const char* from, size_t index) {
             auto row = std::make_unique<Row>();
@@ -4458,59 +4252,22 @@ void AutomationView::refresh() {
         if (was >= 0 && was < static_cast<int>(stripIds_.size())) strip_.setSelectedItemIndex(was, dontSendNotification);
         resized();
     }
-    // The last messages in, newest first.
-    const Json log = c.handle(Json{{"cmd", "oscLog"}}).value("messages", Json::array());
-    String text;
-    for (size_t i = log.size(); i-- > 0 && log.size() - i <= 14;) {
-        const Json& m = log[i];
-        const std::string result = m.value("result", "");
-        text << String::fromUTF8(m.value("address", std::string()).c_str()) << "  " << String::fromUTF8(m.value("args", std::string()).c_str())
-             << (result == "ok" ? String() : "   (" + (result == "unknown" ? TRANS("unknown") : String::fromUTF8(result.c_str())) + ")") << "\n";
-    }
-    monitor_.setText(text, dontSendNotification);
     const bool connected = c.handle(Json{{"cmd", "obsStatus"}}).value("connected", false);
     obsState_.setText(connected ? TRANS("Connected") : TRANS("Not connected"), dontSendNotification);
     obsState_.setColour(Label::textColourId, connected ? colours::good : colours::dim);
 }
 
 void AutomationView::resized() {
-    auto b = getLocalBounds().reduced(16, 14);
-    auto left = b.removeFromLeft((b.getWidth() - 24) / 2);
-    b.removeFromLeft(24);
-    auto right = b;
+    auto right = getLocalBounds().reduced(16, 14);
+    right.setWidth(std::min(right.getWidth(), 620));
     auto line = [](Rectangle<int>& col, int h = 30) {
         auto r = col.removeFromTop(h);
         col.removeFromTop(6);
         return r;
     };
-    // OSC
-    oscTitle_.setBounds(line(left, 24));
-    auto r = line(left);
-    oscOn_.setBounds(r.removeFromLeft(70));
-    portLabel_.setBounds(r.removeFromLeft(50));
-    port_.setBounds(r.removeFromLeft(90));
-    r.removeFromLeft(8);
-    applyPort_.setBounds(r.removeFromLeft(80));
-    r = line(left);
-    network_.setBounds(r.removeFromLeft(190));
-    address_.setBounds(r);
-    left.removeFromTop(6);
-    targetsTitle_.setBounds(line(left, 18));
-    for (auto& t : targets_) t->setBounds(line(left));
-    r = line(left);
-    host_.setBounds(r.removeFromLeft(140));
-    r.removeFromLeft(6);
-    targetPort_.setBounds(r.removeFromLeft(70));
-    r.removeFromLeft(6);
-    addTarget_.setBounds(r.removeFromRight(70));
-    r.removeFromRight(6);
-    meters_.setBounds(r);
-    left.removeFromTop(6);
-    monitorTitle_.setBounds(line(left, 18));
-    monitor_.setBounds(left);
     // OBS
     obsTitle_.setBounds(line(right, 24));
-    r = line(right);
+    auto r = line(right);
     obsHost_.setBounds(r.removeFromLeft(130));
     r.removeFromLeft(6);
     obsPort_.setBounds(r.removeFromLeft(64));
@@ -6380,7 +6137,7 @@ Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
 }
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
-    : model_(model), info_(std::move(info)), editors_(model), mixer_(model, &editors_), devices_(model),
+    : model_(model), info_(std::move(info)), mixer_(model), devices_(model),
       plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), automation_(model), macros_(model), apps_(model), mixMinus_(model), preflight_(model), mix_(model), lightPage_(model) {
     // Settings: a page each (Audio arrives with what it works on: setAudioSystem).
     settingsPanel_.addPage("general", TRANS("General"), &settings_);
@@ -6640,7 +6397,7 @@ void MainComponent::openPalette() {
                           Page{"plugins", TRANS("Plugins"), "scan vst3 clap lv2 folders"},
                           Page{"midi", TRANS("MIDI"), "controller learn mapping"},
                           Page{"hotkeys", TRANS("Hotkeys"), "keys keyboard push to talk global"},
-                          Page{"automation", TRANS("Automation"), "osc obs tablet websocket rules port"},
+                          Page{"automation", TRANS("Automation"), "obs scene mute rules"},
                           Page{"macros", TRANS("Macros"), "triggers steps"},
                           Page{"apps", TRANS("Apps"), "app rules program discord spotify game"},
                           Page{"mix", TRANS("Mix"), "save history sessions autosave versions"}})

@@ -185,16 +185,6 @@
   .chapter ol.steps > li.done { color: var(--muted); }
   .steps-count { font: 500 12px/1.4 var(--mono); color: var(--muted); margin: -4px 0 8px; }
 
-  /* OSC ADDRESS BUILDER */
-  .builder { background: var(--paper); border: 1px solid var(--rule); border-radius: 4px; padding: 16px; display: grid; gap: 12px; margin: 6px 0 20px; }
-  .builder-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-  .builder label { display: grid; gap: 4px; font: 600 11px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-  .builder select, .builder input { font: 15px var(--body); color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; padding: 8px 10px; text-transform: none; letter-spacing: 0; }
-  .builder-out { display: flex; gap: 8px; }
-  .builder-out output { flex: 1; min-width: 0; font: 500 14px var(--mono); color: var(--route); background: var(--panel); border: 1px solid var(--rule); border-radius: 3px; padding: 9px 12px; overflow-x: auto; white-space: nowrap; }
-  .builder-copy { font: 600 12px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: #10261a; background: linear-gradient(#7ef0a4, #46c873); border: 0; border-radius: 3px; padding: 0 14px; cursor: pointer; }
-  .builder [hidden] { display: none !important; }
-  .builder-hint { margin: 0; font-size: 13.5px; color: var(--muted); }
 
   .strip-sec.s-fx { background: #3a3d42; }
   .strip-sec.s-meter { background: linear-gradient(90deg, #2c8a4f 0 34%, #77787e 34%); }
@@ -234,7 +224,7 @@
     <div class="hero-text reveal">
       <img class="hero-icon" src="assets/icon.png" alt="">
       <h1>Faider</h1>
-      <p class="tag">Audio routing and mixing for Windows. Every microphone, app and device on one desk, with the routes drawn and every control within reach of OBS, Stream Deck, MIDI and OSC.</p>
+      <p class="tag">Audio routing and mixing for Windows. Every microphone, app and device on one desk, with the routes drawn and every control within reach of OBS, MIDI, hotkeys and macros.</p>
       <div class="cta">
         <a class="key lit big" data-download href="https://github.com/whitedragonman/faider/releases">DOWNLOAD FOR WINDOWS</a>
         <a class="key big" href="#manual">READ THE MANUAL</a>
@@ -280,16 +270,16 @@
 
     <article class="feature flip reveal">
       <div class="copy">
-        <h2>Control it from anywhere</h2>
-        <p>OBS rules both ways, a Stream Deck plugin, MIDI learn, and OSC by name with feedback and meters for a tablet. Scripts get one JSON command set with an event for every change.</p>
+        <h2>Control it your way</h2>
+        <p>OBS rules both ways, MIDI learn for any control, and system-wide hotkeys that work while a game has focus.</p>
       </div>
-      <img src="images/automation.png" alt="Settings, Automation: OSC targets and the messages received, and OBS rules">
+      <img src="images/automation.png" alt="Settings, Automation: the OBS connection and its rules">
     </article>
 
     <article class="feature reveal">
       <div class="copy">
         <h2>Macros that run themselves</h2>
-        <p>Steps like recall a scene, unmute the mic, wait, start recording, run from a hotkey, OSC, or a trigger: an app starting, a device connecting, a strip going quiet, a time of day. Make one momentary and it lets go with the key.</p>
+        <p>Steps like recall a scene, unmute the mic, wait, start recording, run from a hotkey or a trigger: an app starting, a device connecting, a strip going quiet, a time of day. Make one momentary and it lets go with the key.</p>
       </div>
       <img src="images/macros.png" alt="A macro's steps, and what runs it">
     </article>
@@ -394,7 +384,6 @@
 <ul>
 <li><strong>OBS Studio</strong> 28 or later, through its WebSocket server.</li>
 <li><strong>VB-CABLE</strong>: VB-Audio Software. Virtual cables between apps.</li>
-<li><strong>Stream Deck</strong>: Elgato. The Faider plugin is installed when Stream Deck is.</li>
 </ul>
 <h2>Made with</h2>
 <ul>
@@ -409,7 +398,7 @@
 </footer>
 
 <script id="shots-data" type="application/json">{"images/showcase-pro.png": "images/showcase-pro.png", "images/showcase-simple.png": "images/showcase-simple.png", "images/showcase-fx.png": "images/showcase-fx.png", "images/mini-mixer.png": "images/mini-mixer.png", "images/overlay.png": "images/overlay.png", "images/macros.png": "images/macros.png", "images/automation.png": "images/automation.png"}</script>
-<template id="lang-en" data-hero="{&quot;title&quot;: &quot;Manual&quot;, &quot;version&quot;: &quot;Version 0.1.0 · Windows 10 and 11, 64-bit&quot;, &quot;chrome&quot;: [&quot;Search the manual&quot;, &quot;e.g. OBS, crackle, hotkey&quot;, &quot;Contents&quot;, &quot;{n} chapters match&quot;, &quot;1 chapter matches&quot;, &quot;Nothing matches. Try another word.&quot;, &quot;The channel strip. Click a part.&quot;, &quot;Language&quot;, &quot;Enlarge&quot;]}"><div data-part="intro"><p>Faider routes and mixes the sound on a Windows PC: microphones, apps, files and pads in; headsets, speakers, streams and recordings out. Everything in between is one routing graph you can see on the desk, change while it plays, and control from OBS, Stream Deck, MIDI, OSC or your own scripts.</p></div><nav data-part="toc"><li><a href="#getting-started"><span class="toc-num">1</span>Getting started</a></li>
+<template id="lang-en" data-hero="{&quot;title&quot;: &quot;Manual&quot;, &quot;version&quot;: &quot;Version 0.1.0 · Windows 10 and 11, 64-bit&quot;, &quot;chrome&quot;: [&quot;Search the manual&quot;, &quot;e.g. OBS, crackle, hotkey&quot;, &quot;Contents&quot;, &quot;{n} chapters match&quot;, &quot;1 chapter matches&quot;, &quot;Nothing matches. Try another word.&quot;, &quot;The channel strip. Click a part.&quot;, &quot;Language&quot;, &quot;Enlarge&quot;]}"><div data-part="intro"><p>Faider routes and mixes the sound on a Windows PC: microphones, apps, files and pads in; headsets, speakers, streams and recordings out. Everything in between is one routing graph you can see on the desk, change while it plays, and control from OBS, MIDI, hotkeys and macros.</p></div><nav data-part="toc"><li><a href="#getting-started"><span class="toc-num">1</span>Getting started</a></li>
 <li><a href="#whats-new-since-faider-02"><span class="toc-num">2</span>What's new since Faider 0.2</a></li>
 <li><a href="#the-desk"><span class="toc-num">3</span>The desk</a><ul class="toc-sub"><li><a href="#routes">Routes</a></li><li><a href="#strips">Strips</a></li><li><a href="#meters">Meters</a></li><li><a href="#the-strip-menu">The strip menu</a></li><li><a href="#undo">Undo</a></li><li><a href="#find">Find</a></li></ul></li>
 <li><a href="#simple-and-pro"><span class="toc-num">4</span>Simple and Pro</a></li>
@@ -421,14 +410,12 @@
 <li><a href="#macros-and-triggers"><span class="toc-num">10</span>Macros and triggers</a></li>
 <li><a href="#mix-and-history"><span class="toc-num">11</span>Mix and history</a></li>
 <li><a href="#settings"><span class="toc-num">12</span>Settings</a></li>
-<li><a href="#setup-guides"><span class="toc-num">13</span>Setup guides</a><ul class="toc-sub"><li><a href="#obs-your-mix-into-obs">OBS: your mix into OBS</a></li><li><a href="#obs-control-both-ways">OBS: control both ways</a></li><li><a href="#discord">Discord</a></li><li><a href="#stream-deck">Stream Deck</a></li><li><a href="#a-midi-controller">A MIDI controller</a></li><li><a href="#osc-apps-and-tablets">OSC apps and tablets</a></li><li><a href="#scripts">Scripts</a></li><li><a href="#faider-in-a-daw">Faider in a DAW</a></li><li><a href="#a-streaming-pc-with-no-screen">A streaming PC with no screen</a></li></ul></li>
-<li><a href="#osc"><span class="toc-num">14</span>OSC</a></li>
-<li><a href="#the-protocol"><span class="toc-num">15</span>The protocol</a></li>
-<li><a href="#extensions"><span class="toc-num">16</span>Extensions</a></li>
-<li><a href="#files"><span class="toc-num">17</span>Files</a></li>
-<li><a href="#problems"><span class="toc-num">18</span>Problems</a><ul class="toc-sub"><li><a href="#no-sound-reaches-obs">No sound reaches OBS</a></li><li><a href="#sound-plays-twice-on-the-stream">Sound plays twice on the stream</a></li><li><a href="#crackles">Crackles</a></li><li><a href="#the-audio-started-on-the-built-in-clock">The audio started on the built-in clock</a></li><li><a href="#a-plugin-is-missing">A plugin is missing</a></li><li><a href="#a-hotkey-shows-in-use">A hotkey shows In use</a></li><li><a href="#obs-wont-connect">OBS won't connect</a></li><li><a href="#a-tablet-cant-control-faider">A tablet can't control Faider</a></li><li><a href="#a-strip-disappeared">A strip disappeared</a></li><li><a href="#something-went-wrong-earlier">Something went wrong earlier</a></li></ul></li></nav><div data-part="main"><section class="chapter" id="getting-started"><header class="chapter-head"><span class="chapter-num">1</span><h2>Getting started</h2></header>
+<li><a href="#setup-guides"><span class="toc-num">13</span>Setup guides</a><ul class="toc-sub"><li><a href="#obs-your-mix-into-obs">OBS: your mix into OBS</a></li><li><a href="#obs-control-both-ways">OBS: control both ways</a></li><li><a href="#discord">Discord</a></li><li><a href="#a-midi-controller">A MIDI controller</a></li><li><a href="#faider-in-a-daw">Faider in a DAW</a></li></ul></li>
+<li><a href="#extensions"><span class="toc-num">14</span>Extensions</a></li>
+<li><a href="#files"><span class="toc-num">15</span>Files</a></li>
+<li><a href="#problems"><span class="toc-num">16</span>Problems</a><ul class="toc-sub"><li><a href="#no-sound-reaches-obs">No sound reaches OBS</a></li><li><a href="#sound-plays-twice-on-the-stream">Sound plays twice on the stream</a></li><li><a href="#crackles">Crackles</a></li><li><a href="#the-audio-started-on-the-built-in-clock">The audio started on the built-in clock</a></li><li><a href="#a-plugin-is-missing">A plugin is missing</a></li><li><a href="#a-hotkey-shows-in-use">A hotkey shows In use</a></li><li><a href="#obs-wont-connect">OBS won't connect</a></li><li><a href="#a-strip-disappeared">A strip disappeared</a></li><li><a href="#something-went-wrong-earlier">Something went wrong earlier</a></li></ul></li></nav><div data-part="main"><section class="chapter" id="getting-started"><header class="chapter-head"><span class="chapter-num">1</span><h2>Getting started</h2></header>
 <ol>
-<li>Run the installer. It installs Faider Console and <code>faider.exe</code>, Faider's sections as CLAP, VST3 and LV2 plugins, and the Stream Deck plugin if Stream Deck is installed.</li>
+<li>Run the installer. It installs Faider Console and Faider's sections as CLAP, VST3 and LV2 plugins.</li>
 <li>Start <strong>Faider Console</strong>. The audio runs on Windows' default playback device, through its ASIO driver when it has one; change it in Settings &gt; Audio.</li>
 <li>The desk starts empty, and the first time, this page opens in your browser. Add your devices as below.</li>
 </ol>
@@ -443,7 +430,7 @@
 <li>Speak: the meters move. <span class="key">FX</span> on the Voice channel adds sections; the sections' <strong>Preset</strong> menu has ready-made chains (<span class="key">BROADCAST</span>, <span class="key">CALLS</span>, <span class="key">CLEAN</span>).</li>
 </ol>
 <p>A strip's menu (right-click) renames, colours, switches off or removes it. <strong>Undo</strong> (Ctrl+Z) takes back any step.</p>
-<p><strong>Plugged in later.</strong> With <strong>Auto</strong> on (Settings &gt; Devices, on by default), a microphone you plug in while Faider runs gets a source and a channel routed into the mic cable, and headphones or speakers get an output that hears what your first output hears. A strip whose device has been unplugged for 30 seconds is deleted; VR headsets are kept, since they're only there while SteamVR runs. See <a href="#devices">Devices</a>.</p>
+<p><strong>Plugged in later.</strong> A device you plug in while Faider runs is never added or connected by itself: add it as above when you want it. Each device that comes, goes or changes is written to the event log. With <strong>Auto</strong> on (Settings &gt; Devices, on by default), a strip whose device has been unplugged for 30 seconds is deleted; VR headsets are kept, since they're only there while SteamVR runs. See <a href="#devices">Devices</a>.</p>
 <p><strong>Something not working?</strong> Settings &gt; Check lists what's wrong (no cable, nothing playing into it, something muted on the way) with a fix for each.</p>
 <p>Faider saves the mix within a second of each change and opens it at the next start. Settings &gt; Mix keeps mixes by name and the last 60 versions.</p>
 </section>
@@ -486,7 +473,7 @@
 <tr>
 <td>Control</td>
 <td>OSC, MIDI</td>
-<td>One command set over WebSocket and OSC, with an event for every change. OBS rules both ways, Stream Deck, MIDI learn, macros and triggers.</td>
+<td>OBS rules both ways, MIDI learn, hotkeys, macros and triggers. (Remote control over OSC and the network is out for now.)</td>
 </tr>
 <tr>
 <td>Undo</td>
@@ -624,9 +611,9 @@
 </tbody>
 </table></div>
 <h3 id="undo">Undo</h3>
-<p><span class="combo"><kbd>Ctrl</kbd>+<kbd>Z</kbd></span> undoes; <span class="combo"><kbd>Ctrl</kbd>+<kbd>Y</kbd></span> or <span class="combo"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></span> redoes. Quick moves of one control count as one step. Not undone: scene recalls, recordings, players, device changes, and MIDI, OSC and OBS settings.</p>
+<p><span class="combo"><kbd>Ctrl</kbd>+<kbd>Z</kbd></span> undoes; <span class="combo"><kbd>Ctrl</kbd>+<kbd>Y</kbd></span> or <span class="combo"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></span> redoes. Quick moves of one control count as one step. Not undone: scene recalls, recordings, players, device changes, and MIDI and OBS settings.</p>
 <h3 id="find">Find</h3>
-<p><span class="combo"><kbd>Ctrl</kbd>+<kbd>K</kbd></span> (or <strong>Tools &gt; Find</strong>) opens a box at the top of the desk. Type a few words and press <strong>Enter</strong>: a settings page by what's on it ("sample rate", "push to talk", "osc"), a scene or macro by name, muting, soloing or switching off a strip by its name, Simple or Pro, undo and redo. <strong>Up</strong> and <strong>Down</strong> choose; <span class="combo"><kbd>Esc</kbd></span> closes it.</p>
+<p><span class="combo"><kbd>Ctrl</kbd>+<kbd>K</kbd></span> (or <strong>Tools &gt; Find</strong>) opens a box at the top of the desk. Type a few words and press <strong>Enter</strong>: a settings page by what's on it ("sample rate", "push to talk", "obs"), a scene or macro by name, muting, soloing or switching off a strip by its name, Simple or Pro, undo and redo. <strong>Up</strong> and <strong>Down</strong> choose; <span class="combo"><kbd>Esc</kbd></span> closes it.</p>
 </section>
 <section class="chapter" id="simple-and-pro"><header class="chapter-head"><span class="chapter-num">4</span><h2>Simple and Pro</h2></header>
 <p>The switch at the top left. <strong>Pro</strong> is the whole desk. <strong>Simple</strong> keeps the same desk and wires with less on each strip. Faider remembers the mode.</p>
@@ -682,7 +669,7 @@
 </tr>
 <tr>
 <td>Pads</td>
-<td>64 pads, each with a sound file, played from the desk, a hotkey, OSC or a macro</td>
+<td>64 pads, each with a sound file, played from the desk, a hotkey, MIDI or a macro</td>
 </tr>
 <tr>
 <td>Tape</td>
@@ -829,9 +816,10 @@
 <ul>
 <li><strong>Scan:</strong> Settings &gt; Plugins scans the standard folders and any you add. Each plugin is checked in a separate process, so one that crashes is listed as failed and doesn't take Faider with it.</li>
 <li><strong>Drag and drop:</strong> drop a <code>.vst3</code>, <code>.clap</code> or <code>.lv2</code> file from Explorer onto a strip.</li>
-<li><strong>Plugin windows:</strong> a plugin with its own interface shows as a placeholder with <strong>Open window</strong>. A knob turned there changes the sound at once and Faider's copy of the control follows; a preset chosen there does too.</li>
-<li><strong>Its controls:</strong> Faider lists the controls a plugin offers for automation, not its hidden ones.</li>
-<li><strong>Kept tidy:</strong> a plugin whose file has gone is dropped at start. A mix that used it still opens, without that section, and says which it left out.</li>
+<li><strong>Its controls:</strong> every plugin is worked from inside Faider: its controls are listed in its section like a built-in's, the ones it offers for automation (not its hidden ones). Faider opens no plugin windows.</li>
+<li><strong>Its settings are kept:</strong> adding, removing or moving a section leaves the others exactly as they were, a plugin's preset, loaded file and hidden settings too. They're saved with the mix.</li>
+<li><strong>Checked first:</strong> a scan also starts each plugin, runs silence through it and closes it, in a separate process. One that crashes or won't start is listed as failed instead of reaching the mix.</li>
+<li><strong>Kept tidy:</strong> a plugin whose file has gone, or that won't load, is left out at start. A mix that used it still opens, without that section, and says which it left out.</li>
 </ul>
 </section>
 <section class="chapter" id="scenes-and-recording"><header class="chapter-head"><span class="chapter-num">8</span><h2>Scenes and recording</h2></header>
@@ -936,10 +924,6 @@
 <tr>
 <td>A hotkey</td>
 <td>Its key button on the Macros page, or Settings &gt; Hotkeys, action Macro</td>
-</tr>
-<tr>
-<td>OSC</td>
-<td><code>/faider/macro/&lt;name&gt;</code></td>
 </tr>
 <tr>
 <td>App starts / closes</td>
@@ -1048,7 +1032,7 @@
 </tr>
 <tr>
 <td>Automation</td>
-<td>OSC (<strong>On</strong>, port, other devices, targets, what came in) and OBS (connection, rules)</td>
+<td>OBS: the connection and its rules</td>
 </tr>
 <tr>
 <td>Macros</td>
@@ -1068,8 +1052,9 @@
 <p>The clock is the device whose timing everything follows: Windows' default playback device, a chosen playback device, an ASIO interface, or the built-in clock. <strong>Default device</strong> uses the ASIO driver of the hardware Windows plays through when there is one (a Focusrite's, say), else that device. The clock's own hardware is never opened twice: under ASIO, its Windows devices ("Analogue 1 + 2", "Speakers") are its ASIO channels, and on a playback device, an output to that device plays in the clock's own buffer. Every other device opens once, however many channels and outputs use it, and is kept in step by drift correction. If an ASIO driver resets itself (its buffer or clock changed in its own control panel), Faider opens it again as it is now; if it won't open, the built-in clock carries on and the driver is tried again every 10 seconds. Changes apply at the next start; <strong>Restart now</strong> applies them at once. If the chosen clock can't start, Faider falls back to the default device, then the built-in clock, and says so. If the master device is unplugged, another playback device at the same rate stands in (Windows' default first), and the master output plays there; with none, the built-in clock takes over. When the master is back, it takes the clock back. On the built-in clock, a playback device plugged in later takes over from it. The event log says each time the clock moves. A source or output whose device isn't connected yet (a VR headset before SteamVR starts, an app not yet running) opens by itself when it appears; with Devices &gt; <strong>Auto</strong> on, one whose device stays gone for 30 seconds is deleted instead (VR headsets excepted). Faider tries it again after 2, 4, 8 and 16 seconds, then every 30 seconds, and at once when Windows reports a device change. The event log says why it failed, and when a try was slow. Menus list connected devices only. <strong>Streams</strong> shows each open stream's drift correction, underruns, overruns, resyncs and losses.</p>
 <h3 id="devices">Devices</h3>
 <p>For each device: volume, mute, Windows' default roles (console, multimedia, communications), format (sample rate, bit depth) and on/off. Each change is read back after it's made, so the page shows what Windows actually did.</p>
-<p><strong>Auto</strong> (top right, on by default, saved with the mix) makes the mix follow your devices. A recording device connected while Faider runs gets a source and a channel, routed into the mic cable (an output on <em>CABLE Input</em>), not to your ears. A playback device gets an output that hears what your first output hears. VB-CABLE gets nothing. When a device a source or output uses has been unplugged or missing for 30 seconds, that strip is deleted, with the channel a missing source fed. A device switched off on purpose isn't missing, and neither is a VR headset (Valve Index, Quest, Vive, Pimax and others, by name). A headset is there only while SteamVR or its own app runs, so its strip stays and opens again when the headset is back. <strong>Undo</strong> brings a deleted strip back.</p>
+<p><strong>Auto</strong> (top right, on by default, saved with the mix) removes strips whose device has gone. A device plugged in is never given a strip or connected by itself. When a device a source or output uses has been unplugged or missing for 30 seconds, that strip is deleted, with the channel a missing source fed, and the event log and a notice say so. A device switched off on purpose isn't missing, and neither is a VR headset (Valve Index, Quest, Vive, Pimax and others, by name). A headset is there only while SteamVR or its own app runs, so its strip stays and opens again when the headset is back. <strong>Undo</strong> brings a deleted strip back.</p>
 <p><strong>Sync</strong> keeps a device at the clock's sample rate (shown at the top of the page), so Windows doesn't convert its rate on the way in or out. <strong>Sync all</strong> does it for every device. Faider sets the rate when you switch it on, and sets it again whenever the device reconnects or something else changes it. It keeps the device's bit depth and channels where it can. A device that doesn't offer the clock's rate shows its Sync in red, with the reason when you point at it, and the event log says so once. The choice is saved with the mix. Changing a device's rate restarts its sound for a moment, and Faider reopens its stream at the new rate.</p>
+<p><strong>The event log</strong> writes every device change, as the original Faider did: <code>added: USB Mic</code>, <code>removed: USB Mic</code>, <code>Speakers: active -&gt; unplugged</code> (states: active, disabled, unplugged), <code>Windows default playback: Speakers</code>. A device connected or gone also shows a notice. Each strip says which device it opened, by name.</p>
 </section>
 <section class="chapter" id="setup-guides"><header class="chapter-head"><span class="chapter-num">13</span><h2>Setup guides</h2></header>
 <p>Step by step, for the tools Faider works with. Tick steps as you go; your progress stays in this browser.</p>
@@ -1092,6 +1077,7 @@
 <li>Mute rule: choose a strip, type the OBS source's name, <strong>Add</strong>. Muting the strip in Faider mutes that source in OBS.</li>
 <li>Test: switch scenes in OBS; mute the strip in Faider. The rules show under Rules, with Remove.</li>
 </ol>
+<div class="shots"><figure class="shot"><button type="button" class="shot-open" aria-label="Settings &gt; Automation: the OBS connection and its rules"><img data-shot="images/automation.png" alt="Settings &gt; Automation: the OBS connection and its rules" loading="lazy"></button><figcaption>Settings &gt; Automation: the OBS connection and its rules</figcaption></figure></div>
 <h3 id="discord">Discord</h3>
 <ol>
 <li>With Discord running: <strong>+ Source</strong> &gt; An app &gt; <em>Discord</em>, routed to a channel named "Chat".</li>
@@ -1099,12 +1085,6 @@
 <li>In Discord: User Settings &gt; Voice &amp; Video &gt; <strong>Input Device</strong>: that cable's output.</li>
 <li>If Faider already cleans your voice, turn Discord's own noise suppression and automatic gain off.</li>
 <li>Optional: a macro run by <strong>App starts</strong> <code>Discord.exe</code> that sets Chat's volume or recalls a scene.</li>
-</ol>
-<h3 id="stream-deck">Stream Deck</h3>
-<ol>
-<li>In Stream Deck, find the <strong>Faider</strong> category and drag an action onto a key. Faider must be running.</li>
-<li><strong>Set parameter</strong>: Node, Slot, Parameter, Value. <strong>Toggle section</strong>: Node, Slot. <strong>Mute device</strong>: Device id. A strip's node number is in its tooltip.</li>
-<li>Press the key and watch the strip in Faider.</li>
 </ol>
 <h3 id="a-midi-controller">A MIDI controller</h3>
 <ol>
@@ -1115,257 +1095,13 @@
 </ol>
 <p>The last control moved is shown above the list, and a mapping's row lights while its control moves. <strong>Clear all</strong> removes every mapping.</p>
 <p><strong>MIDI map</strong> (on the page, in Find, or <span class="combo"><kbd>Ctrl</kbd>+<kbd>L</kbd></span> on the desk) maps on the desk itself: every fader, pan and mute is outlined, amber with its control's name when it has one. Click one and move a control; click it again or press Esc to cancel. Right-click one for <strong>Learn</strong> or <strong>Clear</strong>. Esc (or Ctrl+L) when nothing is being learnt ends it.</p>
-<h3 id="osc-apps-and-tablets">OSC apps and tablets</h3>
-<ol>
-<li>For a tablet or phone: Settings &gt; Automation &gt; tick <strong>From other devices</strong>. The page shows this PC's address; if Windows asks, allow Faider on private networks.</li>
-<li>Point the app's OSC output at this PC (<code>127.0.0.1</code> from the same PC, or the address shown), port <code>7291</code>.</li>
-<li>Give each control an address from the <a href="#osc">OSC</a> chapter, for example <code>/faider/strip/Voice/fader</code>.</li>
-<li>For feedback: Settings &gt; Automation &gt; Targets: the app's host and its receive port, and meters if wanted. <strong>Add</strong>.</li>
-<li>Have the app send <code>/faider/sync</code> when it starts, so its controls show Faider's current state.</li>
-</ol>
-<h3 id="scripts">Scripts</h3>
-<p>Faider answers JSON commands on <code>ws://127.0.0.1:7290</code>, from this PC only. Every command is checked before anything changes, and every change comes back as an event.</p>
-<pre><code class="language-python">import asyncio, json, websockets
-
-async def main():
-    async with websockets.connect(&quot;ws://127.0.0.1:7290&quot;) as ws:
-        await ws.send(json.dumps({&quot;cmd&quot;: &quot;graph&quot;, &quot;id&quot;: 1}))
-        graph = json.loads(await ws.recv())
-        voice = next(n for n in graph[&quot;nodes&quot;] if n[&quot;name&quot;] == &quot;Voice&quot;)
-        await ws.send(json.dumps({&quot;cmd&quot;: &quot;setFader&quot;, &quot;node&quot;: voice[&quot;id&quot;], &quot;db&quot;: -6, &quot;id&quot;: 2}))
-        print(await ws.recv())   # {&quot;ok&quot;: true, &quot;id&quot;: 2}
-
-asyncio.run(main())
-</code></pre>
 <h3 id="faider-in-a-daw">Faider in a DAW</h3>
 <p>Each built-in section is also a stereo plugin: <code>Faider.clap</code>, <code>Faider.vst3</code> and <code>Faider.lv2</code>, installed in each format's standard folder. Rescan plugins in your DAW and look for <em>Faider</em>. Parameters, latency and state work as in Faider.</p>
-<h3 id="a-streaming-pc-with-no-screen">A streaming PC with no screen</h3>
-<p><code>faider.exe</code> runs the same engine and protocol without a window.</p>
-<pre><code>faider [--clock] [--master &lt;device id&gt;] [--port &lt;ws&gt;] [--osc &lt;osc&gt;] [--osc-network] [--session &lt;file&gt;] [--version]
-</code></pre>
-<div class="table-wrap"><table>
-<thead>
-<tr>
-<th>Option</th>
-<th>What</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>--clock</code></td>
-<td>Runs on the built-in clock, with no audio device</td>
-</tr>
-<tr>
-<td><code>--master</code></td>
-<td>The playback device that runs the audio</td>
-</tr>
-<tr>
-<td><code>--port</code>, <code>--osc</code></td>
-<td>Other ports than 7290 and 7291</td>
-</tr>
-<tr>
-<td><code>--osc-network</code></td>
-<td>OSC from other devices too</td>
-</tr>
-<tr>
-<td><code>--session</code></td>
-<td>Another mix file</td>
-</tr>
-</tbody>
-</table></div>
 </section>
-<section class="chapter" id="osc"><header class="chapter-head"><span class="chapter-num">14</span><h2>OSC</h2></header>
-<p>OSC comes in on UDP port 7291, from programs on this PC; tick <strong>From other devices</strong> in Settings &gt; Automation for a tablet or phone. Strips, sources and scenes are named in the address: case, spaces, <code>_</code> and <code>-</code> don't matter (<code>Headset_mix</code> is "Headset mix"), and a node's number works too. Sections and pads count from 1.</p>
-<div class="builder" aria-label="Build an OSC address">
-<div class="builder-fields">
-<label for="b-what">Do this<select id="b-what">
-<option value="fader">Set a fader (dB)</option><option value="volume">Set a volume (%)</option>
-<option value="mute">Mute or unmute</option><option value="on">Switch on or off</option>
-<option value="solo">Solo</option><option value="pan">Pan</option><option value="record">Record</option>
-<option value="section">Section in or out</option><option value="scene">Recall a scene</option>
-<option value="macro">Run a macro</option><option value="pad">Play a pad</option>
-<option value="route">Connect or disconnect</option></select></label>
-<label for="b-name"><span id="b-name-label">Strip</span><input id="b-name" value="Voice"></label>
-<label for="b-two" id="b-two-wrap"><span id="b-two-label">To</span><input id="b-two" value="Stream"></label>
-<label for="b-value" id="b-value-wrap"><span id="b-value-label">Value</span><input id="b-value" value="-6"></label>
-</div>
-<div class="builder-out"><output id="b-out" aria-live="polite"></output><button type="button" class="builder-copy" id="b-copy">Copy</button></div>
-<p class="builder-hint" id="b-hint"></p>
-</div>
-
-<div class="table-wrap"><table>
-<thead>
-<tr>
-<th>Address</th>
-<th>Arguments</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>/faider/strip/&lt;strip&gt;/fader</code></td>
-<td>dB</td>
-</tr>
-<tr>
-<td><code>/faider/strip/&lt;strip&gt;/volume</code></td>
-<td>0 to 1, as Simple mode's %</td>
-</tr>
-<tr>
-<td><code>/faider/strip/&lt;strip&gt;/mute</code></td>
-<td>true or false</td>
-</tr>
-<tr>
-<td><code>/faider/strip/&lt;strip&gt;/on</code></td>
-<td>true or false</td>
-</tr>
-<tr>
-<td><code>/faider/strip/&lt;strip&gt;/solo</code></td>
-<td>true or false</td>
-</tr>
-<tr>
-<td><code>/faider/strip/&lt;strip&gt;/pan</code></td>
-<td>−1 to +1</td>
-</tr>
-<tr>
-<td><code>/faider/strip/&lt;strip&gt;/record</code></td>
-<td>true starts (to <code>Music\Faider</code>), false stops</td>
-</tr>
-<tr>
-<td><code>/faider/strip/&lt;strip&gt;/section/&lt;n&gt;/in</code></td>
-<td>true or false</td>
-</tr>
-<tr>
-<td><code>/faider/strip/&lt;strip&gt;/section/&lt;n&gt;/&lt;parameter&gt;</code></td>
-<td>value</td>
-</tr>
-<tr>
-<td><code>/faider/scene/&lt;scene&gt;</code></td>
-<td>optional glide in seconds</td>
-</tr>
-<tr>
-<td><code>/faider/macro/&lt;macro&gt;</code></td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>/faider/pad/&lt;source&gt;/&lt;n&gt;</code>, <code>/faider/pad/&lt;source&gt;/stop</code></td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>/faider/tape/&lt;source&gt;/play</code>, <code>pause</code>, <code>next</code></td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>/faider/route/&lt;from&gt;/&lt;to&gt;</code></td>
-<td>true connects, false disconnects</td>
-</tr>
-<tr>
-<td><code>/faider/undo</code>, <code>/faider/redo</code></td>
-<td>—</td>
-</tr>
-<tr>
-<td><code>/faider/sync</code></td>
-<td>Sends every strip's state to every target</td>
-</tr>
-<tr>
-<td><code>/faider/cmd</code></td>
-<td>Any protocol command, as JSON text</td>
-</tr>
-</tbody>
-</table></div>
-<p>Buttons send 1 when pressed and 0 when let go; scene, macro, pad, tape, undo and redo act on the press only.</p>
-<div class="shots"><figure class="shot"><button type="button" class="shot-open" aria-label="Settings &gt; Automation: the OSC port, other devices, targets and the messages received; OBS and its rules"><img data-shot="images/automation.png" alt="Settings &gt; Automation: the OSC port, other devices, targets and the messages received; OBS and its rules" loading="lazy"></button><figcaption>Settings &gt; Automation: the OSC port, other devices, targets and the messages received; OBS and its rules</figcaption></figure></div>
-<h3 id="feedback">Feedback</h3>
-<p>Each target added in Settings &gt; Automation gets every change on the same addresses (<code>/fader</code>, <code>/volume</code>, <code>/mute</code>, <code>/on</code>, <code>/solo</code>, <code>/pan</code>, sections), so its controls follow changes made elsewhere. With meters on, it also gets <code>/faider/strip/&lt;strip&gt;/level</code> (0 to 1) and <code>/activity</code> (<code>playing</code>, <code>silent</code>, <code>off</code>), and sources as <code>/faider/source/&lt;source&gt;/...</code>.</p>
-<p>By id, as Faider 0.2 did: <code>/faider/fader</code> (node, dB), <code>/faider/pan</code> (node, pan), <code>/faider/param</code> (node, slot, parameter, value), <code>/faider/bypass</code> (node, slot, true or false), <code>/faider/volume</code> and <code>/faider/mute</code> (a device's id and its volume or mute).</p>
-</section>
-<section class="chapter" id="the-protocol"><header class="chapter-head"><span class="chapter-num">15</span><h2>The protocol</h2></header>
-<p>On <code>ws://127.0.0.1:7290</code>. A reply is <code>{"ok": true, ...}</code> or <code>{"ok": false, "error": "..."}</code>, with your <code>id</code> echoed.</p>
-<pre><code class="language-json">{&quot;cmd&quot;: &quot;apply&quot;, &quot;edits&quot;: [
-  {&quot;op&quot;: &quot;addNode&quot;, &quot;id&quot;: 40, &quot;kind&quot;: &quot;channel&quot;, &quot;name&quot;: &quot;Game&quot;, &quot;channels&quot;: 2},
-  {&quot;op&quot;: &quot;connect&quot;, &quot;from&quot;: 3, &quot;to&quot;: 40},
-  {&quot;op&quot;: &quot;connect&quot;, &quot;from&quot;: 40, &quot;to&quot;: 20}
-]}
-</code></pre>
-<p>That <code>apply</code> succeeds whole or changes nothing.</p>
-<div class="table-wrap"><table>
-<thead>
-<tr>
-<th>Area</th>
-<th>Commands</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Graph</td>
-<td><code>graph</code>, <code>apply</code>, <code>setColour</code>, <code>setOrder</code></td>
-</tr>
-<tr>
-<td>Strips</td>
-<td><code>setFader</code>, <code>setPan</code>, <code>setMute</code>, <code>setSolo</code>, <code>setActive</code>, <code>setSpacer</code>, <code>meters</code>, <code>loudnessReset</code></td>
-</tr>
-<tr>
-<td>Sections</td>
-<td><code>modifiers</code>, <code>stack</code>, <code>setStack</code>, <code>setParam</code>, <code>setBypassed</code></td>
-</tr>
-<tr>
-<td>History</td>
-<td><code>undo</code>, <code>redo</code>, <code>history</code></td>
-</tr>
-<tr>
-<td>Devices</td>
-<td><code>devices</code>, <code>setVolume</code>, <code>setMuted</code>, <code>setDefault</code>, <code>deviceFormats</code>, <code>setFormat</code>, <code>setEnabled</code>, <code>rateSync</code>, <code>setRateSync</code>, <code>autoDevices</code>, <code>setAutoDevices</code>, <code>apps</code></td>
-</tr>
-<tr>
-<td>Mix</td>
-<td><code>session</code>, <code>loadSession</code>, <code>setup</code>, <code>preflight</code></td>
-</tr>
-<tr>
-<td>Scenes</td>
-<td><code>scenes</code>, <code>sceneSave</code>, <code>sceneRecall</code>, <code>sceneDelete</code></td>
-</tr>
-<tr>
-<td>Recording</td>
-<td><code>record</code>, <code>recordStop</code>, <code>recordings</code>, <code>recordAll</code>, <code>recordAllStop</code>, <code>replayArm</code>, <code>replayDisarm</code>, <code>replay</code>, <code>replaySave</code>, <code>replayToPad</code></td>
-</tr>
-<tr>
-<td>Pads, Tape</td>
-<td><code>padLoad</code>, <code>padTrigger</code>, <code>padRelease</code>, <code>padOptions</code>, <code>padStop</code>, <code>pads</code>, <code>tapeAdd</code>, <code>tapeClear</code>, <code>tapePlay</code>, <code>tapePause</code>, <code>tapeNext</code>, <code>tape</code></td>
-</tr>
-<tr>
-<td>Hotkeys</td>
-<td><code>hotkeys</code>, <code>hotkeyAdd</code>, <code>hotkeySet</code>, <code>hotkeyRemove</code>, <code>hotkeyPress</code>, <code>hotkeyRelease</code>, <code>light</code></td>
-</tr>
-<tr>
-<td>Macros</td>
-<td><code>macros</code>, <code>macroSet</code>, <code>macroRename</code>, <code>macroRemove</code>, <code>macroRun</code>, <code>macroRelease</code>, <code>triggers</code>, <code>triggerAdd</code>, <code>triggerRemove</code></td>
-</tr>
-<tr>
-<td>Ducking</td>
-<td><code>ducks</code>, <code>duckAdd</code>, <code>duckRemove</code></td>
-</tr>
-<tr>
-<td>App rules</td>
-<td><code>appRules</code>, <code>appRuleAdd</code>, <code>appRuleRemove</code></td>
-</tr>
-<tr>
-<td>MIDI</td>
-<td><code>midiMappings</code>, <code>midiMap</code>, <code>midiUnmap</code>, <code>midiLearn</code>, <code>midiCancelLearn</code>, <code>midiClear</code>, <code>midiDevices</code></td>
-</tr>
-<tr>
-<td>OSC</td>
-<td><code>oscTargets</code>, <code>oscTargetAdd</code>, <code>oscTargetRemove</code>, <code>oscSync</code>, <code>oscLog</code></td>
-</tr>
-<tr>
-<td>OBS</td>
-<td><code>obsConnect</code>, <code>obsStatus</code>, <code>obsRules</code>, <code>obsRuleAdd</code>, <code>obsRuleRemove</code></td>
-</tr>
-</tbody>
-</table></div>
-<p>Every change is sent to all clients as an event: <code>fader</code>, <code>pan</code>, <code>mute</code>, <code>solo</code>, <code>param</code>, <code>bypass</code>, <code>deviceMuted</code>, <code>devices</code>, <code>graph</code>, <code>scene</code>, <code>macro</code>, <code>recording</code>, <code>talkingMuted</code>, <code>appRule</code>, <code>rateSynced</code> and more. The full form of each command is in <code>control/include/faider/control/Controller.h</code>.</p>
-</section>
-<section class="chapter" id="extensions"><header class="chapter-head"><span class="chapter-num">16</span><h2>Extensions</h2></header>
+<section class="chapter" id="extensions"><header class="chapter-head"><span class="chapter-num">14</span><h2>Extensions</h2></header>
 <p>An extension is a section someone else wrote: a plain C library built against <code>sdk/include/faider/modifier.h</code>, which is MIT-licensed, so an extension can use any licence. Put it in <code>%APPDATA%\Faider-next\Extensions</code>; Faider checks it in a separate process before loading it, then it appears in the Sections list. How to write one: <a href="https://github.com/whitedragonman/faider/blob/main/docs/SDK.md">SDK.md</a>.</p>
 </section>
-<section class="chapter" id="files"><header class="chapter-head"><span class="chapter-num">17</span><h2>Files</h2></header>
+<section class="chapter" id="files"><header class="chapter-head"><span class="chapter-num">15</span><h2>Files</h2></header>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1413,7 +1149,7 @@ asyncio.run(main())
 </tbody>
 </table></div>
 </section>
-<section class="chapter" id="problems"><header class="chapter-head"><span class="chapter-num">18</span><h2>Problems</h2></header>
+<section class="chapter" id="problems"><header class="chapter-head"><span class="chapter-num">16</span><h2>Problems</h2></header>
 <details class="trouble" id="no-sound-reaches-obs"><summary>No sound reaches OBS</summary><div class="trouble-body">
 <p>Check the Faider output is on <em>CABLE Input</em> and its meter moves, OBS's source is <em>CABLE Output</em>, and both run at 48 kHz.</p>
 </div></details><details class="trouble" id="sound-plays-twice-on-the-stream"><summary>Sound plays twice on the stream</summary><div class="trouble-body">
@@ -1428,10 +1164,8 @@ asyncio.run(main())
 <p>Another app owns that combination. Choose another, or close that app.</p>
 </div></details><details class="trouble" id="obs-wont-connect"><summary>OBS won't connect</summary><div class="trouble-body">
 <p>The WebSocket server is on in OBS, the port matches, and the password is current (Faider doesn't keep it between runs).</p>
-</div></details><details class="trouble" id="a-tablet-cant-control-faider"><summary>A tablet can't control Faider</summary><div class="trouble-body">
-<p>Tick <strong>From other devices</strong> in Settings &gt; Automation, use the address it shows, and allow Faider through Windows Firewall on private networks.</p>
 </div></details><details class="trouble" id="a-strip-disappeared"><summary>A strip disappeared</summary><div class="trouble-body">
-<p>With Settings &gt; Devices &gt; <strong>Auto</strong> on, a strip whose device was unplugged or missing for 30 seconds is deleted (a VR headset's never is). <strong>Undo</strong> brings it back while Faider is still open; after that, Settings &gt; Mix &gt; History has the versions before. To keep strips for devices that come and go, switch <strong>Auto</strong> off.</p>
+<p>With Settings &gt; Devices &gt; <strong>Auto</strong> on, a strip whose device was unplugged or missing for 30 seconds is deleted (a VR headset's never is); the event log says which and when. <strong>Undo</strong> brings it back while Faider is still open; after that, Settings &gt; Mix &gt; History has the versions before. To keep strips for devices that come and go, switch <strong>Auto</strong> off.</p>
 </div></details><details class="trouble" id="something-went-wrong-earlier"><summary>Something went wrong earlier</summary><div class="trouble-body">
 <p>The day's file in <code>%APPDATA%\Faider-next\logs</code> says what happened and when. After "Crashed last time", send the file from <code>crashes</code> with what you were doing.</p></div></details></section></div></template>
 <script>
@@ -1461,7 +1195,6 @@ asyncio.run(main())
     $('toc-mobile').replaceChildren (...part ('toc'));
     $('manual-body').replaceChildren (...part ('main'));
     guides();
-    builder();
     picker.closest('.search').hidden = picker.options.length < 2;  // (one language: no picker)
     document.querySelectorAll('img[data-shot]').forEach(img => { img.src = shots[img.dataset.shot] || ''; });
     chapters = [...document.querySelectorAll('.chapter')];
@@ -1501,51 +1234,6 @@ asyncio.run(main())
         li.prepend(box);
       });
       update();
-    });
-  }
-
-  // The OSC address builder: what to do and to what, as the message to send.
-  function builder() {
-    const what = $('b-what');
-    if (!what) return;
-    const name = $('b-name'), two = $('b-two'), value = $('b-value'), out = $('b-out'), hint = $('b-hint');
-    const seg = s => (s.trim() || '?').replace(/[\s#*,/?[\]{}]+/g, '_');
-    const kinds = {
-      fader: { name: 'Strip', value: 'dB', def: '-6', make: (n, t, v) => ['/faider/strip/' + n + '/fader', v], hint: '0 dB is unity; -96 is silence; +12 at most.' },
-      volume: { name: 'Strip', value: '%', def: '80', make: (n, t, v) => ['/faider/strip/' + n + '/volume', String(Math.max(0, Math.min(100, parseFloat(v) || 0)) / 100)], hint: 'Sent as 0 to 1: the fader\u2019s travel, as Simple mode shows it.' },
-      mute: { name: 'Strip', value: '1 mutes, 0 unmutes', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/mute', v], hint: '' },
-      on: { name: 'Strip', value: '1 on, 0 off', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/on', v], hint: 'Mute, the other way round.' },
-      solo: { name: 'Strip', value: '1 solo, 0 off', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/solo', v], hint: 'Channels and buses.' },
-      pan: { name: 'Strip', value: '-1 left to +1 right', def: '0', make: (n, t, v) => ['/faider/strip/' + n + '/pan', v], hint: '' },
-      record: { name: 'Strip', value: '1 starts, 0 stops', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/record', v], hint: 'Recordings go to Music\\Faider.' },
-      section: { name: 'Strip', two: 'Section (from 1)', twoDef: '1', value: '1 in, 0 out', def: '1', make: (n, t, v) => ['/faider/strip/' + n + '/section/' + (parseInt(t, 10) || 1) + '/in', v], hint: 'The section\u2019s place on the strip, from the top.' },
-      scene: { name: 'Scene', value: 'Glide seconds', def: '', make: (n, t, v) => ['/faider/scene/' + n, v], hint: 'A glide of 1 is read as a button press: use 2 or more.' },
-      macro: { name: 'Macro', make: n => ['/faider/macro/' + n, ''], hint: 'Runs on the press; a release (0) is ignored.' },
-      pad: { name: 'Pads source', two: 'Pad (from 1)', twoDef: '1', make: (n, t) => ['/faider/pad/' + n + '/' + (parseInt(t, 10) || 1), ''], hint: '' },
-      route: { name: 'From', two: 'To', twoDef: 'Stream', value: '1 connects, 0 disconnects', def: '1', make: (n, t, v) => ['/faider/route/' + n + '/' + seg(t), v], hint: 'Only routes the desk allows.' },
-    };
-    let last = null;
-    const build = () => {
-      const k = kinds[what.value];
-      if (last !== what.value) {
-        last = what.value;
-        $('b-name-label').textContent = k.name;
-        $('b-two-wrap').hidden = !k.two; if (k.two) { $('b-two-label').textContent = k.two; two.value = k.twoDef; }
-        $('b-value-wrap').hidden = !k.value; if (k.value) { $('b-value-label').textContent = k.value; value.value = k.def; }
-        name.value = k.name === 'Scene' ? 'Live' : k.name === 'Macro' ? 'Go live' : k.name === 'Pads source' ? 'Pads' : (['Live', 'Go live', 'Pads'].includes(name.value) ? 'Voice' : name.value);
-      }
-      const [address, arg] = k.make(seg(name.value), two.value, value.value.trim());
-      out.textContent = address + (arg !== '' ? ' ' + arg : '');
-      hint.textContent = k.hint;
-    };
-    [what, name, two, value].forEach(el => el.addEventListener('input', build));
-    build();
-    $('b-copy').addEventListener('click', e => {
-      const b = e.currentTarget, text = out.textContent;
-      const said = ok => { b.textContent = ok ? 'Copied' : 'Select and copy'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); };
-      const select = () => { const r = document.createRange(); r.selectNodeContents(out); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => said(true), () => { select(); said(false); });
-      else { select(); said(false); }
     });
   }
 

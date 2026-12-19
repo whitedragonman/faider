@@ -49,8 +49,8 @@ std::shared_ptr<ClapModule> loadClap(const std::string& path, std::string& error
 }
 
 // ---- the host side the plugin sees ----
-const void* hostExtension(const clap_host_t*, const char*) { return nullptr; }
 void hostNothing(const clap_host_t*) {}
+const void* hostExtension(const clap_host_t*, const char* id);
 
 // ---- one instance ----
 struct Instance {
@@ -69,14 +69,37 @@ struct Instance {
 
     std::vector<std::string> names, units;
     std::vector<faider_param_info> infos;
-    std::vector<float> values;
+    // (the audio thread writes them: Faider's changes and the plugin's own, from its events)
+    std::unique_ptr<std::atomic<float>[]> values;
 
-    // Parameter changes for the next block (set_param and process are both on the audio thread).
-    std::array<clap_event_param_value_t, 512> pending{};
+    // Parameter changes for the next block (set_param and process are both on the audio thread);
+    // room for every parameter, sized before the audio starts.
+    std::vector<clap_event_param_value_t> pending;
     uint32_t pendingCount = 0;
 
     std::vector<float> inData, outData;
     std::vector<float*> inPtrs, outPtrs;
+    // Every port the plugin declares gets buffers (its main one ours; a sidechain silent, an extra
+    // output to scratch): a plugin may read any port it has.
+    uint32_t mainIn = 0, mainOut = 0;
+    std::vector<clap_audio_buffer_t> inPorts, outPorts;
+    std::vector<float> silence, spare;
+    std::vector<std::vector<float*>> extraIn, extraOut;
+
+    size_t indexOf(clap_id id) const {
+        for (size_t i = 0; i < infos.size(); ++i)
+            if (infos[i].id == id) return i;
+        return infos.size();
+    }
+    // Its values as it has them now (control thread).
+    void readValues() {
+        if (!params) return;
+        for (size_t i = 0; i < infos.size(); ++i) {
+            double v = values[i].load(std::memory_order_relaxed);
+            if (params->get_value(plugin, infos[i].id, &v))
+                values[i].store(std::clamp(static_cast<float>(v), infos[i].min_value, infos[i].max_value), std::memory_order_relaxed);
+        }
+    }
 
     ~Instance() {
         if (plugin && guiCreated) gui->destroy(plugin);
@@ -92,13 +115,64 @@ uint32_t eventsSize(const clap_input_events_t* list) { return static_cast<const 
 const clap_event_header_t* eventsGet(const clap_input_events_t* list, uint32_t index) {
     return &static_cast<const Instance*>(list->ctx)->pending[index].header;
 }
-bool eventsPush(const clap_output_events_t*, const clap_event_header_t*) { return true; }  // (gestures from its own UI: none yet)
+// What the plugin says back from a block: a parameter it changed itself (its own window, a
+// preset it loaded, an output it reports) is followed, so Faider's controls and its saved mix match.
+bool eventsPush(const clap_output_events_t* list, const clap_event_header_t* e) {
+    auto* inst = static_cast<Instance*>(list->ctx);
+    if (e && e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_PARAM_VALUE && e->size >= sizeof(clap_event_param_value_t)) {
+        const auto* v = reinterpret_cast<const clap_event_param_value_t*>(e);
+        if (const size_t i = inst->indexOf(v->param_id); i < inst->infos.size())
+            inst->values[i].store(std::clamp(static_cast<float>(v->value), inst->infos[i].min_value, inst->infos[i].max_value),
+                                  std::memory_order_relaxed);
+    }
+    return true;
+}
 
+// The host extensions Faider answers: parameters (rescan, clear, flush), latency, state.
+Instance* instanceOf(const clap_host_t* host) { return host ? static_cast<Instance*>(host->host_data) : nullptr; }
+const clap_host_params_t kHostParams{
+    [](const clap_host_t* host, clap_param_rescan_flags flags) {
+        if (auto* inst = instanceOf(host); inst && inst->values && (flags & CLAP_PARAM_RESCAN_VALUES)) inst->readValues();
+    },
+    [](const clap_host_t*, clap_id, clap_param_clear_flags) {},
+    [](const clap_host_t*) {},  // (a flush: the next block carries it, and blocks run all the time)
+};
+const clap_host_latency_t kHostLatency{[](const clap_host_t* host) {
+    if (auto* inst = instanceOf(host); inst && inst->latencyExt && inst->plugin) inst->latency = inst->latencyExt->get(inst->plugin);
+}};
+const clap_host_state_t kHostState{[](const clap_host_t*) {}};  // (the mix is saved with every change anyway)
+const void* hostExtension(const clap_host_t*, const char* id) {
+    if (!id) return nullptr;
+    if (std::strcmp(id, CLAP_EXT_PARAMS) == 0) return &kHostParams;
+    if (std::strcmp(id, CLAP_EXT_LATENCY) == 0) return &kHostLatency;
+    if (std::strcmp(id, CLAP_EXT_STATE) == 0) return &kHostState;
+    return nullptr;
+}
+
+// The main port (the one flagged main, else the first) and its channels.
+uint32_t mainPort(const clap_plugin_t* plugin, bool input) {
+    const auto* ports = static_cast<const clap_plugin_audio_ports_t*>(plugin->get_extension(plugin, CLAP_EXT_AUDIO_PORTS));
+    const uint32_t n = ports ? ports->count(plugin, input) : 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        clap_audio_port_info_t info{};
+        if (ports->get(plugin, i, input, &info) && (info.flags & CLAP_AUDIO_PORT_IS_MAIN)) return i;
+    }
+    return 0;
+}
+uint32_t portChannels(const clap_plugin_t* plugin, bool input, uint32_t port) {
+    const auto* ports = static_cast<const clap_plugin_audio_ports_t*>(plugin->get_extension(plugin, CLAP_EXT_AUDIO_PORTS));
+    clap_audio_port_info_t info{};
+    return ports && port < ports->count(plugin, input) && ports->get(plugin, port, input, &info) ? info.channel_count : 0;
+}
+uint32_t portCount(const clap_plugin_t* plugin, bool input) {
+    const auto* ports = static_cast<const clap_plugin_audio_ports_t*>(plugin->get_extension(plugin, CLAP_EXT_AUDIO_PORTS));
+    return ports ? ports->count(plugin, input) : (input ? 0u : 1u);
+}
 uint32_t mainChannels(const clap_plugin_t* plugin, bool input, uint32_t fallback) {
     const auto* ports = static_cast<const clap_plugin_audio_ports_t*>(plugin->get_extension(plugin, CLAP_EXT_AUDIO_PORTS));
     if (!ports || ports->count(plugin, input) == 0) return input ? 0 : fallback;
-    clap_audio_port_info_t info{};
-    return ports->get(plugin, 0, input, &info) ? info.channel_count : fallback;
+    const uint32_t c = portChannels(plugin, input, mainPort(plugin, input));
+    return c ? c : fallback;
 }
 
 void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrames, uint32_t channels) {
@@ -120,6 +194,8 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
     inst->maxFrames = maxFrames;
     inst->pluginIn = mainChannels(inst->plugin, true, 0);
     inst->pluginOut = mainChannels(inst->plugin, false, 2);
+    inst->mainIn = mainPort(inst->plugin, true);
+    inst->mainOut = mainPort(inst->plugin, false);
     if (inst->pluginOut == 0) return nullptr;  // (destroyed by ~Instance)
 
     inst->params = static_cast<const clap_plugin_params_t*>(inst->plugin->get_extension(inst->plugin, CLAP_EXT_PARAMS));
@@ -131,18 +207,19 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
         inst->names.reserve(n);
         for (uint32_t i = 0; i < n; ++i) {
             clap_param_info_t p{};
-            if (!inst->params->get_info(inst->plugin, i, &p)) continue;
+            if (!inst->params->get_info(inst->plugin, i, &p) || (p.flags & CLAP_PARAM_IS_HIDDEN)) continue;  // (not a control)
             inst->names.emplace_back(p.name);
-            double value = p.default_value;
-            inst->params->get_value(inst->plugin, p.id, &value);
             const uint32_t flags = ((p.flags & CLAP_PARAM_IS_STEPPED) ? FAIDER_PARAM_STEPPED : 0u) |
                                    ((p.flags & CLAP_PARAM_IS_READONLY) ? FAIDER_PARAM_OUTPUT : 0u);
             const float lo = static_cast<float>(std::min(p.min_value, p.max_value)), hi = static_cast<float>(std::max(p.min_value, p.max_value));
             inst->infos.push_back({p.id, nullptr, "", lo, hi, std::clamp(static_cast<float>(p.default_value), lo, hi), flags});
-            inst->values.push_back(std::clamp(static_cast<float>(value), lo, hi));
         }
         for (size_t i = 0; i < inst->infos.size(); ++i) inst->infos[i].name = inst->names[i].c_str();
     }
+    inst->values = std::make_unique<std::atomic<float>[]>(std::max<size_t>(inst->infos.size(), 1));
+    for (size_t i = 0; i < inst->infos.size(); ++i) inst->values[i].store(inst->infos[i].default_value, std::memory_order_relaxed);
+    inst->readValues();
+    inst->pending.resize(inst->infos.size() + 16);
 
     if (!inst->plugin->activate(inst->plugin, rate, 1, maxFrames)) return nullptr;
     inst->active = true;
@@ -151,6 +228,32 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
     inst->outData.assign(static_cast<size_t>(inst->pluginOut) * maxFrames, 0.0f);
     for (uint32_t c = 0; c < std::max(1u, inst->pluginIn); ++c) inst->inPtrs.push_back(inst->inData.data() + static_cast<size_t>(c) * maxFrames);
     for (uint32_t c = 0; c < inst->pluginOut; ++c) inst->outPtrs.push_back(inst->outData.data() + static_cast<size_t>(c) * maxFrames);
+    // The other ports: silence in, scratch out.
+    const uint32_t ins = portCount(inst->plugin, true), outs = std::max(1u, portCount(inst->plugin, false));
+    uint32_t most = 1;
+    for (uint32_t p = 0; p < ins; ++p) most = std::max(most, portChannels(inst->plugin, true, p));
+    for (uint32_t p = 0; p < outs; ++p) most = std::max(most, portChannels(inst->plugin, false, p));
+    inst->silence.assign(maxFrames, 0.0f);
+    inst->spare.assign(static_cast<size_t>(most) * maxFrames, 0.0f);
+    inst->extraIn.resize(ins);
+    inst->extraOut.resize(outs);
+    for (uint32_t p = 0; p < ins; ++p) {
+        if (p == inst->mainIn) {
+            inst->inPorts.push_back({inst->inPtrs.data(), nullptr, inst->pluginIn, 0, 0});
+            continue;
+        }
+        inst->extraIn[p].assign(std::max(1u, portChannels(inst->plugin, true, p)), inst->silence.data());
+        inst->inPorts.push_back({inst->extraIn[p].data(), nullptr, static_cast<uint32_t>(inst->extraIn[p].size()), 0, ~0ull});
+    }
+    for (uint32_t p = 0; p < outs; ++p) {
+        if (p == inst->mainOut) {
+            inst->outPorts.push_back({inst->outPtrs.data(), nullptr, inst->pluginOut, 0, 0});
+            continue;
+        }
+        const uint32_t c = std::max(1u, portChannels(inst->plugin, false, p));
+        for (uint32_t k = 0; k < c; ++k) inst->extraOut[p].push_back(inst->spare.data() + static_cast<size_t>(k) * maxFrames);
+        inst->outPorts.push_back({inst->extraOut[p].data(), nullptr, c, 0, 0});
+    }
     return inst.release();
 }
 
@@ -167,13 +270,19 @@ void process(void* self, float* const* ch, uint32_t channels, uint32_t frames) {
     frames = std::min(frames, inst->maxFrames);
     // Our channels onto the plugin's: each of its inputs takes ours (the last again if it has more);
     // each of ours takes its outputs the same way.
-    for (uint32_t p = 0; p < inst->pluginIn; ++p) std::memcpy(inst->inPtrs[p], ch[std::min(p, channels - 1)], sizeof(float) * frames);
+    feedPlugin(ch, channels, inst->inPtrs.data(), inst->pluginIn, frames);
 
-    clap_audio_buffer_t in{inst->inPtrs.data(), nullptr, inst->pluginIn, 0, 0};
-    clap_audio_buffer_t out{inst->outPtrs.data(), nullptr, inst->pluginOut, 0, 0};
     clap_input_events_t events{inst, eventsSize, eventsGet};
     clap_output_events_t outEvents{inst, eventsPush};
-    clap_process_t p{inst->steady, frames, nullptr, &in, &out, inst->pluginIn ? 1u : 0u, 1u, &events, &outEvents};
+    clap_process_t p{inst->steady,
+                     frames,
+                     nullptr,
+                     inst->inPorts.empty() ? nullptr : inst->inPorts.data(),
+                     inst->outPorts.data(),
+                     static_cast<uint32_t>(inst->inPorts.size()),
+                     static_cast<uint32_t>(inst->outPorts.size()),
+                     &events,
+                     &outEvents};
     const clap_process_status status = inst->processing ? inst->plugin->process(inst->plugin, &p) : CLAP_PROCESS_ERROR;
     inst->pendingCount = 0;
     inst->steady += frames;
@@ -191,15 +300,14 @@ int paramInfo(const void* self, uint32_t index, faider_param_info* out) {
 }
 float getParam(const void* self, uint32_t id) {
     const auto* inst = static_cast<const Instance*>(self);
-    for (size_t i = 0; i < inst->infos.size(); ++i)
-        if (inst->infos[i].id == id) return inst->values[i];
-    return 0.0f;
+    const size_t i = inst->indexOf(id);
+    return i < inst->infos.size() ? inst->values[i].load(std::memory_order_relaxed) : 0.0f;
 }
 void setParam(void* self, uint32_t id, float value) {
     auto* inst = static_cast<Instance*>(self);
     for (size_t i = 0; i < inst->infos.size(); ++i) {
         if (inst->infos[i].id != id) continue;
-        inst->values[i] = value;
+        inst->values[i].store(value, std::memory_order_relaxed);
         // A second change to the same parameter before the block replaces the first.
         for (uint32_t k = 0; k < inst->pendingCount; ++k)
             if (inst->pending[k].param_id == id) {
@@ -248,13 +356,7 @@ int loadState(void* self, const void* data, uint32_t size) {
                               return static_cast<int64_t>(n);
                           }};
     if (!inst->state->load(inst->plugin, &stream)) return 0;
-    // Its parameters may have changed with it.
-    if (inst->params)
-        for (size_t i = 0; i < inst->infos.size(); ++i) {
-            double v = inst->values[i];
-            if (inst->params->get_value(inst->plugin, inst->infos[i].id, &v))
-                inst->values[i] = std::clamp(static_cast<float>(v), inst->infos[i].min_value, inst->infos[i].max_value);
-        }
+    inst->readValues();  // (its parameters may have changed with it)
     if (inst->latencyExt) inst->latency = inst->latencyExt->get(inst->plugin);
     return 1;
 }

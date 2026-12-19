@@ -71,26 +71,6 @@ private:
 void ask(juce::Component* owner, const juce::String& question, const juce::String& yes, std::function<void()> then);
 inline std::function<bool(const juce::String& question)> answer;
 
-// Plugin editor windows, each on its own: they stay open whatever popout or page they were opened
-// from, and close when their section goes (removed, or its stack rebuilt) or Faider closes.
-class Editors : private juce::ChangeListener {
-public:
-    explicit Editors(Model& model);
-    ~Editors() override;
-    // Opens (or brings to the front) the editor of a section. False, with the model's error, if
-    // it couldn't open.
-    bool open(uint32_t node, uint32_t slot, const juce::String& title);
-    size_t count() const { return windows_.size(); }
-    bool isOpen(uint32_t node, uint32_t slot) const;
-    void closeAll();
-
-private:
-    struct Window;
-    void changeListenerCallback(juce::ChangeBroadcaster*) override;
-    Model& model_;
-    std::vector<std::unique_ptr<Window>> windows_;
-};
-
 class Look : public juce::LookAndFeel_V4 {
 public:
     Look();
@@ -148,7 +128,7 @@ class StackView;
 
 class MixerView : public juce::Component, public juce::DragAndDropContainer, private juce::ChangeListener, private juce::Timer {
 public:
-    explicit MixerView(Model& model, Editors* editors = nullptr);
+    explicit MixerView(Model& model);
     // ---- adding sections by drag and drop ----
     // The Sections list beside the desk: every built-in, extension and plugin Faider knows. Drag one
     // onto a strip and it's added as that strip's last section. Plugin files (.vst3, .clap, .lv2)
@@ -279,7 +259,6 @@ private:
     std::map<uint32_t, int> risers_;  // a source's: the x its wires go up at
     int stripTop_ = 64;
     Model& model_;
-    Editors* editors_;
     std::unique_ptr<Desk> desk_;
     std::unique_ptr<Wires> wires_;
     juce::Viewport viewport_;
@@ -300,9 +279,9 @@ private:
 };
 class StackView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
-    // node 0: whichever strip is selected; otherwise always that one (a strip's popout). Editors:
-    // where plugin windows go (they outlive this view); null: its own (closed with it).
-    explicit StackView(Model& model, uint32_t node = 0, Editors* editors = nullptr);
+    // node 0: whichever strip is selected; otherwise always that one (a strip's popout). Every
+    // section's controls are here, a plugin's too (no plugin windows).
+    explicit StackView(Model& model, uint32_t node = 0);
     uint32_t target() const { return fixed_ ? fixed_ : model_.selected(); }
     ~StackView() override;
     void resized() override;
@@ -314,10 +293,7 @@ public:
     juce::Slider* paramSlider(uint32_t slot, uint32_t param);
     juce::ComboBox* paramChoice(uint32_t slot, uint32_t param);
     juce::Button* bypassButton(uint32_t slot);
-    juce::Button* editButton(uint32_t slot);
     size_t slotCount() const { return slots_.size(); }
-    size_t editorsOpen() const { return editors_->count(); }
-    void closeEditors() { editors_->closeAll(); }
     // A Close button in its header, for when it slides out of the desk.
     void setOnClose(std::function<void()> close);
     juce::Button& closeButton() { return close_; }
@@ -328,8 +304,6 @@ private:
     void timerCallback() override;
     Model& model_;
     uint32_t fixed_ = 0;
-    std::unique_ptr<Editors> ownEditors_;
-    Editors* editors_;
     juce::Label title_;
     juce::ComboBox add_, preset_, key_;
     juce::TextButton remove_, close_;
@@ -673,37 +647,15 @@ private:
     int capturing_ = -1;
 };
 
-// Settings > Automation. OSC: the port Faider listens on, where changes go (with meters if wanted),
-// what came in. OBS: the connection (the password is never kept) and its rules, with forms for the
-// two common ones (an OBS scene recalls a Faider scene; a strip's mute mutes an OBS input).
+// Settings > Automation: OBS, the connection (the password is never kept) and its rules, with
+// forms for the two common ones (an OBS scene recalls a Faider scene; a strip's mute mutes an OBS input).
 class AutomationView : public juce::Component, private juce::Timer {
 public:
     explicit AutomationView(Model& model);
     void refresh();
     void resized() override;
     void paint(juce::Graphics&) override;
-    // The console's: the OSC port now, and changing it (empty: done; else why not).
-    std::function<int()> oscPort;
-    std::function<std::string(int port)> setOscPort;
-    // And whether other devices (a tablet) may send it OSC, and changing that.
-    std::function<bool()> oscNetwork;
-    std::function<std::string(bool on)> setOscNetwork;
-    // And whether OSC is listening at all, and switching it.
-    std::function<bool()> oscOn;
-    std::function<std::string(bool on)> setOscOn;
-    juce::ToggleButton& oscOnToggle() { return oscOn_; }
-    juce::ToggleButton& networkToggle() { return network_; }
-    juce::String addressText() const { return address_.getText(); }
     // For checks.
-    juce::TextEditor& portBox() { return port_; }
-    juce::Button& applyPortButton() { return applyPort_; }
-    juce::TextEditor& targetHostBox() { return host_; }
-    juce::TextEditor& targetPortBox() { return targetPort_; }
-    juce::ComboBox& metersBox() { return meters_; }
-    juce::Button& addTargetButton() { return addTarget_; }
-    size_t targets() const { return targets_.size(); }
-    juce::Button* removeTargetButton(size_t i);
-    juce::String monitorText() const { return monitor_.getText(); }
     juce::TextEditor& obsHostBox() { return obsHost_; }
     juce::TextEditor& obsPasswordBox() { return obsPassword_; }
     juce::Label& obsStateLabel() { return obsState_; }
@@ -726,12 +678,11 @@ private:
         if (isShowing()) refresh();
     }
     Model& model_;
-    juce::Label oscTitle_, obsTitle_, targetsTitle_, monitorTitle_, rulesTitle_, portLabel_, monitor_, obsState_, address_;
-    juce::ToggleButton network_, oscOn_;
-    juce::TextEditor port_, host_, targetPort_, obsHost_, obsPort_, obsPassword_, obsScene_, obsInput_;
-    juce::TextButton applyPort_, addTarget_, connect_, addSceneRule_, addMuteRule_;
-    juce::ComboBox meters_, faiderScene_, strip_;
-    std::vector<std::unique_ptr<Row>> targets_, rules_;
+    juce::Label obsTitle_, rulesTitle_, obsState_;
+    juce::TextEditor obsHost_, obsPort_, obsPassword_, obsScene_, obsInput_;
+    juce::TextButton connect_, addSceneRule_, addMuteRule_;
+    juce::ComboBox faiderScene_, strip_;
+    std::vector<std::unique_ptr<Row>> rules_;
     std::vector<uint32_t> stripIds_;
     std::string shape_;
 };
@@ -1248,7 +1199,6 @@ public:
     Notices& notices() { return notices_; }
     TipBar& tip() { return tip_; }  // the desk's tip ("mixer"), offered once the window shows
     MixerView& mixer() { return mixer_; }
-    Editors& editors() { return editors_; }
     DevicesView& devices() { return devices_; }
     PluginsView& plugins() { return plugins_; }
     MidiView& midi() { return midi_; }
@@ -1282,7 +1232,6 @@ private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     Model& model_;
     std::string info_;
-    Editors editors_;
     MixerView mixer_;
     DevicesView devices_;
     PluginsView plugins_;

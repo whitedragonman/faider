@@ -4,6 +4,7 @@
 // web pages from other sites: a browser always sends an Origin, and only none or a local one
 // (localhost, 127.0.0.1, file:, null) is let in, so a page on the internet can't drive Faider.
 // Each side runs its own IO thread; the control thread takes received messages and queues sends.
+// Faider itself uses only the client (OBS); the server stands in for OBS in the checks.
 
 #include <atomic>
 #include <cstdint>

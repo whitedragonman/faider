@@ -2,13 +2,11 @@
 ; AppVersion (CMakeLists.txt's), Stage (the folder it laid the files out in) and Icon.
 ;
 ; What goes where:
-;   the console, faider, faider-scan and   Program Files\Faider-next (or, for one user,
+;   the console, faider-scan and           Program Files\Faider-next (or, for one user,
 ;   faider-boost                            %LOCALAPPDATA%\Programs\Faider-next)
 ;   Faider.clap / Faider.vst3 / Faider.lv2   the formats' own folders: Common Files\CLAP, VST3 and
 ;                                           LV2 for everyone; for one user, %LOCALAPPDATA%\Programs\
 ;                                           Common\CLAP and VST3, and %APPDATA%\LV2
-;   the Stream Deck plugin                  %APPDATA%\Elgato\StreamDeck\Plugins (if Stream Deck is
-;                                           installed, and chosen)
 ; Nothing else is needed: the C++ runtime is linked into every file.
 
 #ifndef AppVersion
@@ -55,11 +53,10 @@ SetupLogging=yes
 UsedUserAreasWarning=no
 
 [Components]
-Name: app; Description: "Faider Console and the faider program"; Types: full compact custom; Flags: fixed
+Name: app; Description: "Faider Console"; Types: full compact custom; Flags: fixed
 Name: clap; Description: "Faider as a CLAP plugin"; Types: full
 Name: vst3; Description: "Faider as a VST3 plugin"; Types: full
 Name: lv2; Description: "Faider as an LV2 plugin"; Types: full
-Name: streamdeck; Description: "The Stream Deck plugin"; Types: full; Check: HasStreamDeck
 
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -75,7 +72,11 @@ Source: "{#Stage}\plugins\Faider.vst3\*"; DestDir: "{commoncf64}\VST3\Faider.vst
 Source: "{#Stage}\plugins\Faider.vst3\*"; DestDir: "{localappdata}\Programs\Common\VST3\Faider.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs; Check: not IsAdminInstallMode
 Source: "{#Stage}\plugins\Faider.lv2\*"; DestDir: "{commoncf64}\LV2\Faider.lv2"; Components: lv2; Flags: ignoreversion recursesubdirs createallsubdirs; Check: IsAdminInstallMode
 Source: "{#Stage}\plugins\Faider.lv2\*"; DestDir: "{userappdata}\LV2\Faider.lv2"; Components: lv2; Flags: ignoreversion recursesubdirs createallsubdirs; Check: not IsAdminInstallMode
-Source: "{#Stage}\streamdeck\dev.faider.sdPlugin\*"; DestDir: "{userappdata}\Elgato\StreamDeck\Plugins\dev.faider.sdPlugin"; Components: streamdeck; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+; Left by earlier versions: the faider program and the Stream Deck plugin (remote control is gone for now).
+Type: files; Name: "{app}\faider.exe"
+Type: filesandordirs; Name: "{userappdata}\Elgato\StreamDeck\Plugins\dev.faider.sdPlugin"
 
 [Icons]
 Name: "{autoprograms}\Faider Console"; Filename: "{app}\{#AppExe}"
@@ -83,10 +84,3 @@ Name: "{autodesktop}\Faider Console"; Filename: "{app}\{#AppExe}"; Tasks: deskto
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,Faider Console}"; Flags: nowait postinstall skipifsilent runasoriginaluser
-
-[Code]
-// Stream Deck's own folder for the installing user: there only if its software has run here.
-function HasStreamDeck: Boolean;
-begin
-  Result := DirExists(ExpandConstant('{userappdata}\Elgato\StreamDeck'));
-end;

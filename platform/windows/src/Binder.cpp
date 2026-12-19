@@ -69,9 +69,20 @@ size_t Binder::sync(bool now) {
             b.retryAt = steadySeconds() + std::min(30.0, static_cast<double>(1 << std::min(b.failures, 5)));  // 2, 4, 8, 16, 30 s
         }
         const double tookMs = (steadySeconds() - started) * 1000.0;
+        // The device by name: "Speakers (Realtek)", "what Speakers plays", "Windows' default".
+        std::string label = n.deviceKey;
+        {
+            const bool loop = label.rfind("loopback:", 0) == 0;
+            const std::string id = loop ? label.substr(9) : label;
+            std::string name = deviceName && id != "default" && id != "master" && id.rfind("app:", 0) != 0 ? deviceName(id) : std::string();
+            if (id == "default") name = "Windows' default";
+            else if (id == "master") name = "the clock's device";
+            else if (id.rfind("app:", 0) == 0) name = id.substr(4);
+            if (!name.empty()) label = loop ? "what " + name + " plays" : name;
+        }
         if (log && (ok || b.error != lastError))
-            log(n.name + ": " + (ok ? "opened " + n.deviceKey : "couldn't open " + n.deviceKey + " (" + b.error + ")"));
-        if (log && tookMs > 50.0) log(n.name + ": trying " + n.deviceKey + " took " + std::to_string(static_cast<int>(tookMs)) + " ms");
+            log(n.name + ": " + (ok ? "opened " + label : "couldn't open " + label + " (" + b.error + ")"));
+        if (log && tookMs > 50.0) log(n.name + ": trying " + label + " took " + std::to_string(static_cast<int>(tookMs)) + " ms");
         bound_[n.id.value] = std::move(b);
     }
     std::erase_if(bound_, [&](const auto& b) { return !e.graph().find(graph::NodeId{b.first}); });

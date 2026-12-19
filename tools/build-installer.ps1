@@ -36,12 +36,12 @@ if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found' }
 Write-Host "Faider-next $version, ASIO $(if ($WithAsio) { 'in' } else { 'left out' })"
 & $cmake -S $root -B $build "-DFAIDER_WITH_ASIO=$(if ($WithAsio) { 'ON' } else { 'OFF' })" -DFAIDER_WARNINGS_AS_ERRORS=ON | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
-& $cmake --build $build --config Release --target FaiderConsole faider faider-scan faider-boost faider_clap faider_vst3 faider_lv2
+& $cmake --build $build --config Release --target FaiderConsole faider-scan faider-boost faider_clap faider_vst3 faider_lv2
 if ($LASTEXITCODE -ne 0) { throw 'The build failed' }
 
 $console = Join-Path $build 'FaiderConsole_artefacts\Release\Faider Console.exe'
 $files = @{
-    app = @($console, (Join-Path $build 'Release\faider.exe'), (Join-Path $build 'Release\faider-scan.exe'), (Join-Path $build 'Release\faider-boost.exe'), (Join-Path $build '_deps\openvr-2.18.4\bin\win64\openvr_api.dll'))
+    app = @($console, (Join-Path $build 'Release\faider-scan.exe'), (Join-Path $build 'Release\faider-boost.exe'), (Join-Path $build '_deps\openvr-2.18.4\bin\win64\openvr_api.dll'))
     clap = Join-Path $build 'Release\Faider.clap'
     vst3 = Join-Path $build 'vst3\Release\Faider.vst3'
     lv2 = Join-Path $build 'lv2\Release\Faider.lv2'
@@ -84,13 +84,12 @@ foreach ($b in $binaries) {
 # The files, laid out as the installer takes them.
 $stage = Join-Path $build 'stage'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-New-Item -ItemType Directory -Force (Join-Path $stage 'app'), (Join-Path $stage 'plugins'), (Join-Path $stage 'licences'), (Join-Path $stage 'streamdeck') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $stage 'app'), (Join-Path $stage 'plugins'), (Join-Path $stage 'licences') | Out-Null
 Copy-Item $files.app (Join-Path $stage 'app')
 Copy-Item $files.clap (Join-Path $stage 'plugins')
 Copy-Item $files.vst3 (Join-Path $stage 'plugins') -Recurse
 Copy-Item $files.lv2 (Join-Path $stage 'plugins') -Recurse
 Get-ChildItem (Join-Path $stage 'plugins') -Recurse -Include *.lib, *.exp, *.pdb | Remove-Item -Force
-Copy-Item (Join-Path $root 'plugins\streamdeck\dev.faider.sdPlugin') (Join-Path $stage 'streamdeck') -Recurse
 Copy-Item (Join-Path $root 'CHANGELOG.md') $stage
 $deps = Join-Path $build '_deps'
 $licences = [ordered]@{

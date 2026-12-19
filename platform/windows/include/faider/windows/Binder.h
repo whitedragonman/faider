@@ -3,7 +3,7 @@
 // Opens what each node's "device" names and attaches it to the engine, once per node (again if the
 // device changes). One that couldn't be opened (a headset not switched on yet, an app not started)
 // is tried again until it opens: on the next sync, then less and less often (2, 4, 8, 16, then every
-// 30 s), or at once when asked (devices changed). Shared by the faider program and the console.
+// 30 s), or at once when asked (devices changed).
 //   output: "master" (the device the engine runs on; under ASIO, the interface's first outputs),
 //           or a playback device's id
 //   source: "default" (the default microphone), "loopback:<playback id>" (what it plays),
@@ -27,6 +27,8 @@ public:
     // longer than 50 ms. Returns how many it opened.
     size_t sync(bool now = false);
     std::function<void(const std::string&)> log;
+    // A device id's name, for the log (empty or unset: the id).
+    std::function<std::string(const std::string& id)> deviceName;
 
     // Every stream it opened (or tried to): how each is doing.
     struct Stream {

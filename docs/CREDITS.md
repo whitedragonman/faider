@@ -21,7 +21,6 @@ What went into Faider.
 
 - **OBS Studio** 28 or later, through its WebSocket server.
 - **VB-CABLE**: VB-Audio Software. Virtual cables between apps.
-- **Stream Deck**: Elgato. The Faider plugin is installed when Stream Deck is.
 
 ## Made with
 

@@ -5,6 +5,9 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -28,6 +31,20 @@ inline std::string narrow(const wchar_t* w) {
     std::string s(static_cast<size_t>(n > 0 ? n - 1 : 0), '\0');
     if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr);
     return s;
+}
+
+// Ours into a plugin's inputs: each of its inputs takes ours (the last again if it has more); a mono
+// plugin on a stereo strip hears both sides (their sum, halved), not the left alone.
+inline void feedPlugin(const float* const* ours, uint32_t channels, float* const* theirs, uint32_t pluginIn, uint32_t frames) {
+    if (pluginIn == 1 && channels > 1) {
+        for (uint32_t f = 0; f < frames; ++f) {
+            float sum = 0.0f;
+            for (uint32_t c = 0; c < channels; ++c) sum += ours[c][f];
+            theirs[0][f] = sum / static_cast<float>(channels);
+        }
+        return;
+    }
+    for (uint32_t p = 0; p < pluginIn; ++p) std::memcpy(theirs[p], ours[std::min(p, channels - 1)], sizeof(float) * frames);
 }
 
 // Paths from and to UTF-8 (Windows paths are UTF-16 underneath).

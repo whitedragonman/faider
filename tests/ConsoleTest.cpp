@@ -233,7 +233,6 @@ void console() {
         CHECK(model.removeNode(game).empty());
         model.dispatchPendingMessages();
     }
-    CHECK(main.editors().count() == 0);
 
     // The strip's features: FX slides its sections out beside it, in the desk (nothing floats: no
     // popout is asked for); the strips to its right move over to make room.
@@ -285,7 +284,6 @@ void console() {
         engine.process(256);
         CHECK(engine.stack(graph::NodeId{voice})->at(3).param(1) == 1.0f);
     }
-    CHECK(sections->editButton(5) == nullptr);  // (Faider's own sections have no separate editor)
     auto* in = sections->bypassButton(5);
     CHECK(in && in->getToggleState());
     if (in) {
@@ -300,20 +298,19 @@ void console() {
     CHECK(engine.stack(graph::NodeId{voice})->size() == 9);
     CHECK(drawn(sections->createComponentSnapshot(sections->getLocalBounds())) > 0.05f);
 
-    // A plugin with its own window: a placeholder with a button to the window, not its 40
-    // parameters (the button isn't pressed here: it would open a window).
+    // A plugin with its own window: its parameters here all the same (no plugin windows).
     {
         CHECK(model.addSection(voice, "test.editor").empty());
         model.dispatchPendingMessages();
         sections->rebuild();
         const auto last = static_cast<uint32_t>(sections->slotCount() - 1);
-        CHECK(sections->editButton(last) != nullptr && sections->editButton(last)->getButtonText() == "Open window");
-        for (uint32_t p = 0; p < 40; ++p) CHECK(sections->paramSlider(last, p) == nullptr);
-        CHECK(sections->editButton(0) == nullptr && sections->paramSlider(4, 0) != nullptr);  // (Faider's own: their controls)
+        bool all = true;
+        for (uint32_t p = 0; p < 40; ++p) all = all && sections->paramSlider(last, p) != nullptr;
+        CHECK(all && sections->paramSlider(4, 0) != nullptr);
         if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
             sections->setSize(470, 2400);
             PNGImageFormat png;
-            FileOutputStream out(File(folder).getChildFile("placeholder.png"));
+            FileOutputStream out(File(folder).getChildFile("plugin-controls.png"));
             out.setPosition(0);
             out.truncate();
             png.writeImageToStream(sections->createComponentSnapshot(sections->getLocalBounds()), out);
@@ -748,7 +745,7 @@ void console() {
         CHECK(!desk.fxButton(voice)->isVisible() && !desk.pan(voice)->isVisible() && desk.stateLabel(voice)->isVisible());
         CHECK(desk.mute(voice)->getButtonText() == "On");
         CHECK(desk.fader(voice)->getTextFromValue(desk.fader(voice)->getValue()).endsWith("%"));
-        CHECK(std::fabs(control::Controller::dbToVolume(-6.0f) - desk.fader(voice)->valueToProportionOfLength(-6.0)) < 1e-6);  // (OSC's volume: the same %)
+        CHECK(std::fabs(control::Controller::dbToVolume(-6.0f) - desk.fader(voice)->valueToProportionOfLength(-6.0)) < 1e-6);  // (Simple's volume: the same %)
         desk.updateMeters();
         CHECK(desk.stateLabel(voice)->getText() == "Silent" && desk.activity(mic) == "Silent" && !desk.carrying(mic));
         desk.mute(voice)->setToggleState(true, dontSendNotification);
@@ -779,63 +776,11 @@ void console() {
         model.dispatchPendingMessages();
     }
 
-    // Settings > Automation: the OSC port (changed through the console), targets, what came in;
-    // OBS rules from the two forms, shown by name and removable.
+    // Settings > Automation: OBS rules from the two forms, shown by name and removable.
     {
         auto& page = main.automation();
-        int port = 7291;
-        page.oscPort = [&] { return port; };
-        page.setOscPort = [&](int p) -> std::string {
-            if (p == 1) return "in use";
-            port = p;
-            return {};
-        };
-        bool network = false;
-        page.oscNetwork = [&] { return network; };
-        page.setOscNetwork = [&](bool on) -> std::string {
-            network = on;
-            return {};
-        };
         main.openTool("automation");
         page.refresh();
-        CHECK(page.portBox().getText() == "7291" && !page.networkToggle().getToggleState());
-        page.networkToggle().setToggleState(true, dontSendNotification);
-        page.networkToggle().onClick();
-        CHECK(network && page.networkToggle().getToggleState());
-        page.networkToggle().setToggleState(false, dontSendNotification);
-        page.networkToggle().onClick();
-        CHECK(!network);
-        // OSC off and on again.
-        bool oscOn = true;
-        page.oscOn = [&] { return oscOn; };
-        page.setOscOn = [&](bool on) -> std::string {
-            oscOn = on;
-            return {};
-        };
-        page.oscOnToggle().setToggleState(false, dontSendNotification);
-        page.oscOnToggle().onClick();
-        CHECK(!oscOn && !page.oscOnToggle().getToggleState());
-        page.oscOnToggle().setToggleState(true, dontSendNotification);
-        page.oscOnToggle().onClick();
-        CHECK(oscOn);
-        page.portBox().setText("9000", dontSendNotification);
-        page.applyPortButton().onClick();
-        CHECK(port == 9000);
-        page.portBox().setText("1", dontSendNotification);
-        page.applyPortButton().onClick();
-        CHECK(port == 9000 && model.lastError() == "in use");
-        page.targetPortBox().setText("9001", dontSendNotification);
-        page.metersBox().setSelectedItemIndex(2, dontSendNotification);
-        page.addTargetButton().onClick();
-        CHECK(page.targets() == 1);
-        auto targets = controller.handle(control::Json{{"cmd", "oscTargets"}})["targets"];
-        CHECK(targets.size() == 1 && targets[0]["port"] == 9001 && targets[0]["meters"] == 30);
-        page.removeTargetButton(0)->onClick();
-        CHECK(page.targets() == 0 && controller.handle(control::Json{{"cmd", "oscTargets"}})["targets"].empty());
-        controller.serveOsc({"/faider/strip/Voice/fader", {-3.0f}});
-        page.refresh();
-        CHECK(page.monitorText().contains("/faider/strip/Voice/fader"));
-        model.setFader(voice, 0.0f);
         // An OBS scene recalls a Faider scene; a strip's mute mutes an OBS input.
         CHECK(page.obsStateLabel().getText() == "Not connected");
         page.obsSceneBox().setText("Gaming", dontSendNotification);
@@ -850,14 +795,11 @@ void console() {
         CHECK(page.ruleText(0) == String::fromUTF8("OBS Gaming  \xe2\x86\x92  ") + scene);
         CHECK(page.ruleText(1) == strip + String::fromUTF8(" Mute  \xe2\x86\x92  OBS Mic/Aux"));
         if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
-            controller.handle(control::Json{{"cmd", "oscTargetAdd"}, {"host", "192.168.1.20"}, {"port", 8000}, {"meters", 10}});
-            page.refresh();
-            page.setSize(990, 700);
+            page.setSize(670, 300);
             FileOutputStream out(File(folder).getChildFile("automation.png"));
             out.setPosition(0);
             out.truncate();
             PNGImageFormat().writeImageToStream(page.createComponentSnapshot(page.getLocalBounds()), out);
-            controller.handle(control::Json{{"cmd", "oscTargetRemove"}, {"index", 0}});
             page.refresh();
         }
         const auto rules = controller.handle(control::Json{{"cmd", "obsRules"}});
@@ -1143,7 +1085,7 @@ void console() {
     // Strips as wide as their content: room for M S R, wider for a longer name, never huge.
     {
         auto& desk = main.mixer();
-        // Each strip says its node number (Stream Deck and scripts need it).
+        // Each strip says its node number.
         auto* tip = dynamic_cast<SettableTooltipClient*>(desk.fader(voice)->getParentComponent());
         CHECK(tip && tip->getTooltip().contains(String(static_cast<int>(voice))));
         CHECK(desk.nodeBounds(voice).getWidth() >= 96 && desk.nodeBounds(voice).getWidth() <= 150);

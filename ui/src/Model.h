@@ -74,12 +74,10 @@ public:
     std::function<void()> onPluginsChanged;
 
     // A section's own editor (a hosted plugin's window), as a child of parent (an HWND).
-    bool openEditor(uint32_t node, uint32_t slot, void* parent, uint32_t& width, uint32_t& height);
-    void closeEditor(uint32_t node, uint32_t slot);
 
     const std::string& lastError() const { return lastError_; }
     control::Controller& controller() { return controller_; }
-    // After changes made outside the model (MIDI, the WebSocket): read everything again.
+    // After changes made outside the model (MIDI, OBS): read everything again.
     void sync() {
         refresh();
         sendChangeMessage();

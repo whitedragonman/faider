@@ -1,7 +1,7 @@
 #pragma once
 
 // The control protocol: one set of JSON commands for everything outside the engine (the console,
-// the WebSocket, OSC, OBS rules, Stream Deck). Every command is checked before anything changes;
+// MIDI, hotkeys, macros, OBS rules). Every command is checked before anything changes;
 // a reply is {"ok": true, ...} or {"ok": false, "error": "..."}, with the request's "id" echoed.
 //
 //   {"cmd":"version"}                                 Faider's version and the protocol's
@@ -24,7 +24,7 @@
 //       if left out): a momentary macro's mutes and faders go back as they were on release (a
 //       hotkey let go). S = any command ({"cmd":...}) or {"wait":seconds} (0..3600);
 //       the steps run in turn (a wait holds the rest), each checked as it runs; a macro may run
-//       another, 8 deep at most. Also: OSC /faider/macro/<name>, the hotkey action "macro".
+//       another, 8 deep at most. Also: the hotkey action "macro".
 //   {"cmd":"light"} -> {live, talking, recording, held}: the activation light (an event "light"
 //       with the same when any changes). live: a mic unmuted and on all the way to an output;
 //       talking: a live mic above -30 dBFS (held 0.25 s); held: a talk hotkey or momentary macro.
@@ -41,10 +41,10 @@
 //       D = {key, target, db (-60..0, -12), hold (0..5 s, 0.3), release (0..10 s, 1)}: while the key
 //       is over -40 dB the target is down db at once (on top of its fader, which doesn't move);
 //       once the key has been quiet for hold, it comes back over release.
-//   {"cmd":"autoDevices"} / {"cmd":"setAutoDevices","on":B}  the mix follows devices (devicesChanged; kept)
+//   {"cmd":"autoDevices"} / {"cmd":"setAutoDevices","on":B}  strips of gone devices deleted (devicesChanged; kept)
 //   {"cmd":"undo"} / {"cmd":"redo"} / {"cmd":"history"} edits to the graph, stacks, parameters,
 //       faders, pans, mutes, names, colours and order; quick moves of one control are one step.
-//       Not undone: scenes recalled, recordings, players, devices, MIDI/OSC/OBS settings. A
+//       Not undone: scenes recalled, recordings, players, devices, MIDI/OBS settings. A
 //       session loaded starts the history again.
 //   {"cmd":"stack","node":N}                           slots, parameters, levels
 //   {"cmd":"setStack","node":N,"slots":[{"modifier":"dev.faider.gate","bypassed":false,"params":{"0":-40}}]}
@@ -86,36 +86,18 @@
 //       / {"cmd":"padTrigger","node","pad","gain"?} / {"cmd":"padStop","node","pad"?} / {"cmd":"pads","node"}
 //   tape (device "tape"): {"cmd":"tapeAdd","node","path"} / tapeClear / tapePlay / tapePause / tapeNext
 //       / {"cmd":"tape","node"} (playlist, playing, current, position)
-//   {"cmd":"oscTargets"} / {"cmd":"oscTargetAdd","host":H,"port":P,"meters":Hz?} / {"cmd":"oscTargetRemove","index":I}
-//       every event, as OSC, to each target: by id (/faider/fader i:node f:db, /faider/mute i:node T|F,
-//       /faider/param i i i f, /faider/bypass i i T|F) and by name (/faider/strip/<name>/fader, /volume,
-//       /mute, /on, /pan, /section/<n>/in, /section/<n>/<p>: the addresses OSC takes, below). With
-//       "meters" (1..30 a second): /faider/strip/<name>/level f:0..1 and /activity s:playing|silent|off,
-//       sources' as /faider/source/<name>/...
-//   {"cmd":"oscLog"}                                 the last 50 OSC messages in: {address, args, result: "ok"|why|"unknown"}
-//   {"cmd":"oscSync"} (OSC: /faider/sync)            every strip's state, by name, to every target
 //   {"cmd":"obsConnect","host"?,"port"?,"password"?} / {"cmd":"obsStatus"} / {"cmd":"obsRules"}
 //       / {"cmd":"obsRuleAdd","from":"obs","event":E,"match":{...},"command":{...}}
 //       / {"cmd":"obsRuleAdd","from":"faider","match":{...},"request":R,"data":{...}}
 //       / {"cmd":"obsRuleRemove","from":"obs"|"faider","index":I}
 //
-// OSC by name (port 7291; strips, scenes and sources by name, any case, spaces/_/- ignored, or by id;
-// a strip's name wins over a source's; numbers from 1):
-//   /faider/strip/<s>/fader f:dB | /volume f:0..1 (the fader's travel, as Simple's %) | /mute T|F | /solo T|F
-//       | /on T|F | /pan f | /record T|F (to the record folder) | /section/<n>/in T|F | /section/<n>/<p> f
-//   /faider/scene/<name> [f:glide s] | /faider/pad/<source>/<n> | /faider/pad/<source>/stop
-//   /faider/tape/<source>/play|pause|next | /faider/route/<from>/<to> T|F | /faider/undo | /faider/redo
-//   /faider/cmd s:<any command as JSON>
-//   One-shot addresses (scene, pad, tape, undo, redo) ignore a 0 or F first argument: a button let go.
-//
 // Events: after each change the controller announces it ({"event":"fader","node","db"},
 // "pan", "mute", "param", "bypass", "deviceMuted", "devices", "graph") to onEvent,
-// WebSocket clients, OSC targets and OBS rules.
+// and OBS rules.
 //
 // Control thread only (it calls the engine's control side).
 
 #include "faider/control/Midi.h"
-#include "faider/control/Osc.h"
 #include "faider/control/WebSocket.h"
 #include "faider/devices/DeviceControl.h"
 #include "faider/engine/Engine.h"
@@ -155,20 +137,14 @@ public:
     Json handle(const Json& request);
     std::string handle(const std::string& request);  // (malformed JSON gets an error reply)
 
-    // The command an OSC message stands for, if it's one Faider knows.
-    static std::optional<Json> fromOsc(const OscMessage& message);
-    // The same, with the addresses by name (above): what OSC messages run.
-    std::optional<Json> oscCommand(const OscMessage& message) const;
     // Simple's volume (0..1: the fader's travel as the console draws it) to dB, and back.
     static float volumeToDb(double volume);
     static double dbToVolume(float db);
-    // Where OSC recordings go (<folder>\<strip> <date time>.wav); empty: OSC can't record.
+    // Where recordings go (<folder>\<strip> <date time>.wav); empty: can't record.
     void setRecordFolder(std::string folder) { recordFolder_ = std::move(folder); }
 
-    // Answers everything waiting on the servers (either may be null), then housekeeping.
-    void serve(WebSocketServer* ws, OscServer* osc);
-    // One OSC message: run (by oscCommand) and logged (oscLog). serve does it for each that came in.
-    void serveOsc(const OscMessage& message);
+    // OBS's events in and Faider's out, then housekeeping (tick).
+    void serve();
     // Housekeeping: frees what the audio thread is done with; keeps latency compensation in step.
     void tick();
 
@@ -189,14 +165,15 @@ public:
     // A section's modifier, for what the protocol can't carry (its editor window). Control thread.
     modifiers::Modifier* modifier(uint32_t node, uint32_t slot) const;
 
-    // Windows' devices changed (one came, went, or a default moved): announced as a "devices" event.
-    // With "autoDevices" on (the default; saved with the mix), the mix follows them: a device
-    // connected while Faider runs gets a strip (a recording device a source and channel into the mic
-    // cable, a playback device an output fed what the first output is), and a source or output whose
-    // device has gone (unplugged or not found; one switched off isn't gone; a VR headset's never is:
-    // it's there only while SteamVR or the like runs) is deleted once it has
-    // been gone for the grace time (30 s), with the channel a gone source fed. Returns
-    // {"added":[names],"removed":[names]} for what it did now (deletions also come from tick()).
+    // Windows' devices changed (one came, went, or a default moved): announced as a "devices" event
+    // with "log", what changed since the last look (the first look is silent): "added: NAME",
+    // "removed: NAME", "NAME: active -> unplugged" (states: active, disabled, unplugged),
+    // "Windows default playback|recording: NAME". With "autoDevices" on (the default; saved with
+    // the mix), a source or output whose device has gone (unplugged or not found; one switched off
+    // isn't gone; a VR headset's never is: it's there only while SteamVR or the like runs) is
+    // deleted once it has been gone for the grace time (30 s), with the channel a gone source fed.
+    // A new device is never given a strip. Returns {"removed":[names],"log":[lines]} for now
+    // (deletions also come from tick()).
     Json devicesChanged();
     void setDeviceGrace(std::chrono::milliseconds grace) { deviceGrace_ = grace; }
     // SteamVR started or stopped (the console's SteamVR overlay sees it): a "steamvr" event, and the
@@ -280,16 +257,8 @@ private:
     };
     std::vector<Glide> glides_;
     double glideStart_ = 0.0, glideLength_ = 0.0;
-    std::vector<Json> pending_;  // events not yet sent to WebSocket clients and OBS
-    struct OscTarget {
-        std::string host;
-        uint16_t port;
-        int meters = 0;  // a second; 0: none
-        std::chrono::steady_clock::time_point next{};
-    };
-    std::vector<OscTarget> oscTargets_;
+    std::vector<Json> pending_;  // events not yet sent to OBS
     std::string recordFolder_;
-    std::deque<Json> oscLog_;  // the last OSC messages in (newest last)
     std::string recordPath(uint32_t node) const;  // <record folder>\<name> <date time>.wav, or empty
     // Macros and triggers.
     struct MacroRun {
@@ -358,8 +327,12 @@ private:
     void syncRates();
     bool autoDevices_ = true;
     std::chrono::milliseconds deviceGrace_{30000};
-    std::set<std::string> devicePresent_;  // ids present (and on) at the last look
-    bool devicePresentKnown_ = false, followPending_ = true;
+    struct SeenDevice {
+        std::string name, state;  // state: active, disabled or unplugged
+        bool playback = false, isDefault = false;  // isDefault: Windows' default (console role)
+    };
+    std::map<std::string, SeenDevice> endpoints_;  // id -> as at the last look
+    bool endpointsKnown_ = false, followPending_ = true;
     std::map<std::string, std::chrono::steady_clock::time_point> deviceGoneSince_;  // ids a node uses
     std::map<std::string, std::string> deviceNames_;  // id -> name and adapter, of every device seen
     std::chrono::steady_clock::time_point nextDeviceCheck_{};
@@ -374,12 +347,6 @@ private:
     void fire(const std::string& on, const std::function<bool(const Json&)>& matches);
     Json triggerOf(const Json& j) const;     // checked: throws saying what's wrong
     static Json macroStepsOf(const Json& j);  // checked: throws saying what's wrong
-    std::string oscName(uint32_t node) const;                  // a node's name, fit for an OSC address
-    std::vector<OscMessage> namedOsc(const Json& event) const;  // an event's messages by name
-    void oscSync();
-    void sendMeters();
-    // A node named in an OSC address (or by its id): a strip's first, then (if allowed) a source's.
-    std::optional<uint32_t> oscNode(const std::string& segment, bool strips, bool sources) const;
     std::unique_ptr<ObsClient> obs_;
     std::unique_ptr<ObsBridge> obsBridge_;
     std::string obsHost_ = "127.0.0.1";

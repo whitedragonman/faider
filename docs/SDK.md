@@ -103,7 +103,7 @@ The result is `tremolo.dll`.
 
 Put the DLL in `%APPDATA%\Faider-next\Extensions`.
 
-At start, Faider Console and `faider.exe` load every DLL there. Each one is first loaded **in a
+At start, Faider Console loads every DLL there. Each one is first loaded **in a
 separate process** (`faider-scan faider <dll>`), so an extension that crashes as it loads is
 reported, not fatal. An extension loads whole or not at all: if any of its modifiers is malformed,
 or its id is already taken, none of them load, and the reason is logged.

@@ -1,6 +1,6 @@
 /* A test extension whose section has its own editor (a window): it says it opened, 300 x 200, and
-   draws nothing. With 40 parameters, as a real plugin has many: the console shows it as a
-   placeholder with a button to its window, not 40 sliders. */
+   draws nothing. With 40 parameters, as a real plugin has many: the console shows all 40 as
+   controls (it opens no plugin windows). */
 
 #include "faider/modifier.h"
 

@@ -1,5 +1,4 @@
-// Faider Console: the engine on this machine's devices, with the console window, and the same
-// control protocol (ws://127.0.0.1:7290, OSC on 7291) and session file as the faider program.
+// Faider Console: the engine on this machine's devices, with the console window.
 
 #include "Encode.h"
 #include "EventLog.h"
@@ -12,9 +11,7 @@
 #include "Views.h"
 
 #include "faider/Version.h"
-#include "faider/control/Osc.h"
 #include "faider/control/Plugins.h"
-#include "faider/control/WebSocket.h"
 #include "faider/windows/AudioBoost.h"
 #include "faider/windows/AppCapture.h"
 #include "faider/windows/AsioDevice.h"
@@ -241,15 +238,17 @@ public:
             const std::lock_guard lock(appsMutex_);
             return appsNow_;
         });
-        // OSC recordings: where the record buttons put theirs.
+        // Recordings: where the record buttons put theirs.
         const File recordings = File::getSpecialLocation(File::userMusicDirectory).getChildFile("Faider");
         recordings.createDirectory();
         controller_->setRecordFolder(recordings.getFullPathName().toStdString());
         binder_ = std::make_unique<windows::Binder>(host_);
+        binder_->deviceName = [this](const std::string& id) {
+            for (const auto& d : backend_.list())
+                if (d.id == id) return d.name;
+            return std::string();
+        };
         binder_->log = [this](const std::string& text) { log_.add(String::fromUTF8(text.c_str()), text.find("couldn't") != std::string::npos || text.find(" took ") != std::string::npos); };
-        for (const auto& d : backend_.list())
-            if (d.present) presentDevices_.insert(d.name);
-        devicesKnown_ = true;
         controller_->onGraphChanged = [this] { binder_->sync(); };
         // A finished recording: into the format chosen (Settings > General), the WAV kept if that fails.
         controller_->onRecorded = [this](uint32_t, const std::string& path) {
@@ -291,13 +290,6 @@ public:
         }
         ui::crash::install(crashes);
         savePlugins();
-        std::string error;
-        if (ws_.start(7290, error)) info += "  |  control ws://127.0.0.1:7290";
-        oscPort_ = ui::settings::getInt("oscPort", 7291);
-        oscNetwork_ = ui::settings::getInt("oscNetwork", 0) != 0;
-        oscOn_ = ui::settings::getInt("oscOn", 1) != 0;
-        if (oscOn_ && osc_.start(static_cast<uint16_t>(oscPort_), error, oscNetwork_)) info += "  |  OSC " + std::to_string(oscPort_);
-
         openMidi();
         model_ = std::make_unique<ui::Model>(*controller_, &catalog_);
         // The event log: what the start said, every error and note, and what happened.
@@ -320,12 +312,17 @@ public:
                 showTrayLight(false);
                 sendLightMidi(false);
             } else if (kind == "devices") {
-                log_.add("Devices changed");
-                // The mix following them (Devices > Auto): strips added and deleted.
-                for (const auto& n : e.value("added", control::Json::array())) {
-                    log_.add("Strip added for " + String::fromUTF8(n.get<std::string>().c_str()));
-                    notice("devices", TRANS("%1 added").replace("%1", String::fromUTF8(n.get<std::string>().c_str())));
+                // Each change, as the original Faider logged it; connected and gone as notices too.
+                for (const auto& line : e.value("log", control::Json::array())) {
+                    const String l = String::fromUTF8(line.get<std::string>().c_str());
+                    log_.add(l);
+                    const String name = l.upToLastOccurrenceOf(": ", false, false);
+                    if (l.startsWith("added: ")) notice("devices", TRANS("Connected") + ": " + l.fromFirstOccurrenceOf(": ", false, false));
+                    else if (l.startsWith("removed: ")) notice("devices", TRANS("Disconnected") + ": " + l.fromFirstOccurrenceOf(": ", false, false), true);
+                    else if (l.endsWith(" -> active")) notice("devices", TRANS("Connected") + ": " + name);
+                    else if (l.contains(": active -> ")) notice("devices", TRANS("Disconnected") + ": " + name, true);
                 }
+                // Devices > Auto: strips of devices that have gone, deleted.
                 for (const auto& n : e.value("removed", control::Json::array())) {
                     log_.add("Strip deleted: " + String::fromUTF8(n.get<std::string>().c_str()) + " (its device has gone)");
                     notice("devices", TRANS("%1 removed").replace("%1", String::fromUTF8(n.get<std::string>().c_str())), true);
@@ -361,19 +358,6 @@ public:
         };
         content->setAudioSystem(&audio_);
         content->mix().setStore(&store_);
-        content->automation().oscNetwork = [this] { return oscNetwork_; };
-        content->automation().oscOn = [this] { return oscOn_; };
-        content->automation().setOscOn = [this](bool on) -> std::string {
-            osc_.stop();
-            if (on) {
-                std::string why;
-                if (!osc_.start(static_cast<uint16_t>(oscPort_), why, oscNetwork_)) return why;
-            }
-            oscOn_ = on;
-            ui::settings::set("oscOn", on ? 1 : 0);
-            log_.add(on ? "OSC: on" : "OSC: off");
-            return {};
-        };
         content->settings().restartNow = audio_.restartNow;
         content->lightPage().midiOutputs = [] { return windows::MidiOutput::devices(); };
         content->lightPage().onScreen = [this](bool on) { showLight(on); };
@@ -382,44 +366,6 @@ public:
             if (steamVr_) steamVr_->setShowLight(ui::lightSettings::vr());
         };
         content->lightPage().onMidi = [this] { openLightMidi(); };
-        content->automation().setOscNetwork = [this](bool on) -> std::string {
-            // The same port, for this PC only or for other devices too (Windows may ask to allow it).
-            if (!oscOn_) {  // (off: kept for when it's on again)
-                oscNetwork_ = on;
-                ui::settings::set("oscNetwork", on ? 1 : 0);
-                return {};
-            }
-            osc_.stop();
-            std::string why;
-            if (!osc_.start(static_cast<uint16_t>(oscPort_), why, on)) {
-                std::string ignored;
-                osc_.start(static_cast<uint16_t>(oscPort_), ignored, oscNetwork_);
-                return why;
-            }
-            oscNetwork_ = on;
-            ui::settings::set("oscNetwork", on ? 1 : 0);
-            log_.add(on ? "OSC from other devices: on" : "OSC from other devices: off");
-            return {};
-        };
-        content->automation().oscPort = [this] { return oscPort_; };
-        content->automation().setOscPort = [this](int port) -> std::string {
-            // Listening on the new port, or (if it can't) on the old one again.
-            if (!oscOn_) {
-                oscPort_ = port;
-                ui::settings::set("oscPort", port);
-                return {};
-            }
-            osc_.stop();
-            std::string why;
-            if (!osc_.start(static_cast<uint16_t>(port), why, oscNetwork_)) {
-                std::string ignored;
-                osc_.start(static_cast<uint16_t>(oscPort_), ignored, oscNetwork_);
-                return TRANS("Port %1: %2").replace("%1", String(port)).replace("%2", String(why)).toStdString();
-            }
-            oscPort_ = port;
-            ui::settings::set("oscPort", port);
-            return {};
-        };
         main_ = content;
         main_->settings().onNewVersion = [this](const String& version) {
             if (main_) main_->notices().add("updates", TRANS("Faider %1 is out").replace("%1", version));
@@ -504,8 +450,6 @@ public:
         window_.reset();
         model_.reset();
         midi_.close();
-        ws_.stop();
-        osc_.stop();
         host_.stop();
         LookAndFeel::setDefaultLookAndFeel(nullptr);
         LocalisedStrings::setCurrentMappings(nullptr);
@@ -766,7 +710,7 @@ private:
         const auto messages = midi_.take();
         for (const auto& m : messages) controller_->midi({m.device, m.status, m.data1, m.data2});
         if (!messages.empty()) model_->sync();
-        controller_->serve(&ws_, &osc_);
+        controller_->serve();
         if (ticks_ % 50 == 0) syncHotkeys();
         if (ticks_ % 200 == 0) store_.save(controller_->session());  // (about once a second: only if it changed)
         // Devices: at once when Windows says something changed; every 2 s anyway.
@@ -782,21 +726,7 @@ private:
             if (t1 - t0 > 50.0) log_.add("Device check took " + String(roundToInt(t1 - t0)) + " ms (streams lost and reopened)", true);
             if (std::make_pair(host_.clock(), host_.masterId()) != clockBefore)
                 log_.add("Clock: " + String::fromUTF8(audio_.clockNow().c_str()), host_.handedOver() || host_.clock() == windows::AudioHost::Clock::BuiltIn);
-            if (changed) {
-                controller_->devicesChanged();
-                // Connected or gone, by name (a notice each).
-                std::set<std::string> now;
-                for (const auto& d : backend_.list())
-                    if (d.present) now.insert(d.name);
-                if (devicesKnown_ && main_) {
-                    for (const auto& n : now)
-                        if (!presentDevices_.count(n)) main_->notices().add("devices", TRANS("Connected") + ": " + String::fromUTF8(n.c_str()));
-                    for (const auto& n : presentDevices_)
-                        if (!now.count(n)) main_->notices().add("devices", TRANS("Disconnected") + ": " + String::fromUTF8(n.c_str()), true);
-                }
-                presentDevices_ = std::move(now);
-                devicesKnown_ = true;
-            }
+            if (changed) controller_->devicesChanged();
             if (changed || reopened) model_->devicesChanged();
         }
     }
@@ -819,8 +749,6 @@ private:
     std::unique_ptr<devices::DeviceControl> devices_;
     std::unique_ptr<control::Controller> controller_;
     std::unique_ptr<windows::Binder> binder_;
-    control::WebSocketServer ws_;
-    control::OscServer osc_;
     windows::MidiInputs midi_;
     windows::DeviceWatcher watcher_;
     ui::GlobalHotkeys hotkeys_;
@@ -830,9 +758,7 @@ private:
     bool firstRun_ = false, startInTray_ = false;
     int startTicks_ = 0, boostTicks_ = 0;
     windows::boost::Watch boostWatch_;
-    std::set<std::string> presentDevices_;  // (for the connected / gone notices)
     ui::encode::Queue encoder_;                 // recordings into the format chosen
-    bool devicesKnown_ = false;
     std::unique_ptr<ui::Model> model_;
     std::unique_ptr<Window> window_;
     std::unique_ptr<Tray> tray_;
@@ -846,14 +772,11 @@ private:
     uint64_t ticks_ = 0;
     ui::SessionStore store_{sessionFile().getParentDirectory()};
     ui::EventLog log_{sessionFile().getParentDirectory().getChildFile("logs")};
-    int oscPort_ = 7291;
     std::thread appsThread_;  // (the apps playing sound, listed off this thread)
     std::mutex appsMutex_;
     std::condition_variable appsWake_;
     std::atomic<bool> appsStop_{false};
     control::Json appsNow_ = control::Json::array();
-    bool oscNetwork_ = false;
-    bool oscOn_ = true;  // OSC listening at all (Settings > Automation)
 };
 
 }  // namespace

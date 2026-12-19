@@ -136,13 +136,10 @@ std::string Model::setBypassed(uint32_t node, uint32_t slot, bool bypassed) {
 }
 
 Json Model::slotsOf(uint32_t node) {
+    // Each section kept as it is (its plugin's whole state too): {"keep": index}.
     Json slots = Json::array();
-    for (const Json& s : stack(node).value("slots", Json::array())) {
-        Json params = Json::object();
-        for (const Json& p : s["params"])
-            if (!p.value("readOnly", false)) params[std::to_string(p["id"].get<uint32_t>())] = p["value"];
-        slots.push_back({{"modifier", s["modifier"]}, {"bypassed", s["bypassed"]}, {"params", params}});
-    }
+    const size_t n = stack(node).value("slots", Json::array()).size();
+    for (size_t i = 0; i < n; ++i) slots.push_back({{"keep", i}});
     return slots;
 }
 
@@ -182,15 +179,6 @@ std::string Model::applyPreset(uint32_t node, const std::string& preset) {
         slots.push_back({{"modifier", slot.modifier->id}, {"bypassed", slot.bypassed}, {"params", params}});
     }
     return run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
-}
-
-bool Model::openEditor(uint32_t node, uint32_t slot, void* parent, uint32_t& width, uint32_t& height) {
-    auto* m = controller_.modifier(node, slot);
-    return m && m->openEditor(parent, width, height);
-}
-
-void Model::closeEditor(uint32_t node, uint32_t slot) {
-    if (auto* m = controller_.modifier(node, slot)) m->closeEditor();
 }
 
 std::string Model::addPlugin(const hosts::PluginInfo& info) {

@@ -1,7 +1,7 @@
 """Builds docs/index.html, the whole website as one page: the home view (home.html), the manual
 (docs/MANUAL.md) and the credits (docs/CREDITS.md), swapped in place. The manual: its chapters in a
 <template> per language, search, the channel strip as a map, screenshots that open full size, the
-setup guides' steps as checklists and an OSC address builder. manual.html and CREDITS.html forward to
+setup guides' steps as checklists. manual.html and CREDITS.html forward to
 the page. Built the way the earlier Faider's site was (faider-legacy, tools/manual-page).
 
     pip install markdown
@@ -82,25 +82,6 @@ def flow(mermaid):
     return f'<figure class="diagram flow"><ol class="flow-row">{items}</ol></figure>'
 
 
-# The OSC chapter's address builder (where the manual says <!-- osc-builder -->).
-BUILDER = """<div class="builder" aria-label="Build an OSC address">
-<div class="builder-fields">
-<label for="b-what">Do this<select id="b-what">
-<option value="fader">Set a fader (dB)</option><option value="volume">Set a volume (%)</option>
-<option value="mute">Mute or unmute</option><option value="on">Switch on or off</option>
-<option value="solo">Solo</option><option value="pan">Pan</option><option value="record">Record</option>
-<option value="section">Section in or out</option><option value="scene">Recall a scene</option>
-<option value="macro">Run a macro</option><option value="pad">Play a pad</option>
-<option value="route">Connect or disconnect</option></select></label>
-<label for="b-name"><span id="b-name-label">Strip</span><input id="b-name" value="Voice"></label>
-<label for="b-two" id="b-two-wrap"><span id="b-two-label">To</span><input id="b-two" value="Stream"></label>
-<label for="b-value" id="b-value-wrap"><span id="b-value-label">Value</span><input id="b-value" value="-6"></label>
-</div>
-<div class="builder-out"><output id="b-out" aria-live="polite"></output><button type="button" class="builder-copy" id="b-copy">Copy</button></div>
-<p class="builder-hint" id="b-hint"></p>
-</div>"""
-
-
 def convert(text):
     text = text.replace("{version}", VERSION)
     head, body = text.split("\n## ", 1)
@@ -116,10 +97,6 @@ def convert(text):
     out = re.sub(r"<p>\s*<img [^>]+>(?:\s*<img [^>]+>)*\s*</p>", shots, out)   # (one way to match each run of images)
     out = out.replace("<table>", '<div class="table-wrap"><table>').replace("</table>", "</table></div>")
     out = out.replace("<blockquote>", '<aside class="note">').replace("</blockquote>", "</aside>").replace("<hr />", "")
-    if "<!-- osc-builder -->" in out:
-        out = out.replace("<!-- osc-builder -->", BUILDER)
-    else:
-        problem("the OSC chapter has no <!-- osc-builder -->")
     # Links into the repository, from the site.
     out = re.sub(r'href="(?!https?:|#|mailto:)([^"]+)"', lambda m: f'href="https://github.com/whitedragonman/faider/blob/main/docs/{m.group(1)}"', out)
     short = re.sub(r"^Faider\s*[:\-–—]?\s*", "", title).strip() or title
