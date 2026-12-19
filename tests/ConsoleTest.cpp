@@ -587,11 +587,11 @@ void console() {
         auto& n = main.notices();
         n.add("scenes", "Scene: Live");
         CHECK(n.count() == 1 && n.isVisible() && n.getHeight() == ui::Notices::kHeight && n.getRight() <= main.getWidth());
-        for (int i = 0; i < 5; ++i) n.add("macros", "Macro " + String(i));
-        CHECK(n.count() == 4 && n.text(3) == "Macro 4");
+        for (int i = 0; i < 5; ++i) n.add("devices", "Device " + String(i));
+        CHECK(n.count() == 4 && n.text(3) == "Device 4");
         ui::Notices::enable("clip", false);
         n.add("clip", "Clipping: Voice", true);
-        CHECK(n.text(3) == "Macro 4");
+        CHECK(n.text(3) == "Device 4");
         ui::Notices::enable("clip", true);
     }
 
@@ -825,39 +825,6 @@ void console() {
         model.dispatchPendingMessages();
     }
 
-    // Settings > Automation: OBS rules from the two forms, shown by name and removable.
-    {
-        auto& page = main.automation();
-        main.openTool("automation");
-        page.refresh();
-        // An OBS scene recalls a Faider scene; a strip's mute mutes an OBS input.
-        CHECK(page.obsStateLabel().getText() == "Not connected");
-        page.obsSceneBox().setText("Gaming", dontSendNotification);
-        page.faiderSceneBox().setSelectedItemIndex(0, dontSendNotification);
-        const String scene = page.faiderSceneBox().getText();
-        page.addSceneRuleButton().onClick();
-        page.stripBox().setSelectedItemIndex(0, dontSendNotification);
-        const String strip = page.stripBox().getText();
-        page.obsInputBox().setText("Mic/Aux", dontSendNotification);
-        page.addMuteRuleButton().onClick();
-        CHECK(page.rules() == 2);
-        CHECK(page.ruleText(0) == String::fromUTF8("OBS Gaming  \xe2\x86\x92  ") + scene);
-        CHECK(page.ruleText(1) == strip + String::fromUTF8(" Mute  \xe2\x86\x92  OBS Mic/Aux"));
-        if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
-            page.setSize(670, 300);
-            FileOutputStream out(File(folder).getChildFile("automation.png"));
-            out.setPosition(0);
-            out.truncate();
-            PNGImageFormat().writeImageToStream(page.createComponentSnapshot(page.getLocalBounds()), out);
-            page.refresh();
-        }
-        const auto rules = controller.handle(control::Json{{"cmd", "obsRules"}});
-        CHECK(rules["fromFaider"][0]["data"]["inputMuted"] == "$muted");
-        page.removeRuleButton(0)->onClick();
-        page.removeRuleButton(0)->onClick();
-        CHECK(page.rules() == 0);
-    }
-
     // Tips: a page's the first time it's shown, then not; closed; off; Show again. Themes.
     {
         auto& tip = main.settingsPanel().tip();
@@ -867,7 +834,7 @@ void console() {
         CHECK(tip.isVisible() && tip.text().contains("Learn") && ui::tips::seen("midi"));
         main.openTool("midi");
         CHECK(!tip.isVisible());
-        main.openTool("macros");
+        main.openTool("plugins");
         CHECK(tip.isVisible());
         tip.closeButton().onClick();
         CHECK(!tip.isVisible());
@@ -935,88 +902,6 @@ void console() {
         page.onMidi = nullptr;
     }
 
-    // Settings > Macros: a macro made, its steps and triggers added from the forms, run, trimmed,
-    // removed (its triggers with it).
-    {
-        auto& page = main.macros();
-        auto pick = [](ComboBox& box, const String& text) {
-            for (int i = 0; i < box.getNumItems(); ++i)
-                if (box.getItemText(i) == text) return box.setSelectedItemIndex(i, dontSendNotification);
-        };
-        main.openTool("macros");
-        page.refresh();
-        CHECK(page.macros() == 0);
-        page.nameBox().setText("Go live", dontSendNotification);
-        page.newButton().onClick();
-        CHECK(page.macros() == 1 && page.selected() == "Go live");
-        page.stepKindBox().setSelectedItemIndex(2, sendNotificationSync);  // Unmute
-        pick(page.stepTargetBox(), "Voice");
-        page.addStepButton().onClick();
-        page.stepKindBox().setSelectedItemIndex(4, sendNotificationSync);  // Wait
-        page.stepValueBox().setText("2", dontSendNotification);
-        page.addStepButton().onClick();
-        page.stepKindBox().setSelectedItemIndex(3, sendNotificationSync);  // Volume
-        pick(page.stepTargetBox(), "Voice");
-        page.stepValueBox().setText("50", dontSendNotification);
-        page.addStepButton().onClick();
-        CHECK(page.steps() == 3 && page.stepText(0) == "1.  Unmute Voice" && page.stepText(1) == "2.  Wait 2.0 s" && page.stepText(2) == "3.  Volume Voice 50%");
-        const auto steps = controller.handle(control::Json{{"cmd", "macros"}})["macros"][0]["steps"];
-        CHECK(std::fabs(steps[2]["db"].get<float>() - control::Controller::volumeToDb(0.5)) < 1e-4f);
-        page.triggerKindBox().setSelectedItemIndex(0, sendNotificationSync);  // App starts
-        page.triggerValueBox().setText("Discord.exe", dontSendNotification);
-        page.addTriggerButton().onClick();
-        page.triggerKindBox().setSelectedItemIndex(5, sendNotificationSync);  // Goes silent
-        pick(page.triggerTargetBox(), "Mic");
-        page.triggerValueBox().setText("3", dontSendNotification);
-        page.addTriggerButton().onClick();
-        CHECK(page.triggers() == 2 && page.triggerText(0) == "App starts Discord.exe" && page.triggerText(1) == "Goes silent Mic 3.0 s");
-        if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
-            page.setSize(990, 700);
-            FileOutputStream out(File(folder).getChildFile("macros.png"));
-            out.setPosition(0);
-            out.truncate();
-            PNGImageFormat().writeImageToStream(page.createComponentSnapshot(page.getLocalBounds()), out);
-        }
-        // Run: up to the wait at once.
-        model.setMute(voice, true);
-        page.runButton().onClick();
-        CHECK(!engine.muted(graph::NodeId{voice}));
-        // Reorder: the volume first, then back.
-        page.moveStep(2, -1);
-        CHECK(page.stepText(1) == "2.  Volume Voice 50%" && page.stepText(2) == "3.  Wait 2.0 s");
-        page.moveStep(1, 1);
-        CHECK(page.stepText(2) == "3.  Volume Voice 50%");
-        page.moveStep(0, -1);  // (the first can't go up)
-        CHECK(page.stepText(0) == "1.  Unmute Voice");
-        // Edit: back in the boxes, saved in place.
-        page.editStep(2);
-        CHECK(page.stepValueBox().getText() == "50" && page.addStepButton().getButtonText() == "Save");
-        page.stepValueBox().setText("25", dontSendNotification);
-        page.addStepButton().onClick();
-        CHECK(page.steps() == 3 && page.stepText(2) == "3.  Volume Voice 25%" && page.addStepButton().getButtonText() == "Add");
-        // Momentary, a hotkey, a new name.
-        page.momentaryButton().setToggleState(true, dontSendNotification);
-        page.momentaryButton().onClick();
-        CHECK(controller.handle(control::Json{{"cmd", "macros"}})["macros"][0]["momentary"] == true);
-        page.hotkeyButton().onClick();
-        CHECK(page.hotkeyButton().getButtonText() == "Press keys");
-        page.keyPressed(KeyPress('m', ModifierKeys::ctrlModifier | ModifierKeys::altModifier, 0));
-        auto keys = controller.handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"];
-        CHECK(!keys.empty() && keys.back()["macro"] == "Go live" && page.hotkeyButton().getButtonText() != "Press keys");
-        page.titleLabel().setText("On air", sendNotificationSync);
-        CHECK(page.selected() == "On air" && controller.handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"].back()["macro"] == "On air");
-        page.hotkeyButton().onClick();
-        page.keyPressed(KeyPress(KeyPress::deleteKey));
-        CHECK(controller.handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"].size() == keys.size() - 1);
-        page.removeStepButton(1)->onClick();
-        page.removeTriggerButton(0)->onClick();
-        CHECK(page.steps() == 2 && page.triggers() == 1 && page.triggerText(0).startsWith("Goes silent"));
-        page.removeButton().onClick();
-        CHECK(page.macros() == 0 && controller.handle(control::Json{{"cmd", "triggers"}})["triggers"].empty());
-        model.setFader(voice, 0.0f);
-        model.dispatchPendingMessages();
-    }
-
     // Ducking from the strip menu: on (-12 dB), deeper, off again.
     {
         auto& desk = main.mixer();
@@ -1031,7 +916,7 @@ void console() {
     }
 
     // The mix kept: written only when it's changed, the newest 60 versions, a damaged file set aside
-    // (not written over); Settings > Mix saves by name, opens, and goes back to a version.
+    // (not written over).
     {
         const File folder = File::getSpecialLocation(File::tempDirectory).getChildFile("faider-store-test");
         folder.deleteRecursively();
@@ -1049,38 +934,6 @@ void console() {
         CHECK(!again.load(why) && why.find("session.bad-") != std::string::npos && !again.file().existsAsFile());
         CHECK(folder.findChildFiles(File::findFiles, false, "session.bad-*.json").size() == 1);
 
-        auto& page = main.mix();
-        page.setStore(&again);
-        main.openTool("mix");
-        page.nameBox().setText("Stream night", dontSendNotification);
-        page.saveAsButton().onClick();
-        CHECK(page.savedMixes() == 1 && page.savedName(0) == "Stream night");
-        model.rename(voice, "Changed");
-        model.dispatchPendingMessages();
-        page.openButton(0)->onClick();
-        CHECK(model.node(voice) && model.node(voice)->value("name", "") == "Voice");
-        // The mix before opening was kept: back to it.
-        page.refresh();
-        CHECK(page.versions() >= 2);
-        page.restoreButton(1)->onClick();
-        CHECK(model.node(voice)->value("name", "") == "Changed");
-        model.rename(voice, "Voice");
-        page.refresh();
-        // Export to a file, change the mix, import it back.
-        const File exported = folder.getChildFile("exported.json");
-        CHECK(page.exportTo(exported).isEmpty() && exported.existsAsFile());
-        model.rename(voice, "Elsewhere");
-        CHECK(page.importFrom(exported).isEmpty() && model.node(voice)->value("name", "") == "Voice");
-        CHECK(page.importFrom(folder.getChildFile("none.json")).isNotEmpty());
-        // Removing asks first: No keeps it, Yes removes it.
-        ui::answer = [](const String&) { return false; };
-        page.removeButton(0)->onClick();
-        CHECK(page.savedMixes() == 1);
-        ui::answer = [](const String&) { return true; };
-        page.removeButton(0)->onClick();
-        CHECK(page.savedMixes() == 0);
-        page.setStore(nullptr);
-        model.dispatchPendingMessages();
         folder.deleteRecursively();
     }
 

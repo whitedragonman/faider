@@ -117,7 +117,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - One JSON command set inside the console, with an event for every change. Remote control (the
   WebSocket server, OSC, the windowless `faider` program and the Stream Deck plugin) is out for
   now; what it works with will be decided later.
-- OBS (obs-websocket 5) rules in both directions; MIDI mapping with learn.
+- Settings > Automation (OBS), Macros (and triggers), Apps (app rules) and Mix (saving by name,
+  history, export and import) are out of the console for now, as is the hotkey action Macro. The
+  command set still has them; the mix keeps saving itself and its last 60 versions.
+- MIDI mapping with learn.
 - Settings > MIDI as the earlier Faider had it: learning is cancelled by Learn again (Cancel), Esc
   or leaving the page; inputs switched on or off one by one (kept per PC) and Refresh; Clear all
   (`midiClear`); the last control moved, and a mapping's row lit while its control moves; a pad as

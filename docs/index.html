@@ -270,24 +270,8 @@
 
     <article class="feature flip reveal">
       <div class="copy">
-        <h2>Control it your way</h2>
-        <p>OBS rules both ways, MIDI learn for any control, and system-wide hotkeys that work while a game has focus.</p>
-      </div>
-      <img src="images/automation.png" alt="Settings, Automation: the OBS connection and its rules">
-    </article>
-
-    <article class="feature reveal">
-      <div class="copy">
-        <h2>Macros that run themselves</h2>
-        <p>Steps like recall a scene, unmute the mic, wait, start recording, run from a hotkey or a trigger: an app starting, a device connecting, a strip going quiet, a time of day. Make one momentary and it lets go with the key.</p>
-      </div>
-      <img src="images/macros.png" alt="A macro's steps, and what runs it">
-    </article>
-
-    <article class="feature flip reveal">
-      <div class="copy">
         <h2>Out of the way while you play</h2>
-        <p>Global hotkeys that work in a game, hold to talk, a mini mixer from the tray, and an overlay that shows whether your mic is live without taking the keyboard, and an activation light on screen, in the tray or on your MIDI controller's buttons. In SteamVR, the mini mixer is on the dashboard and your mic's state sits on your head or either hand.</p>
+        <p>MIDI learn for any control, global hotkeys that work in a game, hold to talk, a mini mixer from the tray, and an overlay that shows whether your mic is live without taking the keyboard, and an activation light on screen, in the tray or on your MIDI controller's buttons. In SteamVR, the mini mixer is on the dashboard and your mic's state sits on your head or either hand.</p>
       </div>
       <div class="pair">
         <img src="images/mini-mixer.png" alt="The mini mixer">
@@ -397,7 +381,7 @@
   <nav><a href="#credits">Credits</a><a href="https://github.com/whitedragonman/faider">Source on GitHub</a></nav>
 </footer>
 
-<script id="shots-data" type="application/json">{"images/showcase-pro.png": "images/showcase-pro.png", "images/showcase-simple.png": "images/showcase-simple.png", "images/showcase-fx.png": "images/showcase-fx.png", "images/mini-mixer.png": "images/mini-mixer.png", "images/overlay.png": "images/overlay.png", "images/macros.png": "images/macros.png", "images/automation.png": "images/automation.png"}</script>
+<script id="shots-data" type="application/json">{"images/showcase-pro.png": "images/showcase-pro.png", "images/showcase-simple.png": "images/showcase-simple.png", "images/showcase-fx.png": "images/showcase-fx.png", "images/mini-mixer.png": "images/mini-mixer.png", "images/overlay.png": "images/overlay.png"}</script>
 <template id="lang-en" data-hero="{&quot;title&quot;: &quot;Manual&quot;, &quot;version&quot;: &quot;Version 0.1.0 · Windows 10 and 11, 64-bit&quot;, &quot;chrome&quot;: [&quot;Search the manual&quot;, &quot;e.g. OBS, crackle, hotkey&quot;, &quot;Contents&quot;, &quot;{n} chapters match&quot;, &quot;1 chapter matches&quot;, &quot;Nothing matches. Try another word.&quot;, &quot;The channel strip. Click a part.&quot;, &quot;Language&quot;, &quot;Enlarge&quot;]}"><div data-part="intro"><p>Faider routes and mixes the sound on a Windows PC: microphones, apps, files and pads in; headsets, speakers, streams and recordings out. Everything in between is one routing graph you can see on the desk, change while it plays, and control from OBS, MIDI, hotkeys and macros.</p></div><nav data-part="toc"><li><a href="#getting-started"><span class="toc-num">1</span>Getting started</a></li>
 <li><a href="#whats-new-since-faider-02"><span class="toc-num">2</span>What's new since Faider 0.2</a></li>
 <li><a href="#the-desk"><span class="toc-num">3</span>The desk</a><ul class="toc-sub"><li><a href="#routes">Routes</a></li><li><a href="#strips">Strips</a></li><li><a href="#meters">Meters</a></li><li><a href="#the-strip-menu">The strip menu</a></li><li><a href="#undo">Undo</a></li><li><a href="#find">Find</a></li></ul></li>
@@ -407,13 +391,11 @@
 <li><a href="#plugins"><span class="toc-num">7</span>Plugins</a></li>
 <li><a href="#scenes-and-recording"><span class="toc-num">8</span>Scenes and recording</a></li>
 <li><a href="#hotkeys-tray-and-overlay"><span class="toc-num">9</span>Hotkeys, tray and overlay</a></li>
-<li><a href="#macros-and-triggers"><span class="toc-num">10</span>Macros and triggers</a></li>
-<li><a href="#mix-and-history"><span class="toc-num">11</span>Mix and history</a></li>
-<li><a href="#settings"><span class="toc-num">12</span>Settings</a></li>
-<li><a href="#setup-guides"><span class="toc-num">13</span>Setup guides</a><ul class="toc-sub"><li><a href="#obs-your-mix-into-obs">OBS: your mix into OBS</a></li><li><a href="#obs-control-both-ways">OBS: control both ways</a></li><li><a href="#discord">Discord</a></li><li><a href="#a-midi-controller">A MIDI controller</a></li><li><a href="#faider-in-a-daw">Faider in a DAW</a></li></ul></li>
-<li><a href="#extensions"><span class="toc-num">14</span>Extensions</a></li>
-<li><a href="#files"><span class="toc-num">15</span>Files</a></li>
-<li><a href="#problems"><span class="toc-num">16</span>Problems</a><ul class="toc-sub"><li><a href="#no-sound-reaches-obs">No sound reaches OBS</a></li><li><a href="#sound-plays-twice-on-the-stream">Sound plays twice on the stream</a></li><li><a href="#crackles">Crackles</a></li><li><a href="#the-audio-started-on-the-built-in-clock">The audio started on the built-in clock</a></li><li><a href="#a-plugin-is-missing">A plugin is missing</a></li><li><a href="#a-hotkey-shows-in-use">A hotkey shows In use</a></li><li><a href="#obs-wont-connect">OBS won't connect</a></li><li><a href="#a-strip-disappeared">A strip disappeared</a></li><li><a href="#something-went-wrong-earlier">Something went wrong earlier</a></li></ul></li></nav><div data-part="main"><section class="chapter" id="getting-started"><header class="chapter-head"><span class="chapter-num">1</span><h2>Getting started</h2></header>
+<li><a href="#settings"><span class="toc-num">10</span>Settings</a></li>
+<li><a href="#setup-guides"><span class="toc-num">11</span>Setup guides</a><ul class="toc-sub"><li><a href="#obs-your-mix-into-obs">OBS: your mix into OBS</a></li><li><a href="#discord">Discord</a></li><li><a href="#a-midi-controller">A MIDI controller</a></li><li><a href="#faider-in-a-daw">Faider in a DAW</a></li></ul></li>
+<li><a href="#extensions"><span class="toc-num">12</span>Extensions</a></li>
+<li><a href="#files"><span class="toc-num">13</span>Files</a></li>
+<li><a href="#problems"><span class="toc-num">14</span>Problems</a><ul class="toc-sub"><li><a href="#no-sound-reaches-obs">No sound reaches OBS</a></li><li><a href="#sound-plays-twice-on-the-stream">Sound plays twice on the stream</a></li><li><a href="#crackles">Crackles</a></li><li><a href="#the-audio-started-on-the-built-in-clock">The audio started on the built-in clock</a></li><li><a href="#a-plugin-is-missing">A plugin is missing</a></li><li><a href="#a-hotkey-shows-in-use">A hotkey shows In use</a></li><li><a href="#a-strip-disappeared">A strip disappeared</a></li><li><a href="#something-went-wrong-earlier">Something went wrong earlier</a></li></ul></li></nav><div data-part="main"><section class="chapter" id="getting-started"><header class="chapter-head"><span class="chapter-num">1</span><h2>Getting started</h2></header>
 <ol>
 <li>Run the installer. It installs Faider Console and Faider's sections as CLAP, VST3 and LV2 plugins.</li>
 <li>Start <strong>Faider Console</strong>. The audio runs on Windows' default playback device, through its ASIO driver when it has one; change it in Settings &gt; Audio.</li>
@@ -432,7 +414,7 @@
 <p>A strip's menu (right-click) renames, colours, switches off or removes it. <strong>Undo</strong> (Ctrl+Z) takes back any step.</p>
 <p><strong>Plugged in later.</strong> A device you plug in while Faider runs is never added or connected by itself: add it as above when you want it. Each device that comes, goes or changes is written to the event log. With <strong>Auto</strong> on (Settings &gt; Devices, on by default), a strip whose device has been unplugged for 30 seconds is deleted; VR headsets are kept, since they're only there while SteamVR runs. See <a href="#devices">Devices</a>.</p>
 <p><strong>Something not working?</strong> Settings &gt; Check lists what's wrong (no cable, nothing playing into it, something muted on the way) with a fix for each.</p>
-<p>Faider saves the mix within a second of each change and opens it at the next start. Settings &gt; Mix keeps mixes by name and the last 60 versions.</p>
+<p>Faider saves the mix within a second of each change and opens it at the next start.</p>
 </section>
 <section class="chapter" id="whats-new-since-faider-02"><header class="chapter-head"><span class="chapter-num">2</span><h2>What's new since Faider 0.2</h2></header>
 <p>Faider was rebuilt from scratch. The earlier version is <a href="https://github.com/whitedragonman/faider-legacy">faider-legacy</a>.</p>
@@ -473,7 +455,7 @@
 <tr>
 <td>Control</td>
 <td>OSC, MIDI</td>
-<td>OBS rules both ways, MIDI learn, hotkeys, macros and triggers. (Remote control over OSC and the network is out for now.)</td>
+<td>MIDI learn and hotkeys. (Remote control, OBS control, macros, app rules and saved mixes are out for now.)</td>
 </tr>
 <tr>
 <td>Undo</td>
@@ -611,9 +593,9 @@
 </tbody>
 </table></div>
 <h3 id="undo">Undo</h3>
-<p><span class="combo"><kbd>Ctrl</kbd>+<kbd>Z</kbd></span> undoes; <span class="combo"><kbd>Ctrl</kbd>+<kbd>Y</kbd></span> or <span class="combo"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></span> redoes. Quick moves of one control count as one step. Not undone: scene recalls, recordings, players, device changes, and MIDI and OBS settings.</p>
+<p><span class="combo"><kbd>Ctrl</kbd>+<kbd>Z</kbd></span> undoes; <span class="combo"><kbd>Ctrl</kbd>+<kbd>Y</kbd></span> or <span class="combo"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></span> redoes. Quick moves of one control count as one step. Not undone: scene recalls, recordings, players, device changes, and MIDI settings.</p>
 <h3 id="find">Find</h3>
-<p><span class="combo"><kbd>Ctrl</kbd>+<kbd>K</kbd></span> (or <strong>Tools &gt; Find</strong>) opens a box at the top of the desk. Type a few words and press <strong>Enter</strong>: a settings page by what's on it ("sample rate", "push to talk", "obs"), a scene or macro by name, muting, soloing or switching off a strip by its name, Simple or Pro, undo and redo. <strong>Up</strong> and <strong>Down</strong> choose; <span class="combo"><kbd>Esc</kbd></span> closes it.</p>
+<p><span class="combo"><kbd>Ctrl</kbd>+<kbd>K</kbd></span> (or <strong>Tools &gt; Find</strong>) opens a box at the top of the desk. Type a few words and press <strong>Enter</strong>: a settings page by what's on it ("sample rate", "push to talk", "midi"), a scene by name, muting, soloing or switching off a strip by its name, Simple or Pro, undo and redo. <strong>Up</strong> and <strong>Down</strong> choose; <span class="combo"><kbd>Esc</kbd></span> closes it.</p>
 </section>
 <section class="chapter" id="simple-and-pro"><header class="chapter-head"><span class="chapter-num">4</span><h2>Simple and Pro</h2></header>
 <p>The switch at the top left. <strong>Pro</strong> is the whole desk. <strong>Simple</strong> keeps the same desk and wires with less on each strip. Faider remembers the mode.</p>
@@ -669,7 +651,7 @@
 </tr>
 <tr>
 <td>Pads</td>
-<td>64 pads, each with a sound file, played from the desk, a hotkey, MIDI or a macro</td>
+<td>64 pads, each with a sound file, played from the desk, a hotkey or MIDI</td>
 </tr>
 <tr>
 <td>Tape</td>
@@ -853,8 +835,8 @@
 <td>The strip is muted while the key is held</td>
 </tr>
 <tr>
-<td>Scene, Pad, Macro</td>
-<td>Recalls a scene, plays a pad, runs a macro</td>
+<td>Scene, Pad</td>
+<td>Recalls a scene, plays a pad</td>
 </tr>
 <tr>
 <td>Overlay, Mini mixer</td>
@@ -907,86 +889,9 @@
 </table></div>
 <p>Scripts get it as the <code>light</code> event, and from the <code>light</code> command.</p>
 <p><strong>Talking while muted:</strong> if a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in <strong>Settings &gt; General</strong>. Scripts get it as the <code>talkingMuted</code> event.</p>
+<p>A mix that won't load is set aside as <code>session.bad-&lt;time&gt;.json</code>, never written over.</p>
 </section>
-<section class="chapter" id="macros-and-triggers"><header class="chapter-head"><span class="chapter-num">10</span><h2>Macros and triggers</h2></header>
-<p>A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, set a volume (%), wait, play a pad, start or stop recording, or run another macro. Settings &gt; Macros: <strong>New</strong> names one; add its steps and what runs it. Double-click the name to rename it (its hotkey, triggers and the macros that run it follow). Each step has up and down arrows to reorder it and <strong>Edit</strong> to change it (the boxes fill in and <strong>Add</strong> becomes <strong>Save</strong>). <strong>Momentary</strong>: while its hotkey is held the macro's mutes and volumes apply; let go, they go back (push to talk). The key button beside it sets the macro's hotkey (Delete clears it).</p>
-<div class="shots"><figure class="shot"><button type="button" class="shot-open" aria-label="Settings &gt; Macros: a macro&#x27;s steps, and what runs it"><img data-shot="images/macros.png" alt="Settings &gt; Macros: a macro&#x27;s steps, and what runs it" loading="lazy"></button><figcaption>Settings &gt; Macros: a macro&#x27;s steps, and what runs it</figcaption></figure></div>
-<div class="table-wrap"><table>
-<thead>
-<tr>
-<th>Runs it</th>
-<th>When</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Run</td>
-<td>The button on the page</td>
-</tr>
-<tr>
-<td>A hotkey</td>
-<td>Its key button on the Macros page, or Settings &gt; Hotkeys, action Macro</td>
-</tr>
-<tr>
-<td>App starts / closes</td>
-<td>A program, such as <code>Discord.exe</code>, starting or closing</td>
-</tr>
-<tr>
-<td>Device connects / disconnects</td>
-<td>A device whose name contains the text</td>
-</tr>
-<tr>
-<td>Goes loud / silent</td>
-<td>A strip or source loud (or silent) for that many seconds</td>
-</tr>
-<tr>
-<td>Time</td>
-<td>Every day at HH:MM</td>
-</tr>
-<tr>
-<td>Scene recalled</td>
-<td>A scene being recalled</td>
-</tr>
-<tr>
-<td>SteamVR starts / stops</td>
-<td>SteamVR starting or closing</td>
-</tr>
-</tbody>
-</table></div>
-<p>Removing a macro asks first, and removes what runs it. Macros are kept with the mix.</p>
-<h3 id="example-go-live-in-one-key">Example: Go live in one key</h3>
-<ol>
-<li>Settings &gt; Macros: type <em>Go live</em>, <strong>New</strong>.</li>
-<li>Steps: <strong>Scene</strong> Live, <strong>Unmute</strong> Voice, <strong>Wait</strong> 1, <strong>Record</strong> Stream.</li>
-<li>Click <strong>Set key</strong> and press <span class="combo"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd></span>.</li>
-</ol>
-</section>
-<section class="chapter" id="mix-and-history"><header class="chapter-head"><span class="chapter-num">11</span><h2>Mix and history</h2></header>
-<div class="table-wrap"><table>
-<thead>
-<tr>
-<th>Settings &gt; Mix</th>
-<th>What</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Save as</td>
-<td>Keeps the mix as it is under a name</td>
-</tr>
-<tr>
-<td>Saved</td>
-<td>Mixes kept by name: Open, Remove</td>
-</tr>
-<tr>
-<td>History</td>
-<td>The last 60 versions (one every 2 minutes while it changes, and at start and exit): Restore</td>
-</tr>
-</tbody>
-</table></div>
-<p>Opening a mix or restoring a version first keeps the mix you had as a version, so you can always go back. A mix that won't load is set aside as <code>session.bad-&lt;time&gt;.json</code>, never written over.</p>
-</section>
-<section class="chapter" id="settings"><header class="chapter-head"><span class="chapter-num">12</span><h2>Settings</h2></header>
+<section class="chapter" id="settings"><header class="chapter-head"><span class="chapter-num">10</span><h2>Settings</h2></header>
 <p>Tools &gt; Settings: one window, a page each.</p>
 <div class="table-wrap"><table>
 <thead>
@@ -1006,7 +911,7 @@
 </tr>
 <tr>
 <td>General</td>
-<td>Language (English and 12 others; <strong>Restart now</strong> applies it), where the settings file is, the talking-while-muted warning, <strong>Tips</strong> (a short tip on each page the first time it opens; <strong>Show again</strong> shows them once more), and which <strong>Notices</strong> show: short messages in the window's corner for a device connected or gone, a strip clipping, a scene recalled, a macro run, undo and redo. The event log has everything either way. <strong>Zoom</strong> (75 to 200%). <strong>Theme</strong>: Dark, Midnight, Graphite or High contrast (from the next start; <strong>Restart now</strong> applies it). <strong>Start with Windows</strong>: in the tray, for your account only. <strong>SteamVR overlay</strong> (see SteamVR). <strong>Windows audio</strong>: <strong>Boost</strong> raises Windows' audio engine (audiodg.exe) from Normal to High priority, which helps some PCs that crackle on Windows devices and captured apps (ASIO goes around it). Windows asks first. It needs Faider installed for all users (Program Files). It lasts until Windows restarts its audio; Faider says when that happens, and Check offers it again. <strong>Back to normal</strong> undoes it. <strong>Pin to one core</strong> makes the next Boost also hold audiodg to the last core. <strong>Recording format</strong> and <strong>FFmpeg</strong> (see Recording). <strong>Updates</strong>: with <strong>Check for updates</strong> on, Faider asks GitHub at most once a day, a few seconds after it starts, whether there's a newer release (nothing is sent but the request); a newer one shows a notice and <strong>Download</strong> here. <strong>Check now</strong> asks at once. <strong>Save report...</strong> zips the last three days' event logs, the last crash report, the settings and the versions (not your mix) to send with a problem</td>
+<td>Language (English and 12 others; <strong>Restart now</strong> applies it), where the settings file is, the talking-while-muted warning, <strong>Tips</strong> (a short tip on each page the first time it opens; <strong>Show again</strong> shows them once more), and which <strong>Notices</strong> show: short messages in the window's corner for a device connected or gone, a strip clipping, a scene recalled, undo and redo. The event log has everything either way. <strong>Zoom</strong> (75 to 200%). <strong>Theme</strong>: Dark, Midnight, Graphite or High contrast (from the next start; <strong>Restart now</strong> applies it). <strong>Start with Windows</strong>: in the tray, for your account only. <strong>SteamVR overlay</strong> (see SteamVR). <strong>Windows audio</strong>: <strong>Boost</strong> raises Windows' audio engine (audiodg.exe) from Normal to High priority, which helps some PCs that crackle on Windows devices and captured apps (ASIO goes around it). Windows asks first. It needs Faider installed for all users (Program Files). It lasts until Windows restarts its audio; Faider says when that happens, and Check offers it again. <strong>Back to normal</strong> undoes it. <strong>Pin to one core</strong> makes the next Boost also hold audiodg to the last core. <strong>Recording format</strong> and <strong>FFmpeg</strong> (see Recording). <strong>Updates</strong>: with <strong>Check for updates</strong> on, Faider asks GitHub at most once a day, a few seconds after it starts, whether there's a newer release (nothing is sent but the request); a newer one shows a notice and <strong>Download</strong> here. <strong>Check now</strong> asks at once. <strong>Save report...</strong> zips the last three days' event logs, the last crash report, the settings and the versions (not your mix) to send with a problem</td>
 </tr>
 <tr>
 <td>Audio</td>
@@ -1032,22 +937,6 @@
 <td>Light</td>
 <td>Where the activation light shows (see Activation light)</td>
 </tr>
-<tr>
-<td>Automation</td>
-<td>OBS: the connection and its rules</td>
-</tr>
-<tr>
-<td>Macros</td>
-<td>Macros and what runs them</td>
-</tr>
-<tr>
-<td>Apps</td>
-<td>App rules: a program that plays without a channel gets one, routed to the bus or output you chose. <strong>Add rule</strong> lists the programs playing now (and those with a channel), then where their channel goes. Removing a program's channel removes its rule, so it doesn't come back by itself</td>
-</tr>
-<tr>
-<td>Mix</td>
-<td>Save as, saved mixes (Remove asks first), history; <strong>Export...</strong> writes the mix to a file anywhere and <strong>Import...</strong> opens one (the mix before is kept in history)</td>
-</tr>
 </tbody>
 </table></div>
 <h3 id="audio">Audio</h3>
@@ -1058,7 +947,7 @@
 <p><strong>Sync</strong> keeps a device at the clock's sample rate (shown at the top of the page), so Windows doesn't convert its rate on the way in or out. <strong>Sync all</strong> does it for every device. Faider sets the rate when you switch it on, and sets it again whenever the device reconnects or something else changes it. It keeps the device's bit depth and channels where it can. A device that doesn't offer the clock's rate shows its Sync in red, with the reason when you point at it, and the event log says so once. The choice is saved with the mix. Changing a device's rate restarts its sound for a moment, and Faider reopens its stream at the new rate.</p>
 <p><strong>The event log</strong> writes every device change, as the original Faider did: <code>added: USB Mic</code>, <code>removed: USB Mic</code>, <code>Speakers: active -&gt; unplugged</code> (states: active, disabled, unplugged), <code>Windows default playback: Speakers</code>. A device connected or gone also shows a notice. Each strip says which device it opened, by name, and adding or removing a section is written too (<code>Voice: inserted Gate</code>). The log's latest lines show live along the bottom of this page.</p>
 </section>
-<section class="chapter" id="setup-guides"><header class="chapter-head"><span class="chapter-num">13</span><h2>Setup guides</h2></header>
+<section class="chapter" id="setup-guides"><header class="chapter-head"><span class="chapter-num">11</span><h2>Setup guides</h2></header>
 <p>Step by step, for the tools Faider works with. Tick steps as you go; your progress stays in this browser.</p>
 <h3 id="obs-your-mix-into-obs">OBS: your mix into OBS</h3>
 <ol>
@@ -1070,23 +959,12 @@
 <li>In OBS: Settings &gt; Audio &gt; Global Audio Devices: <strong>Desktop Audio</strong> and <strong>Mic/Auxiliary Audio</strong> to <em>Disabled</em>, so nothing plays twice.</li>
 <li>Speak and play something: the OBS output's meter in Faider and the source's meter in OBS both move.</li>
 </ol>
-<h3 id="obs-control-both-ways">OBS: control both ways</h3>
-<ol>
-<li>In OBS: Tools &gt; <strong>WebSocket Server Settings</strong>; tick <strong>Enable WebSocket server</strong>. Leave the port at 4455.</li>
-<li>In the same window, <strong>Show Connect Info</strong> and copy the password.</li>
-<li>In Faider: Settings &gt; Automation &gt; OBS: host <code>127.0.0.1</code>, port <code>4455</code>, the password, <strong>Connect</strong>. Faider never stores the password: connect again after a restart.</li>
-<li>Scene rule: type an OBS scene name exactly as in OBS, choose a Faider scene, <strong>Add</strong>. When OBS switches to that scene, Faider recalls its own.</li>
-<li>Mute rule: choose a strip, type the OBS source's name, <strong>Add</strong>. Muting the strip in Faider mutes that source in OBS.</li>
-<li>Test: switch scenes in OBS; mute the strip in Faider. The rules show under Rules, with Remove.</li>
-</ol>
-<div class="shots"><figure class="shot"><button type="button" class="shot-open" aria-label="Settings &gt; Automation: the OBS connection and its rules"><img data-shot="images/automation.png" alt="Settings &gt; Automation: the OBS connection and its rules" loading="lazy"></button><figcaption>Settings &gt; Automation: the OBS connection and its rules</figcaption></figure></div>
 <h3 id="discord">Discord</h3>
 <ol>
 <li>With Discord running: <strong>+ Source</strong> &gt; An app &gt; <em>Discord</em>, routed to a channel named "Chat".</li>
 <li>For your voice: an output in Faider on a virtual cable's input, with Voice routed to it.</li>
 <li>In Discord: User Settings &gt; Voice &amp; Video &gt; <strong>Input Device</strong>: that cable's output.</li>
 <li>If Faider already cleans your voice, turn Discord's own noise suppression and automatic gain off.</li>
-<li>Optional: a macro run by <strong>App starts</strong> <code>Discord.exe</code> that sets Chat's volume or recalls a scene.</li>
 </ol>
 <h3 id="a-midi-controller">A MIDI controller</h3>
 <ol>
@@ -1100,10 +978,10 @@
 <h3 id="faider-in-a-daw">Faider in a DAW</h3>
 <p>Each built-in section is also a stereo plugin: <code>Faider.clap</code>, <code>Faider.vst3</code> and <code>Faider.lv2</code>, installed in each format's standard folder. Rescan plugins in your DAW and look for <em>Faider</em>. Parameters, latency and state work as in Faider.</p>
 </section>
-<section class="chapter" id="extensions"><header class="chapter-head"><span class="chapter-num">14</span><h2>Extensions</h2></header>
+<section class="chapter" id="extensions"><header class="chapter-head"><span class="chapter-num">12</span><h2>Extensions</h2></header>
 <p>An extension is a section someone else wrote: a plain C library built against <code>sdk/include/faider/modifier.h</code>, which is MIT-licensed, so an extension can use any licence. Put it in <code>%APPDATA%\Faider-next\Extensions</code>; Faider checks it in a separate process before loading it, then it appears in the Sections list. How to write one: <a href="https://github.com/whitedragonman/faider/blob/main/docs/SDK.md">SDK.md</a>.</p>
 </section>
-<section class="chapter" id="files"><header class="chapter-head"><span class="chapter-num">15</span><h2>Files</h2></header>
+<section class="chapter" id="files"><header class="chapter-head"><span class="chapter-num">13</span><h2>Files</h2></header>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1118,11 +996,7 @@
 </tr>
 <tr>
 <td><code>%APPDATA%\Faider-next\history</code></td>
-<td>The last 60 versions</td>
-</tr>
-<tr>
-<td><code>%APPDATA%\Faider-next\mixes</code></td>
-<td>Mixes saved by name</td>
+<td>The last 60 versions, kept for now (nothing in Faider opens them)</td>
 </tr>
 <tr>
 <td><code>%APPDATA%\Faider-next\logs</code></td>
@@ -1151,7 +1025,7 @@
 </tbody>
 </table></div>
 </section>
-<section class="chapter" id="problems"><header class="chapter-head"><span class="chapter-num">16</span><h2>Problems</h2></header>
+<section class="chapter" id="problems"><header class="chapter-head"><span class="chapter-num">14</span><h2>Problems</h2></header>
 <details class="trouble" id="no-sound-reaches-obs"><summary>No sound reaches OBS</summary><div class="trouble-body">
 <p>Check the Faider output is on <em>CABLE Input</em> and its meter moves, OBS's source is <em>CABLE Output</em>, and both run at 48 kHz.</p>
 </div></details><details class="trouble" id="sound-plays-twice-on-the-stream"><summary>Sound plays twice on the stream</summary><div class="trouble-body">
@@ -1164,8 +1038,6 @@
 <p>Scan again in Settings &gt; Plugins, or drop its file onto a strip. "Scanner missing" means <code>faider-scan.exe</code> isn't beside Faider Console: reinstall.</p>
 </div></details><details class="trouble" id="a-hotkey-shows-in-use"><summary>A hotkey shows In use</summary><div class="trouble-body">
 <p>Another app owns that combination. Choose another, or close that app.</p>
-</div></details><details class="trouble" id="obs-wont-connect"><summary>OBS won't connect</summary><div class="trouble-body">
-<p>The WebSocket server is on in OBS, the port matches, and the password is current (Faider doesn't keep it between runs).</p>
 </div></details><details class="trouble" id="a-strip-disappeared"><summary>A strip disappeared</summary><div class="trouble-body">
 <p>With Settings &gt; Devices &gt; <strong>Auto</strong> on, a strip whose device was unplugged or missing for 30 seconds is deleted (a VR headset's never is); the event log says which and when. <strong>Undo</strong> brings it back while Faider is still open; after that, Settings &gt; Mix &gt; History has the versions before. To keep strips for devices that come and go, switch <strong>Auto</strong> off.</p>
 </div></details><details class="trouble" id="something-went-wrong-earlier"><summary>Something went wrong earlier</summary><div class="trouble-body">

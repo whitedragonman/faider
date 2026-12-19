@@ -337,9 +337,6 @@ public:
             else if (kind == "scene") {
                 log_.add("Scene " + text("name"));
                 notice("scenes", TRANS("Scene") + ": " + text("name"));
-            } else if (kind == "macro") {
-                log_.add("Macro " + text("name"));
-                notice("macros", TRANS("Macro") + ": " + text("name"));
             } else if (kind == "undo" || kind == "redo") {
                 notice("undo", (kind == "undo" ? TRANS("Undo") : TRANS("Redo")) + ": " + text("label"));
             } else if (kind == "clip") {
@@ -359,7 +356,6 @@ public:
         };
         content->setAudioSystem(&audio_);
         content->devices().logTail = [this](int lines) { return log_.tail(lines); };
-        content->mix().setStore(&store_);
         content->settings().restartNow = audio_.restartNow;
         content->lightPage().midiOutputs = [] { return windows::MidiOutput::devices(); };
         content->lightPage().onScreen = [this](bool on) { showLight(on); };

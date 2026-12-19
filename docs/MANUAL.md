@@ -29,7 +29,7 @@ A strip's menu (right-click) renames, colours, switches off or removes it. **Und
 
 **Something not working?** Settings > Check lists what's wrong (no cable, nothing playing into it, something muted on the way) with a fix for each.
 
-Faider saves the mix within a second of each change and opens it at the next start. Settings > Mix keeps mixes by name and the last 60 versions.
+Faider saves the mix within a second of each change and opens it at the next start.
 
 ## What's new since Faider 0.2
 
@@ -42,7 +42,7 @@ Faider was rebuilt from scratch. The earlier version is [faider-legacy](https://
 | Plugins | VST3 | CLAP, VST3 and LV2, each checked in a separate process. |
 | Echo cancel | — | WebRTC's echo canceller on a strip, keyed from your speakers, so a call doesn't hear itself. |
 | Faider elsewhere | — | Every built-in section is also a CLAP, VST3 and LV2 plugin. |
-| Control | OSC, MIDI | OBS rules both ways, MIDI learn, hotkeys, macros and triggers. (Remote control over OSC and the network is out for now.) |
+| Control | OSC, MIDI | MIDI learn and hotkeys. (Remote control, OBS control, macros, app rules and saved mixes are out for now.) |
 | Undo | — | Undo and redo for routing, sections, parameters, faders, pans, mutes, names, colours and order. |
 | Timing | — | Latency compensation on every path. |
 | Safety | Saved on exit | Saved within a second, 60 versions, a mix that won't load set aside, an event log and crash reports. |
@@ -109,11 +109,11 @@ Right-click a strip.
 
 ### Undo
 
-**Ctrl+Z** undoes; **Ctrl+Y** or **Ctrl+Shift+Z** redoes. Quick moves of one control count as one step. Not undone: scene recalls, recordings, players, device changes, and MIDI and OBS settings.
+**Ctrl+Z** undoes; **Ctrl+Y** or **Ctrl+Shift+Z** redoes. Quick moves of one control count as one step. Not undone: scene recalls, recordings, players, device changes, and MIDI settings.
 
 ### Find
 
-**Ctrl+K** (or **Tools > Find**) opens a box at the top of the desk. Type a few words and press **Enter**: a settings page by what's on it ("sample rate", "push to talk", "obs"), a scene or macro by name, muting, soloing or switching off a strip by its name, Simple or Pro, undo and redo. **Up** and **Down** choose; **Esc** closes it.
+**Ctrl+K** (or **Tools > Find**) opens a box at the top of the desk. Type a few words and press **Enter**: a settings page by what's on it ("sample rate", "push to talk", "midi"), a scene by name, muting, soloing or switching off a strip by its name, Simple or Pro, undo and redo. **Up** and **Down** choose; **Esc** closes it.
 
 ## Simple and Pro
 
@@ -137,7 +137,7 @@ Sections, pan, solo, recording, the Sections list, adding and routing are in Pro
 | Microphone | Windows' default recording device, or a chosen one |
 | A device | Any recording device, or any playback device's loopback |
 | An app | One program's sound alone, such as Spotify or Discord. **+ Source** lists the apps playing now, by name; one that isn't running yet can be typed in. |
-| Pads | 64 pads, each with a sound file, played from the desk, a hotkey, MIDI or a macro |
+| Pads | 64 pads, each with a sound file, played from the desk, a hotkey or MIDI |
 | Tape | A gapless playlist of any files Windows can play |
 
 **Tape** looks like a cassette deck: the track playing is on the cassette's label, the reels turn while it plays, the counter shows how far into the track it is, and the playlist is on the card below. The keys are **Add files** (eject), **Play**, **Pause**, **Next** and **Clear**.
@@ -235,7 +235,7 @@ Settings > Hotkeys. They work system-wide, even while a game has focus. **Add ho
 | Mute | Each press switches the strip's mute |
 | Hold to talk | The strip is live while the key is held |
 | Hold to mute | The strip is muted while the key is held |
-| Scene, Pad, Macro | Recalls a scene, plays a pad, runs a macro |
+| Scene, Pad | Recalls a scene, plays a pad |
 | Overlay, Mini mixer | Shows or hides them |
 | Save instant replay | Saves what instant replay has kept |
 
@@ -276,40 +276,7 @@ Scripts get it as the `light` event, and from the `light` command.
 
 **Talking while muted:** if a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in **Settings > General**. Scripts get it as the `talkingMuted` event.
 
-## Macros and triggers
-
-A macro is a list of steps run in turn: recall a scene, mute or unmute a strip, set a volume (%), wait, play a pad, start or stop recording, or run another macro. Settings > Macros: **New** names one; add its steps and what runs it. Double-click the name to rename it (its hotkey, triggers and the macros that run it follow). Each step has up and down arrows to reorder it and **Edit** to change it (the boxes fill in and **Add** becomes **Save**). **Momentary**: while its hotkey is held the macro's mutes and volumes apply; let go, they go back (push to talk). The key button beside it sets the macro's hotkey (Delete clears it).
-
-![Settings > Macros: a macro's steps, and what runs it](images/macros.png)
-
-| Runs it | When |
-|---|---|
-| Run | The button on the page |
-| A hotkey | Its key button on the Macros page, or Settings > Hotkeys, action Macro |
-| App starts / closes | A program, such as `Discord.exe`, starting or closing |
-| Device connects / disconnects | A device whose name contains the text |
-| Goes loud / silent | A strip or source loud (or silent) for that many seconds |
-| Time | Every day at HH:MM |
-| Scene recalled | A scene being recalled |
-| SteamVR starts / stops | SteamVR starting or closing |
-
-Removing a macro asks first, and removes what runs it. Macros are kept with the mix.
-
-### Example: Go live in one key
-
-1. Settings > Macros: type *Go live*, **New**.
-2. Steps: **Scene** Live, **Unmute** Voice, **Wait** 1, **Record** Stream.
-3. Click **Set key** and press **Ctrl+Alt+L**.
-
-## Mix and history
-
-| Settings > Mix | What |
-|---|---|
-| Save as | Keeps the mix as it is under a name |
-| Saved | Mixes kept by name: Open, Remove |
-| History | The last 60 versions (one every 2 minutes while it changes, and at start and exit): Restore |
-
-Opening a mix or restoring a version first keeps the mix you had as a version, so you can always go back. A mix that won't load is set aside as `session.bad-<time>.json`, never written over.
+A mix that won't load is set aside as `session.bad-<time>.json`, never written over.
 
 ## Settings
 
@@ -319,17 +286,13 @@ Tools > Settings: one window, a page each.
 |---|---|
 | Mix-minus | Also **Mix-minus and stems...** on an output's menu. Choose the main mix; tick **Minus** on a guest's strip for a feed of everything in the main mix but them (and any bus they're in), for their call, so they don't hear themselves; set strips' **Stem** to Voice, Music or Game for an output each, to record apart. **Build** makes the outputs on no device: pick theirs |
 | Check | Pre-flight: VB-CABLE installed; an output playing into it; nothing muted or off between your microphones and it; Windows' defaults not on the cable; nothing soloed; every output on. Each problem has a fix (**Unmute**, **Set my defaults**, **Clear solos**, **Manual** for how to add an output on the cable...). It runs a few seconds after each start and opens only if something's wrong (**At start** switches that off) |
-| General | Language (English and 12 others; **Restart now** applies it), where the settings file is, the talking-while-muted warning, **Tips** (a short tip on each page the first time it opens; **Show again** shows them once more), and which **Notices** show: short messages in the window's corner for a device connected or gone, a strip clipping, a scene recalled, a macro run, undo and redo. The event log has everything either way. **Zoom** (75 to 200%). **Theme**: Dark, Midnight, Graphite or High contrast (from the next start; **Restart now** applies it). **Start with Windows**: in the tray, for your account only. **SteamVR overlay** (see SteamVR). **Windows audio**: **Boost** raises Windows' audio engine (audiodg.exe) from Normal to High priority, which helps some PCs that crackle on Windows devices and captured apps (ASIO goes around it). Windows asks first. It needs Faider installed for all users (Program Files). It lasts until Windows restarts its audio; Faider says when that happens, and Check offers it again. **Back to normal** undoes it. **Pin to one core** makes the next Boost also hold audiodg to the last core. **Recording format** and **FFmpeg** (see Recording). **Updates**: with **Check for updates** on, Faider asks GitHub at most once a day, a few seconds after it starts, whether there's a newer release (nothing is sent but the request); a newer one shows a notice and **Download** here. **Check now** asks at once. **Save report...** zips the last three days' event logs, the last crash report, the settings and the versions (not your mix) to send with a problem |
+| General | Language (English and 12 others; **Restart now** applies it), where the settings file is, the talking-while-muted warning, **Tips** (a short tip on each page the first time it opens; **Show again** shows them once more), and which **Notices** show: short messages in the window's corner for a device connected or gone, a strip clipping, a scene recalled, undo and redo. The event log has everything either way. **Zoom** (75 to 200%). **Theme**: Dark, Midnight, Graphite or High contrast (from the next start; **Restart now** applies it). **Start with Windows**: in the tray, for your account only. **SteamVR overlay** (see SteamVR). **Windows audio**: **Boost** raises Windows' audio engine (audiodg.exe) from Normal to High priority, which helps some PCs that crackle on Windows devices and captured apps (ASIO goes around it). Windows asks first. It needs Faider installed for all users (Program Files). It lasts until Windows restarts its audio; Faider says when that happens, and Check offers it again. **Back to normal** undoes it. **Pin to one core** makes the next Boost also hold audiodg to the last core. **Recording format** and **FFmpeg** (see Recording). **Updates**: with **Check for updates** on, Faider asks GitHub at most once a day, a few seconds after it starts, whether there's a newer release (nothing is sent but the request); a newer one shows a notice and **Download** here. **Check now** asks at once. **Save report...** zips the last three days' event logs, the last crash report, the settings and the versions (not your mix) to send with a problem |
 | Audio | What runs the audio (the clock), ASIO, the health of every stream, VB-CABLE |
 | Devices | Volume, mute, default roles, format and on/off for every device |
 | Plugins | Scan folders, the plugin list, failed plugins |
 | MIDI | Mappings and learn |
 | Hotkeys | System-wide keys |
 | Light | Where the activation light shows (see Activation light) |
-| Automation | OBS: the connection and its rules |
-| Macros | Macros and what runs them |
-| Apps | App rules: a program that plays without a channel gets one, routed to the bus or output you chose. **Add rule** lists the programs playing now (and those with a channel), then where their channel goes. Removing a program's channel removes its rule, so it doesn't come back by itself |
-| Mix | Save as, saved mixes (Remove asks first), history; **Export...** writes the mix to a file anywhere and **Import...** opens one (the mix before is kept in history) |
 
 ### Audio
 
@@ -359,24 +322,12 @@ Step by step, for the tools Faider works with. Tick steps as you go; your progre
 6. In OBS: Settings > Audio > Global Audio Devices: **Desktop Audio** and **Mic/Auxiliary Audio** to *Disabled*, so nothing plays twice.
 7. Speak and play something: the OBS output's meter in Faider and the source's meter in OBS both move.
 
-### OBS: control both ways
-
-1. In OBS: Tools > **WebSocket Server Settings**; tick **Enable WebSocket server**. Leave the port at 4455.
-2. In the same window, **Show Connect Info** and copy the password.
-3. In Faider: Settings > Automation > OBS: host `127.0.0.1`, port `4455`, the password, **Connect**. Faider never stores the password: connect again after a restart.
-4. Scene rule: type an OBS scene name exactly as in OBS, choose a Faider scene, **Add**. When OBS switches to that scene, Faider recalls its own.
-5. Mute rule: choose a strip, type the OBS source's name, **Add**. Muting the strip in Faider mutes that source in OBS.
-6. Test: switch scenes in OBS; mute the strip in Faider. The rules show under Rules, with Remove.
-
-![Settings > Automation: the OBS connection and its rules](images/automation.png)
-
 ### Discord
 
 1. With Discord running: **+ Source** > An app > *Discord*, routed to a channel named "Chat".
 2. For your voice: an output in Faider on a virtual cable's input, with Voice routed to it.
 3. In Discord: User Settings > Voice & Video > **Input Device**: that cable's output.
 4. If Faider already cleans your voice, turn Discord's own noise suppression and automatic gain off.
-5. Optional: a macro run by **App starts** `Discord.exe` that sets Chat's volume or recalls a scene.
 
 ### A MIDI controller
 
@@ -402,8 +353,7 @@ An extension is a section someone else wrote: a plain C library built against `s
 | Where | What |
 |---|---|
 | `%APPDATA%\Faider-next\session.json` | The mix, saved within a second of each change |
-| `%APPDATA%\Faider-next\history` | The last 60 versions |
-| `%APPDATA%\Faider-next\mixes` | Mixes saved by name |
+| `%APPDATA%\Faider-next\history` | The last 60 versions, kept for now (nothing in Faider opens them) |
 | `%APPDATA%\Faider-next\logs` | What happened, a file a day (the last 14) |
 | `%APPDATA%\Faider-next\crashes` | A crash report if Faider closes unexpectedly |
 | `%APPDATA%\Faider-next\settings.json` | The console's own settings |
@@ -436,10 +386,6 @@ Scan again in Settings > Plugins, or drop its file onto a strip. "Scanner missin
 ### A hotkey shows In use
 
 Another app owns that combination. Choose another, or close that app.
-
-### OBS won't connect
-
-The WebSocket server is on in OBS, the port matches, and the password is current (Faider doesn't keep it between runs).
 
 ### A strip disappeared
 

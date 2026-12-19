@@ -2,7 +2,7 @@
 
 **Audio routing and mixing for Windows.** Microphones, apps, files and pads in; headsets, speakers,
 streams and recordings out. Everything in between is one routing graph you can see on the desk,
-change while it plays, and control from OBS, MIDI, hotkeys and macros.
+change while it plays, and control from MIDI and hotkeys.
 
 [**Manual**](https://whitedragonman.github.io/faider/) · [Download](https://github.com/whitedragonman/faider/releases) ·
 [Changelog](CHANGELOG.md) · [Writing an extension](docs/SDK.md) · [Earlier version (faider-legacy)](https://github.com/whitedragonman/faider-legacy)
@@ -30,15 +30,13 @@ change while it plays, and control from OBS, MIDI, hotkeys and macros.
 
 | | |
 |---|---|
-| **OBS** | Rules both ways over OBS's WebSocket: an OBS scene recalls a Faider scene; muting a strip mutes an OBS source. |
-| **Hotkeys** | System-wide, even while a game has focus: mute, hold to talk, scenes, pads, macros. |
+| **Hotkeys** | System-wide, even while a game has focus: mute, hold to talk, scenes, pads. |
 | **Activation light** | Mic live, talking, recording and push to talk in one light: a dot on top of games, the tray icon, the SteamVR mic badge, and a MIDI controller's LEDs. |
 | **In game and VR** | A tray mini mixer, an overlay that shows whether your mic is live, and in SteamVR the mini mixer on the dashboard with a mic badge on your head or either hand. |
-| **Macros** | Steps (scene, mute, volume, wait, pad, record) run from a key or a trigger: an app starting, a device connecting, a strip going loud or silent, a time of day. Momentary macros undo their mutes and volumes when the key is let go (push to talk). |
 | **Ducking** | Music drops while you talk and comes back after, without moving its fader. |
 | **MIDI** | MIDI learn for any fader, pan, mute or parameter, or a whole desk at once in MIDI map mode (Ctrl+L). |
 
-![Settings > Automation: the OBS connection and its rules](docs/images/automation.png)
+![The mini mixer](docs/images/mini-mixer.png)
 
 ## Install
 
@@ -81,7 +79,7 @@ before giving anyone a build with ASIO in it.
 |---|---|
 | `sdk/` | The section interface (C, MIT): built-ins, plugin hosts and extensions all implement it |
 | `core/` | The routing graph, the engine and its sections, device control |
-| `control/` | The command set, OBS, MIDI, macros |
+| `control/` | The command set, MIDI, hotkeys |
 | `hosts/` | CLAP, VST3 and LV2 hosting and scanning |
 | `platform/windows/` | WASAPI, ASIO, app capture, devices |
 | `ui/` | The console (JUCE) |
