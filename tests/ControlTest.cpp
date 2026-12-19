@@ -1,11 +1,8 @@
-// The control protocol: crypto against published vectors, the JSON commands, sessions, and OBS
-// (against a stand-in OBS with a password).
+// The control protocol: base64, the JSON commands and sessions.
 
 #include "Check.h"
 #include "faider/control/Controller.h"
-#include "faider/control/Crypto.h"
-#include "faider/control/Obs.h"
-#include "faider/control/WebSocket.h"
+#include "faider/control/Base64.h"
 #include "faider/control/Plugins.h"
 #include "faider/devices/DeviceControl.h"
 #include "faider/hosts/Catalog.h"
@@ -33,28 +30,14 @@ using control::Json;
 
 namespace {
 
-std::string hexOf(const auto& a) { return control::hex(a.data(), a.size()); }
 std::string b64(const std::string& s) { return control::base64(reinterpret_cast<const uint8_t*>(s.data()), s.size()); }
 
-void crypto() {
-    CHECK(hexOf(control::sha1("abc")) == "a9993e364706816aba3e25717850c26c9cd0d89d");
-    CHECK(hexOf(control::sha1("")) == "da39a3ee5e6b4b0d3255bfef95601890afd80709");
-    CHECK(hexOf(control::sha256("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    CHECK(hexOf(control::sha256("")) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-    // 56 bytes: the padding crosses into a second block.
-    CHECK(hexOf(control::sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")) ==
-          "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+void base64() {
     CHECK(b64("Man") == "TWFu" && b64("Ma") == "TWE=" && b64("M") == "TQ==" && b64("") == "");
-    CHECK(control::acceptKeyFor("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");  // RFC 6455's example
-
-    CHECK(control::originAllowed(""));
-    CHECK(control::originAllowed("null"));
-    CHECK(control::originAllowed("http://localhost:3000"));
-    CHECK(control::originAllowed("http://127.0.0.1"));
-    CHECK(control::originAllowed("file://"));
-    CHECK(!control::originAllowed("https://evil.example"));
-    CHECK(!control::originAllowed("http://localhost.evil.example"));  // not localhost
-    CHECK(!control::originAllowed("http://127.0.0.1.evil.example"));
+    std::vector<uint8_t> back;
+    CHECK(control::unbase64("TWE=", back) && std::string(back.begin(), back.end()) == "Ma");
+    CHECK(control::unbase64("TWE", back) && std::string(back.begin(), back.end()) == "Ma");  // (padding optional)
+    CHECK(!control::unbase64("T!E=", back));
 }
 
 Json ok(control::Controller& c, const Json& request) {
@@ -114,6 +97,13 @@ void commands() {
     s = ok(c, {{"cmd", "stack"}, {"node", 10}});
     CHECK(s["slots"].size() == 3 && s["slots"][1]["modifier"] == "dev.faider.gain" && s["slots"][2]["bypassed"] == true);
     CHECK(s["slots"][1]["tag"] == tag1 && s["slots"][2]["tag"] == tag0 && s["slots"][0]["tag"] != tag0 && s["slots"][0]["tag"] != tag1);
+    // Undone and redone: the same sections, by tag.
+    ok(c, {{"cmd", "undo"}});
+    s = ok(c, {{"cmd", "stack"}, {"node", 10}});
+    CHECK(s["slots"].size() == 2 && s["slots"][0]["tag"] == tag0 && s["slots"][1]["tag"] == tag1);
+    ok(c, {{"cmd", "redo"}});
+    s = ok(c, {{"cmd", "stack"}, {"node", 10}});
+    CHECK(s["slots"].size() == 3 && s["slots"][1]["tag"] == tag1 && s["slots"][2]["tag"] == tag0);
     CHECK(std::fabs(s["slots"][1]["params"][0]["value"].get<float>() + 6.0f) < 1e-4f);
     CHECK(c.handle(Json{{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"keep", 7}}}}})["ok"] == false);  // (no such section)
     ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"keep", 2}}, {{"keep", 1}}}}});
@@ -442,129 +432,6 @@ void hotkeys() {
     CHECK(left.size() == 1 && left[0]["action"] == "overlay");
     CHECK(c.handle(Json{{"cmd", "hotkeyRemove"}, {"index", 5}})["ok"] == false);
     CHECK(ok(c, {{"cmd", "hotkeyRemove"}, {"index", 0}})["ok"] == true);
-}
-
-// Macros: checked; steps run in turn, a wait holding the rest; nesting stops; run by hotkey.
-// Triggers: checked; a level held, a scene recalled, an app started; kept in sessions; a macro
-// removed takes its triggers.
-void macros() {
-    engine::Engine e(48000.0, 256);
-    control::Controller c(e);
-    ok(c, kGraph);
-    const graph::NodeId voice{10};
-    CHECK(c.handle(Json{{"cmd", "macroSet"}, {"name", "x"}, {"steps", {{{"wait", -1}}}}})["ok"] == false);
-    CHECK(c.handle(Json{{"cmd", "macroSet"}, {"name", ""}, {"steps", Json::array()}})["ok"] == false);
-    CHECK(c.handle(Json{{"cmd", "macroSet"}, {"name", "x"}, {"steps", {{{"nope", 1}}}}})["ok"] == false);
-    ok(c, {{"cmd", "macroSet"}, {"name", "Go live"},
-           {"steps", {{{"cmd", "setMute"}, {"node", 10}, {"muted", false}}, {{"wait", 0.05}}, {{"cmd", "setFader"}, {"node", 10}, {"db", -6.0}}}}});
-    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
-    ok(c, {{"cmd", "macroRun"}, {"name", "Go live"}});
-    CHECK(!e.muted(voice) && e.fader(voice) == 0.0f);  // (up to the wait)
-    std::this_thread::sleep_for(std::chrono::milliseconds(80));
-    c.tick();
-    CHECK(std::fabs(e.fader(voice) + 6.0f) < 1e-4f);
-    CHECK(c.handle(Json{{"cmd", "macroRun"}, {"name", "nothing"}})["ok"] == false);
-    ok(c, {{"cmd", "macroSet"}, {"name", "Loop"}, {"steps", {{{"cmd", "macroRun"}, {"name", "Loop"}}}}});
-    ok(c, {{"cmd", "macroRun"}, {"name", "Loop"}});  // (runs itself: stops, 8 deep)
-    ok(c, {{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F8"}, {"action", "macro"}, {"macro", "Go live"}}}});
-    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
-    ok(c, {{"cmd", "hotkeyPress"}, {"index", 0}});
-    CHECK(!e.muted(voice));
-    ok(c, {{"cmd", "hotkeyRelease"}, {"index", 0}});
-    CHECK(!e.muted(voice));  // (not momentary: stays)
-    // Momentary: held, its mute and fader; let go, both back.
-    ok(c, {{"cmd", "macroSet"}, {"name", "Talk"}, {"momentary", true},
-           {"steps", {{{"cmd", "setMute"}, {"node", 10}, {"muted", false}}, {{"cmd", "setFader"}, {"node", 10}, {"db", -3.0}}}}});
-    CHECK(c.handle(Json{{"cmd", "macros"}})["macros"][2]["momentary"] == true);
-    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
-    ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", -10.0}});
-    ok(c, {{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F9"}, {"action", "macro"}, {"macro", "Talk"}}}});
-    ok(c, {{"cmd", "hotkeyPress"}, {"index", 1}});
-    CHECK(!e.muted(voice) && std::fabs(e.fader(voice) + 3.0f) < 1e-4f);
-    ok(c, {{"cmd", "hotkeyRelease"}, {"index", 1}});
-    CHECK(e.muted(voice) && std::fabs(e.fader(voice) + 10.0f) < 1e-4f);
-    // Kept in a session; leaving momentary out keeps it.
-    ok(c, {{"cmd", "macroSet"}, {"name", "Talk"}, {"steps", {{{"cmd", "setMute"}, {"node", 10}, {"muted", false}}}}});
-    {
-        engine::Engine e2(48000.0, 256);
-        control::Controller again(e2);
-        ok(again, kGraph);
-        ok(again, {{"cmd", "loadSession"}, {"session", c.session()}});
-        CHECK(again.handle(Json{{"cmd", "macros"}})["macros"][2]["momentary"] == true);
-    }
-    // Renamed: its hotkey, triggers and the macros that run it follow.
-    ok(c, {{"cmd", "macroSet"}, {"name", "Both"}, {"steps", {{{"cmd", "macroRun"}, {"name", "Talk"}}}}});
-    ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "steamvrStart"}, {"macro", "Talk"}}}});
-    CHECK(c.handle(Json{{"cmd", "macroRename"}, {"name", "Talk"}, {"to", "Go live"}})["ok"] == false);  // (taken)
-    ok(c, {{"cmd", "macroRename"}, {"name", "Talk"}, {"to", "Push to talk"}});
-    CHECK(c.handle(Json{{"cmd", "hotkeys"}})["hotkeys"][1]["macro"] == "Push to talk");
-    CHECK(c.handle(Json{{"cmd", "triggers"}})["triggers"][0]["macro"] == "Push to talk");
-    bool runsIt = false, momentary = false;
-    const Json renamed = c.handle(Json{{"cmd", "macros"}});
-    for (const Json& m : renamed["macros"]) {
-        if (m["name"] == "Both") runsIt = m["steps"][0]["name"] == "Push to talk";
-        if (m["name"] == "Push to talk") momentary = m["momentary"] == true;
-    }
-    CHECK(runsIt && momentary);
-    ok(c, {{"cmd", "macroRemove"}, {"name", "Both"}});
-    ok(c, {{"cmd", "macroRemove"}, {"name", "Push to talk"}});
-    ok(c, {{"cmd", "hotkeyRemove"}, {"index", 1}});
-    // Triggers, checked.
-    CHECK(c.handle(Json{{"cmd", "triggerAdd"}, {"trigger", {{"on", "time"}, {"macro", "Go live"}, {"at", "25:00"}}}})["ok"] == false);
-    CHECK(c.handle(Json{{"cmd", "triggerAdd"}, {"trigger", {{"on", "explode"}, {"macro", "Go live"}}}})["ok"] == false);
-    CHECK(c.handle(Json{{"cmd", "triggerAdd"}, {"trigger", {{"on", "loud"}, {"macro", "Go live"}, {"node", 77}}}})["ok"] == false);
-    ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "time"}, {"macro", "Go live"}, {"at", "18:00"}}}});
-    // Silent (held 0 s): runs once, not again while it stays silent.
-    ok(c, {{"cmd", "macroSet"}, {"name", "Muted"}, {"steps", {{{"cmd", "setMute"}, {"node", 10}, {"muted", true}}}}});
-    ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "silent"}, {"node", 10}, {"seconds", 0}, {"macro", "Muted"}}}});
-    c.tick();
-    CHECK(e.muted(voice));
-    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", false}});
-    c.tick();
-    CHECK(!e.muted(voice));
-    // SteamVR starting (the console's overlay sees it): its trigger runs; stopping doesn't.
-    ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "steamvrStart"}, {"macro", "Muted"}}}});
-    c.steamVrChanged(false);
-    c.tick();
-    CHECK(!e.muted(voice));
-    c.steamVrChanged(true);
-    c.tick();
-    CHECK(e.muted(voice));
-    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", false}});
-    // A scene recalled.
-    ok(c, {{"cmd", "sceneSave"}, {"name", "Show"}});
-    ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "scene"}, {"name", "Show"}, {"macro", "Muted"}}}});
-    ok(c, {{"cmd", "sceneRecall"}, {"name", "Show"}});
-    c.tick();
-    CHECK(e.muted(voice));
-    // An app started (apps are looked at every 2 s).
-    std::vector<std::string> running;
-    c.setAppLister([&] {
-        Json list = Json::array();
-        for (const auto& exe : running) list.push_back({{"exe", exe}, {"name", exe}, {"pid", 1}});
-        return list;
-    });
-    ok(c, {{"cmd", "macroSet"}, {"name", "Chat"}, {"steps", {{{"cmd", "setFader"}, {"node", 10}, {"db", -20.0}}}}});
-    ok(c, {{"cmd", "triggerAdd"}, {"trigger", {{"on", "appStart"}, {"exe", "discord.exe"}, {"macro", "Chat"}}}});
-    c.tick();  // (what's running now: nothing started)
-    running = {"Discord.exe"};
-    std::this_thread::sleep_for(std::chrono::milliseconds(2100));
-    c.tick();
-    CHECK(std::fabs(e.fader(voice) + 20.0f) < 1e-4f);
-    // Kept in a session.
-    const Json s = ok(c, {{"cmd", "session"}})["session"];
-    CHECK(s["macros"].contains("Go live") && s["triggers"].size() == 5);
-    {
-        engine::Engine e2(48000.0, 256);
-        control::Controller c2(e2);
-        CHECK(c2.loadSession(s).empty());
-        CHECK(ok(c2, {{"cmd", "macros"}})["macros"].size() == 4 && ok(c2, {{"cmd", "triggers"}})["triggers"].size() == 5);
-    }
-    // A macro removed: its triggers go too.
-    ok(c, {{"cmd", "macroRemove"}, {"name", "Muted"}});
-    CHECK(ok(c, {{"cmd", "triggers"}})["triggers"].size() == 2);
-    // Recording without a path: the record folder's, or refused without one.
-    CHECK(c.handle(Json{{"cmd", "record"}, {"node", 10}})["ok"] == false);
 }
 // Ducking: the target down while the key sounds (its fader untouched), back once the key is quiet;
 // checked; kept in sessions; gone with a node.
@@ -941,96 +808,6 @@ void recording() {
     CHECK(ok(c, {{"cmd", "replay"}})["armed"] == false && c.handle(Json{{"cmd", "replaySave"}})["ok"] == false);
 }
 
-// A stand-in for obs-websocket 5: password "secret"; scene "Gaming"; an event after identifying.
-void obs() {
-    control::WebSocketServer fake;
-    std::string error;
-    CHECK(fake.start(0, error));
-    std::atomic<bool> stop{false};
-    std::mutex lastMuteLock;
-    Json lastMute;
-    std::thread obsThread([&] {
-        const std::string salt = "lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=", challenge = "+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY=";
-        while (!stop) {
-            for (uint64_t client : fake.takeJoined())
-                fake.send(client, Json{{"op", 0}, {"d", {{"obsWebSocketVersion", "5.5.0"}, {"rpcVersion", 1},
-                                                         {"authentication", {{"challenge", challenge}, {"salt", salt}}}}}}.dump());
-            for (const auto& msg : fake.take()) {
-                Json m = Json::parse(msg.text);
-                const int op = m["op"];
-                if (op == 1) {
-                    if (m["d"].value("authentication", "") == control::ObsClient::authFor("secret", salt, challenge)) {
-                        fake.send(msg.client, Json{{"op", 2}, {"d", {{"negotiatedRpcVersion", 1}}}}.dump());
-                        fake.send(msg.client, Json{{"op", 5}, {"d", {{"eventType", "CurrentProgramSceneChanged"}, {"eventIntent", 4},
-                                                                     {"eventData", {{"sceneName", "Gaming"}}}}}}.dump());
-                    }
-                } else if (op == 6) {
-                    const std::string type = m["d"]["requestType"];
-                    Json response = {{"requestType", type}, {"requestId", m["d"]["requestId"]}};
-                    if (type == "GetCurrentProgramScene") {
-                        response["requestStatus"] = {{"result", true}, {"code", 100}};
-                        response["responseData"] = {{"currentProgramSceneName", "Gaming"}};
-                    } else if (type == "SetInputMute" && m["d"]["requestData"]["inputName"] == "Mic/Aux") {
-                        response["requestStatus"] = {{"result", true}, {"code", 100}};
-                        std::lock_guard<std::mutex> lock(lastMuteLock);
-                        lastMute = m["d"]["requestData"];
-                    } else {
-                        response["requestStatus"] = {{"result", false}, {"code", 600}, {"comment", "No source was found"}};
-                    }
-                    fake.send(msg.client, Json{{"op", 7}, {"d", response}}.dump());
-                }
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    });
-
-    control::ObsClient wrong;
-    CHECK(!wrong.connect("127.0.0.1", fake.port(), "guess", error, 1000));
-    control::ObsClient none;
-    CHECK(!none.connect("127.0.0.1", fake.port(), "", error, 1000) && error.find("password") != std::string::npos);
-
-    control::ObsClient obs;
-    CHECK(obs.connect("127.0.0.1", fake.port(), "secret", error));
-    auto scene = obs.currentScene(error);
-    CHECK(scene && *scene == "Gaming");
-    CHECK(obs.setInputMute("Mic/Aux", true, error));
-    CHECK(!obs.setInputMute("Nothing", true, error) && error.find("No source") != std::string::npos);
-
-    // A rule: OBS switches to Gaming -> Faider bypasses the voice channel's gate.
-    engine::Engine e(48000.0, 256);
-    control::Controller c(e);
-    ok(c, kGraph);
-    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.gate"}}}}});
-    control::ObsBridge bridge(obs, c);
-    bridge.add({"CurrentProgramSceneChanged", {{"sceneName", "Gaming"}}, {{"cmd", "setBypassed"}, {"node", 10}, {"slot", 0}, {"bypassed", true}}});
-    bridge.add({"CurrentProgramSceneChanged", {{"sceneName", "Chatting"}}, {{"cmd", "nope"}}});
-    CHECK(bridge.pump(1000) == 1);
-    CHECK(bridge.replies().size() == 1 && bridge.replies()[0]["ok"] == true);
-    e.process(256);
-    CHECK(e.stack(graph::NodeId{10})->at(0).bypassed.load());
-
-    // Through the controller's commands: connect, and a rule from Faider to OBS.
-    CHECK(c.handle(Json{{"cmd", "obsConnect"}, {"port", fake.port()}, {"password", "guess"}})["ok"] == false);
-    CHECK(ok(c, {{"cmd", "obsConnect"}, {"port", fake.port()}, {"password", "secret"}})["ok"] == true);
-    CHECK(ok(c, {{"cmd", "obsStatus"}})["connected"] == true);
-    CHECK(ok(c, {{"cmd", "obsRuleAdd"}, {"from", "faider"}, {"match", {{"event", "mute"}, {"node", 30}}}, {"request", "SetInputMute"},
-                 {"data", {{"inputName", "Mic/Aux"}, {"inputMuted", "$muted"}}}})["ok"] == true);
-    CHECK(c.handle(Json{{"cmd", "obsRuleAdd"}, {"from", "elsewhere"}})["ok"] == false);
-    ok(c, {{"cmd", "setMute"}, {"node", 30}, {"muted", true}});
-    c.serve();
-    {
-        std::lock_guard<std::mutex> lock(lastMuteLock);
-        CHECK(lastMute == Json({{"inputName", "Mic/Aux"}, {"inputMuted", true}}));
-    }
-    CHECK(ok(c, {{"cmd", "obsRules"}})["fromFaider"].size() == 1);
-    const std::string session = c.session().dump();
-    CHECK(session.find("SetInputMute") != std::string::npos);
-    CHECK(session.find("secret") == std::string::npos);  // the password is never kept
-    CHECK(ok(c, {{"cmd", "obsRuleRemove"}, {"from", "faider"}, {"index", 0}})["ok"] == true);
-    stop = true;
-    obsThread.join();
-}
-
 // Devices kept at the clock's rate: one or all, the nearest format at that rate, again when one
 // changes or comes back, once-only reports of one that can't, and kept in the session.
 struct RateDevices : devices::DeviceBackend {
@@ -1226,6 +1003,26 @@ void combinators() {
     CHECK(ok(c, {{"cmd", "combinators"}})["combinators"][0]["paths"].size() == 2);
 }
 
+// A starting mix on CableDevices: Headphones on the speakers, "Mic for apps" on the cable, the
+// headset mic ("Headset Mic") through a channel "Microphone" to the cable, and optionally a game
+// through its channel to the headphones.
+void starterMix(control::Controller& c, bool game) {
+    Json edits = {{{"op", "addNode"}, {"id", 1}, {"kind", "output"}, {"name", "Headphones"}, {"device", "{spk}"}},
+                  {{"op", "addNode"}, {"id", 2}, {"kind", "output"}, {"name", "Mic for apps"}, {"device", "{cin}"}},
+                  {{"op", "addNode"}, {"id", 3}, {"kind", "source"}, {"name", "Headset Mic"}, {"device", "{mic}"}},
+                  {{"op", "addNode"}, {"id", 4}, {"kind", "channel"}, {"name", "Microphone"}},
+                  {{"op", "connect"}, {"from", 3}, {"to", 4}},
+                  {{"op", "connect"}, {"from", 4}, {"to", 2}}};
+    if (game)
+        for (const Json& e : Json::array({{{"op", "addNode"}, {"id", 5}, {"kind", "source"}, {"name", "game.exe"}, {"device", "app:game.exe"}},
+                                          {{"op", "addNode"}, {"id", 6}, {"kind", "channel"}, {"name", "game.exe"}},
+                                          {{"op", "connect"}, {"from", 5}, {"to", 6}},
+                                          {{"op", "connect"}, {"from", 6}, {"to", 1}}}))
+            edits.push_back(e);
+    ok(c, {{"cmd", "apply"}, {"edits", edits}});
+    for (uint32_t out : {1u, 2u}) ok(c, {{"cmd", "setStack"}, {"node", out}, {"slots", "output"}});
+}
+
 // Echo cancel added with no key: keyed from what the speakers play (not the mic cable, not an
 // output the strip itself feeds).
 void echoCancelKey() {
@@ -1233,7 +1030,7 @@ void echoCancelKey() {
     CableDevices backend;
     devices::DeviceControl dc(backend);
     control::Controller c(e, &dc);
-    ok(c, {{"cmd", "setup"}, {"listen", {"{spk}"}}, {"mics", {"{mic}"}}, {"cable", "{cin}"}});
+    starterMix(c, false);
     std::map<std::string, uint32_t> id;
     for (const auto& n : e.graph().nodes()) id[n.name] = n.id.value;
     const Json r = ok(c, {{"cmd", "setStack"}, {"node", id["Microphone"]}, {"slots", {{{"modifier", "dev.faider.aec"}}}}});
@@ -1255,7 +1052,7 @@ void autoDevices() {
     control::Controller c(e, &dc);
     c.setDeviceGrace(std::chrono::milliseconds(0));
     CHECK(ok(c, {{"cmd", "autoDevices"}})["on"] == true);
-    ok(c, {{"cmd", "setup"}, {"listen", {"{spk}"}}, {"mics", {"{mic}"}}, {"cable", "{cin}"}, {"apps", {{{"exe", "game.exe"}}}}});
+    starterMix(c, true);
     auto idOf = [&](const std::string& name) {
         for (const auto& n : e.graph().nodes())
             if (n.name == name) return n.id;
@@ -1334,7 +1131,7 @@ void autoDevices() {
     CHECK(ok(fresh, {{"cmd", "autoDevices"}})["on"] == false);
 }
 
-void setupAndPreflight() {
+void preflight() {
     engine::Engine e(48000.0, 256);
     CableDevices backend;
     devices::DeviceControl dc(backend);
@@ -1347,27 +1144,22 @@ void setupAndPreflight() {
     };
     CHECK(checkOf("cable")["ok"] == true);
     CHECK(checkOf("micOutput")["ok"] == false);  // (an empty mix)
-    CHECK(c.handle(Json{{"cmd", "setup"}})["ok"] == false);  // (nothing chosen)
-
-    Json r = ok(c, {{"cmd", "setup"},
-                    {"listen", {"{spk}"}},
-                    {"mics", {"{mic}"}},
-                    {"cable", "{cin}"},
-                    {"apps", {{{"exe", "Game.exe"}, {"name", "Game"}}}}});
+    // Headphones, a cable apps hear you on, a microphone to the cable, a game to the headphones.
+    ok(c, {{"cmd", "apply"},
+           {"edits",
+            {{{"op", "addNode"}, {"id", 1}, {"kind", "output"}, {"name", "Headphones"}, {"device", "{spk}"}},
+             {{"op", "addNode"}, {"id", 2}, {"kind", "output"}, {"name", "Mic for apps"}, {"device", "{cin}"}},
+             {{"op", "addNode"}, {"id", 3}, {"kind", "source"}, {"name", "Mic"}, {"device", "{mic}"}},
+             {{"op", "addNode"}, {"id", 4}, {"kind", "channel"}, {"name", "Microphone"}},
+             {{"op", "addNode"}, {"id", 5}, {"kind", "source"}, {"name", "Game"}, {"device", "app:game.exe"}},
+             {{"op", "addNode"}, {"id", 6}, {"kind", "channel"}, {"name", "Game channel"}},
+             {{"op", "connect"}, {"from", 3}, {"to", 4}},
+             {{"op", "connect"}, {"from", 4}, {"to", 2}},
+             {{"op", "connect"}, {"from", 5}, {"to", 6}},
+             {{"op", "connect"}, {"from", 6}, {"to", 1}}}}});
+    for (uint32_t out : {1u, 2u}) ok(c, {{"cmd", "setStack"}, {"node", out}, {"slots", "output"}});
     std::map<std::string, const graph::Node*> byName;
     for (const auto& n : e.graph().nodes()) byName[n.name] = &n;
-    CHECK(byName.count("Headphones") && byName["Headphones"]->deviceKey == "{spk}");
-    CHECK(byName.count("Mic for apps") && byName["Mic for apps"]->deviceKey == "{cin}");
-    CHECK(byName.count("Microphone") && byName.count("Game"));
-    for (const char* out : {"Headphones", "Mic for apps"})  // (an output's sections: bus comp, EQ, width, limiter)
-        CHECK(ok(c, {{"cmd", "stack"}, {"node", byName[out]->id.value}})["slots"].size() == 4);
-    auto connected = [&](const char* from, const char* to) {
-        for (const auto& edge : e.graph().edges())
-            if (edge.from == byName[from]->id && edge.to == byName[to]->id) return true;
-        return false;
-    };
-    CHECK(connected("Microphone", "Mic for apps") && !connected("Microphone", "Headphones"));
-    CHECK(ok(c, {{"cmd", "appRules"}})["rules"].size() == 1);
 
     // Windows plays into the cable: found, and the fix sets the real speakers.
     Json defaults = checkOf("defaults");
@@ -1389,53 +1181,6 @@ void setupAndPreflight() {
     }
 }
 
-// App rules: a program that plays gets a channel routed where its rule says, once; removing its
-// source removes the rule; kept in the session.
-void appRules() {
-    engine::Engine e(48000.0, 256);
-    control::Controller c(e);
-    ok(c, {{"cmd", "apply"},
-           {"edits",
-            {{{"op", "addNode"}, {"id", 1}, {"kind", "source"}, {"name", "Mic"}},
-             {{"op", "addNode"}, {"id", 30}, {"kind", "output"}, {"name", "Stream"}}}}});
-    std::vector<Json> playing;
-    c.setAppLister([&] { return Json(playing); });
-    CHECK(c.handle(Json{{"cmd", "appRuleAdd"}, {"rule", {{"exe", "game.exe"}, {"to", 1}}}})["ok"] == false);  // (a source)
-    CHECK(c.handle(Json{{"cmd", "appRuleAdd"}, {"rule", {{"exe", ""}, {"to", 30}}}})["ok"] == false);
-    const Json rule = {{"cmd", "appRuleAdd"}, {"rule", {{"exe", "Game.exe"}, {"to", 30}}}};
-    ok(c, rule);
-    c.tick();
-    CHECK(e.graph().nodes().size() == 2);  // not playing: nothing yet
-    playing = {Json{{"exe", "game.exe"}, {"name", "The Game"}, {"pid", 42}}};
-    ok(c, rule);  // (the same rule again: replaces it, and looks at once)
-    CHECK(ok(c, {{"cmd", "appRules"}})["rules"].size() == 1);
-    c.tick();
-    const graph::Node* source = nullptr;
-    for (const auto& n : e.graph().nodes())
-        if (n.deviceKey == "app:game.exe") source = &n;
-    CHECK(source && source->name == "The Game" && e.graph().nodes().size() == 4);
-    if (!source) return;
-    const graph::NodeId src = source->id, channel{src.value + 1};
-    CHECK(e.graph().find(channel) && e.graph().find(channel)->kind == graph::NodeKind::Channel);
-    bool routed = false;
-    for (const auto& edge : e.graph().edges()) routed |= edge.from == channel && edge.to == graph::NodeId{30};
-    CHECK(routed);
-    ok(c, rule);
-    c.tick();
-    CHECK(e.graph().nodes().size() == 4);  // (has its channel: not again)
-
-    const Json s = ok(c, {{"cmd", "session"}})["session"];
-    CHECK(s["appRules"].size() == 1 && s["appRules"][0]["exe"] == "game.exe");
-    {
-        engine::Engine e2(48000.0, 256);
-        control::Controller c2(e2);
-        CHECK(c2.loadSession(s).empty() && ok(c2, {{"cmd", "appRules"}})["rules"].size() == 1);
-    }
-    // Its source removed: the rule goes, so the channel doesn't come back by itself.
-    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", src.value}}, {{"op", "removeNode"}, {"id", channel.value}}}}});
-    CHECK(ok(c, {{"cmd", "appRules"}})["rules"].empty());
-}
-
 void rateSync() {
     engine::Engine e(48000.0, 256);
     RateDevices backend;
@@ -1447,7 +1192,7 @@ void rateSync() {
 
     Json s = ok(c, {{"cmd", "rateSync"}});
     CHECK(!s["all"].get<bool>() && s["devices"].empty() && s["rate"] == 48000);
-    c.serve();
+    c.tick();
     CHECK(backend.now["{a}"].sampleRate == 44100);  // nothing chosen: nothing touched
 
     // One device: the clock's rate, keeping its bits and channels.
@@ -1461,7 +1206,7 @@ void rateSync() {
     // Windows (or another app) changes it back: put right at the next devices change.
     backend.now["{a}"] = {44100, 16, 2, false};
     c.devicesChanged();
-    c.serve();
+    c.tick();
     CHECK(backend.now["{a}"].sampleRate == 48000);
 
     // All: the mic too (mono, 24-bit kept); the old one can't, said once and shown.
@@ -1470,7 +1215,7 @@ void rateSync() {
     CHECK(backend.now["{c}"].sampleRate == 44100);
     CHECK(count("rateSyncFailed") == 1);
     c.devicesChanged();
-    c.serve();
+    c.tick();
     CHECK(count("rateSyncFailed") == 1);
     s = ok(c, {{"cmd", "rateSync"}});
     CHECK(s["all"].get<bool>() && s["errors"].contains("{c}") && !s["errors"].contains("{a}"));
@@ -1542,25 +1287,22 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // (a crash still shows what came before it)
     rateSync();
     mutedTalk();
-    appRules();
-    setupAndPreflight();
+    preflight();
     autoDevices();
     echoCancelKey();
     combinators();
     mixMinus();
     headphoneEq();
-    crypto();
+    base64();
     commands();
     stripsAndUndo();
     pluginsKept();
     hotkeys();
-    macros();
     ducking();
     soloAndStrips();
     midi();
     events();
     scenes();
     recording();
-    obs();
     return finish("ControlTest");
 }

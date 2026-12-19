@@ -99,6 +99,10 @@ typedef struct faider_modifier_vtable {
        size. 1 if it opened. editor_close takes it down; the host calls it before destroy. */
     int (*editor_open)(void* self, void* parent, uint32_t* width, uint32_t* height);
     void (*editor_close)(void* self);
+
+    /* Control (UI) thread, about 20 times a second: control-thread work the plugin needs done
+       (a hosted VST3's editor told of changes; a hosted CLAP's main-thread callback). Optional. */
+    void (*idle)(void* self);
 } faider_modifier_vtable;
 
 /* Whether a table offers an optional function: inside its struct_size, and not NULL. */

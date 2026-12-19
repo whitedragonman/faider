@@ -6,7 +6,6 @@
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cstring>
 #include <string>

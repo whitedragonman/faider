@@ -49,7 +49,7 @@ SolidCompression=yes
 CloseApplications=yes
 LicenseFile={#Stage}\licences\Faider (AGPL-3.0).txt
 SetupLogging=yes
-; (the Stream Deck plugin goes in the installing user's own folder, even when installing for everyone)
+; (an earlier version's Stream Deck plugin, removed from the installing user's own folder)
 UsedUserAreasWarning=no
 
 [Components]

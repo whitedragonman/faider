@@ -131,7 +131,7 @@ std::vector<PluginInfo> runScanTool(const std::string& kind, Format format, cons
 
     // Lines: "plugin\t<id>\t<name>\t<vendor>\t<version>\t<inputs>\t<outputs>" or "error\t<why>".
     std::istringstream lines(text);
-    std::string line;
+    std::string line, trying;  // (the plugin being tried, until it's listed or said to fail)
     while (std::getline(lines, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         std::vector<std::string> f;
@@ -148,13 +148,20 @@ std::vector<PluginInfo> runScanTool(const std::string& kind, Format format, cons
             };
             PluginInfo info{format, path, f[1], f[2], f[3], f[4], count(f[5]), count(f[6])};
             out.push_back(std::move(info));
+            trying.clear();
         } else if (f.size() >= 2 && f[0] == "error") {
             error = f[1];
+            trying.clear();
+        } else if (f.size() >= 2 && f[0] == "trying") {
+            trying = f[1];
         }
     }
-    if (timedOut) error = path + " hung while being scanned";
-    else if (code != 0 && error.empty()) error = path + " crashed while being scanned (exit " + std::to_string(code) + ")";
-    if (timedOut || (code != 0 && code != 2)) out.clear();  // (2: scanned, nothing found or a plain error)
+    const std::string what = trying.empty() ? path : path + " (" + trying + ")";
+    if (timedOut) error = what + " hung while being scanned";
+    else if (code != 0 && code != 2) error = what + " crashed while being scanned (exit " + std::to_string(code) + ")";
+    // A plugin listed had already run (silence through it, its state saved) and is kept; the one
+    // that crashed or hung isn't. A Faider extension is all or nothing (its lines come before any run).
+    if ((timedOut || (code != 0 && code != 2)) && kind == "faider") out.clear();
     return out;
 }
 }  // namespace

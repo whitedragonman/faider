@@ -121,6 +121,7 @@ struct PluginWindows::Window : DocumentWindow, private Timer {
     Body body;
     std::pair<int, int> physical{0, 0};  // the plugin's window, in pixels, when last fitted
     std::function<void()> onClose;
+    bool closing = false;  // (closed: shut, hidden, and taken away soon)
 
     Window(Model& m, uint32_t n, uint64_t t, uint32_t s, bool shown)
         : DocumentWindow({}, colours::background, DocumentWindow::closeButton | DocumentWindow::minimiseButton), model(m), node(n), tag(t), slot(s) {
@@ -135,9 +136,11 @@ struct PluginWindows::Window : DocumentWindow, private Timer {
         body.header.in.onClick = [this] { model.setBypassed(node, slot, !body.header.in.getToggleState()); };
         startTimerHz(20);
     }
-    ~Window() override {
-        // Its editor shut, if it's still the section's (a replaced one was shut by the controller).
+    ~Window() override { shut(); }
+    // Its editor shut, if it's still the section's (a replaced one was shut by the controller).
+    void shut() {
         if (auto* now = model.controller().modifier(node, slot); now && now == modifier && now->editorOpen()) now->closeEditor();
+        modifier = nullptr;
     }
     void closeButtonPressed() override {
         if (onClose) onClose();
@@ -147,6 +150,7 @@ struct PluginWindows::Window : DocumentWindow, private Timer {
     // section rebuilt (moved, or the strip's sections edited): its editor opened again here. False:
     // the section's gone, or its editor wouldn't open.
     bool follow() {
+        if (closing) return true;  // (going anyway)
         const auto n = model.node(node);
         if (!n) return false;
         const Json slots = model.stack(node).value("slots", Json::array());
@@ -196,6 +200,7 @@ struct PluginWindows::Window : DocumentWindow, private Timer {
     }
 
     void timerCallback() override {
+        if (closing) return;
         auto* now = model.controller().modifier(node, slot);
         if (now && now == modifier) body.header.meter.setLevel(now->level());
         // The plugin resized its window (its size menu or corner grip): this one follows.
@@ -222,7 +227,7 @@ bool PluginWindows::open(uint32_t node, uint32_t slot) {
     }
     const uint64_t tag = slots[slot].value("tag", uint64_t{0});
     for (auto& w : windows_)
-        if (w->node == node && w->tag == tag) {
+        if (w->node == node && w->tag == tag && !w->closing) {
             if (shown_) {
                 w->setMinimised(false);
                 w->toFront(true);
@@ -236,6 +241,10 @@ bool PluginWindows::open(uint32_t node, uint32_t slot) {
     }
     Window* raw = window.get();
     window->onClose = [this, raw, alive = std::weak_ptr<int>(alive_)] {
+        // Its editor shut and the window hidden now (so it can be opened again at once), taken away
+        // once out of its own handler.
+        raw->closing = true;
+        raw->shut();
         raw->setVisible(false);
         MessageManager::callAsync([this, raw, alive] {  // (not while in its own handler)
             if (alive.expired()) return;

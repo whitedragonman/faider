@@ -1,7 +1,7 @@
 #pragma once
 
 // The control protocol: one set of JSON commands for everything outside the engine (the console,
-// MIDI, hotkeys, macros, OBS rules). Every command is checked before anything changes;
+// MIDI, hotkeys). Every command is checked before anything changes;
 // a reply is {"ok": true, ...} or {"ok": false, "error": "..."}, with the request's "id" echoed.
 //
 //   {"cmd":"version"}                                 Faider's version and the protocol's
@@ -16,22 +16,11 @@
 //   {"cmd":"hotkeys"} / {"cmd":"hotkeyAdd","hotkey":H} / {"cmd":"hotkeySet","index":I,"hotkey":H}
 //       / {"cmd":"hotkeyRemove","index":I} / {"cmd":"hotkeyPress","index":I} / {"cmd":"hotkeyRelease","index":I}
 //       H = {key:"ctrl + alt + M", action, node?, scene?, pad?}; actions: "mute" (toggles), "talk" (on while
-//       held), "cut" (off while held), "scene", "pad", "macro" (macro: its name), "overlay", "mini" (the last
-//       two: the console's)
-//   {"cmd":"macros"} / {"cmd":"macroSet","name":N,"steps":[S,...]} / {"cmd":"macroRemove","name":N}
-//       / {"cmd":"macroRun","name":N} / {"cmd":"macroRelease","name":N} / {"cmd":"macroRename","name":N,"to":M}
-//       (its triggers, hotkeys and the macros that run it follow); macroSet takes "momentary":B (kept
-//       if left out): a momentary macro's mutes and faders go back as they were on release (a
-//       hotkey let go). S = any command ({"cmd":...}) or {"wait":seconds} (0..3600);
-//       the steps run in turn (a wait holds the rest), each checked as it runs; a macro may run
-//       another, 8 deep at most. Also: the hotkey action "macro".
+//       held), "cut" (off while held), "scene", "pad", "overlay", "mini" (the last two: the
+//       console's), "replay"
 //   {"cmd":"light"} -> {live, talking, recording, held}: the activation light (an event "light"
 //       with the same when any changes). live: a mic unmuted and on all the way to an output;
-//       talking: a live mic above -30 dBFS (held 0.25 s); held: a talk hotkey or momentary macro.
-//   {"cmd":"triggers"} / {"cmd":"triggerAdd","trigger":T} / {"cmd":"triggerRemove","index":I}
-//       T = {on, macro, ...}: "appStart"/"appStop" (exe), "deviceOn"/"deviceOff" (device: part of
-//       its name), "loud"/"silent" (node, seconds: held that long), "time" (at: "HH:MM", local),
-//       "scene" (name: when it's recalled), "steamvrStart"/"steamvrStop". A macro removed takes its triggers with it.
+//       talking: a live mic above -30 dBFS (held 0.25 s); held: a talk hotkey.
 //   {"cmd":"setSolo","node":N,"solo":B}              channels and buses: while any is soloed, the others are
 //       cut but those that feed or are fed by a soloed one (outputs never); mutes don't move; not
 //       kept in sessions, not undone
@@ -44,7 +33,7 @@
 //   {"cmd":"autoDevices"} / {"cmd":"setAutoDevices","on":B}  strips of gone devices deleted (devicesChanged; kept)
 //   {"cmd":"undo"} / {"cmd":"redo"} / {"cmd":"history"} edits to the graph, stacks, parameters,
 //       faders, pans, mutes, names, colours and order; quick moves of one control are one step.
-//       Not undone: scenes recalled, recordings, players, devices, MIDI/OBS settings. A
+//       Not undone: scenes recalled, recordings, players, devices, MIDI settings. A
 //       session loaded starts the history again.
 //   {"cmd":"stack","node":N}                           slots, parameters, levels
 //   {"cmd":"setStack","node":N,"slots":[{"modifier":"dev.faider.gate","bypassed":false,"params":{"0":-40}}]}
@@ -86,19 +75,13 @@
 //       / {"cmd":"padTrigger","node","pad","gain"?} / {"cmd":"padStop","node","pad"?} / {"cmd":"pads","node"}
 //   tape (device "tape"): {"cmd":"tapeAdd","node","path"} / tapeClear / tapePlay / tapePause / tapeNext
 //       / {"cmd":"tape","node"} (playlist, playing, current, position)
-//   {"cmd":"obsConnect","host"?,"port"?,"password"?} / {"cmd":"obsStatus"} / {"cmd":"obsRules"}
-//       / {"cmd":"obsRuleAdd","from":"obs","event":E,"match":{...},"command":{...}}
-//       / {"cmd":"obsRuleAdd","from":"faider","match":{...},"request":R,"data":{...}}
-//       / {"cmd":"obsRuleRemove","from":"obs"|"faider","index":I}
 //
 // Events: after each change the controller announces it ({"event":"fader","node","db"},
-// "pan", "mute", "param", "bypass", "deviceMuted", "devices", "graph") to onEvent,
-// and OBS rules.
+// "pan", "mute", "param", "bypass", "deviceMuted", "devices", "graph") to onEvent.
 //
 // Control thread only (it calls the engine's control side).
 
 #include "faider/control/Midi.h"
-#include "faider/control/WebSocket.h"
 #include "faider/devices/DeviceControl.h"
 #include "faider/engine/Engine.h"
 #include "faider/engine/Players.h"
@@ -107,7 +90,6 @@
 #include <nlohmann/json.hpp>
 
 #include <chrono>
-#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -123,8 +105,6 @@ class Extensions;
 namespace faider::control {
 
 using Json = nlohmann::json;
-class ObsClient;
-class ObsBridge;
 
 class Controller {
 public:
@@ -143,9 +123,8 @@ public:
     // Where recordings go (<folder>\<strip> <date time>.wav); empty: can't record.
     void setRecordFolder(std::string folder) { recordFolder_ = std::move(folder); }
 
-    // OBS's events in and Faider's out, then housekeeping (tick).
-    void serve();
-    // Housekeeping: frees what the audio thread is done with; keeps latency compensation in step.
+    // Housekeeping: frees what the audio thread is done with; keeps latency compensation in step;
+    // lets each section's plugin do its control-thread work (idle, about 20 times a second).
     void tick();
 
     // Called after the graph changes (apply, loadSession): the program binds devices to new nodes.
@@ -176,8 +155,7 @@ public:
     // (deletions also come from tick()).
     Json devicesChanged();
     void setDeviceGrace(std::chrono::milliseconds grace) { deviceGrace_ = grace; }
-    // SteamVR started or stopped (the console's SteamVR overlay sees it): a "steamvr" event, and the
-    // steamvrStart / steamvrStop triggers.
+    // SteamVR started or stopped (the console's SteamVR overlay sees it): a "steamvr" event.
     void steamVrChanged(bool running);
 
     Json session() const;
@@ -214,7 +192,7 @@ private:
     std::map<uint32_t, std::string> colours_;
     std::vector<uint32_t> order_;
     struct Hotkey {
-        std::string key, action, scene, macro;
+        std::string key, action, scene;
         uint32_t node = 0, pad = 0;
     };
     std::vector<Hotkey> hotkeys_;
@@ -227,6 +205,7 @@ private:
     std::vector<std::string> loadWarnings_;
     mutable uint64_t nextTag_ = 0;  // (each section built gets the next; one kept keeps its own)
     void closeEditors(uint32_t node);  // a stack about to be replaced: its plugins' windows shut first
+    std::chrono::steady_clock::time_point nextIdle_{};
 
     engine::Engine& engine_;
     devices::DeviceControl* devices_;
@@ -259,20 +238,8 @@ private:
     };
     std::vector<Glide> glides_;
     double glideStart_ = 0.0, glideLength_ = 0.0;
-    std::vector<Json> pending_;  // events not yet sent to OBS
     std::string recordFolder_;
     std::string recordPath(uint32_t node) const;  // <record folder>\<name> <date time>.wav, or empty
-    // Macros and triggers.
-    struct MacroRun {
-        std::string name;
-        size_t step = 0;
-        std::chrono::steady_clock::time_point due{};
-        int depth = 0;
-    };
-    struct TriggerState {
-        bool on = false;
-        std::chrono::steady_clock::time_point since{};
-    };
     struct Duck {
         uint32_t key = 0, target = 0;
         float db = -12.0f;
@@ -286,42 +253,24 @@ private:
     Duck duckOf(const Json& j) const;  // checked: throws saying what's wrong
     static Json duckJson(const Duck& d);
     void runDucks();
-    std::map<std::string, Json> macros_;  // name -> steps
-    std::set<std::string> momentary_;     // macros undone on release (hotkey let go, macroRelease)
-    std::map<std::string, Json> undoOnRelease_;  // a momentary macro pressed: the commands that undo it
-    std::vector<Json> triggers_;
-    std::vector<TriggerState> triggerStates_;  // (one per trigger)
-    std::vector<MacroRun> runs_;
-    int macroDepth_ = 0;       // (while a macro's step runs: how deep)
-    bool runningMacros_ = false;
-    // Devices kept at the clock's rate (their Windows format): every device, or these. Checked
-    // when devices change; why one can't be, by device id.
     // Talking while muted: a muted channel fed by a microphone that's heard (a "talkingMuted" event,
     // at most every 15 s). How long each has been heard, in tenths of a second.
     std::map<uint32_t, int> mutedTalk_;
     std::chrono::steady_clock::time_point nextMutedCheck_{}, lastMutedWarning_{};
     void watchMutedTalk();  // (and clipping)
     // The activation light: a mic live (unmuted all the way to an output), talking (a live mic
-    // heard), recording, push to talk held (a talk hotkey or a momentary macro). "light" events.
+    // heard), recording, push to talk held (a talk hotkey). "light" events.
     void watchLight();
     Json light_ = Json{{"live", false}, {"talking", false}, {"recording", false}, {"held", false}};
     std::set<size_t> talkHeld_;  // talk hotkeys held down
     std::chrono::steady_clock::time_point nextLight_, talkingUntil_;
     std::map<uint32_t, std::chrono::steady_clock::time_point> lastClip_;
-    // App rules: a program that plays without a channel gets one, routed to `to` (a channel, bus or
-    // output). Removing that program's source removes its rule.
-    struct AppRule {
-        std::string exe;  // as the app lister names it ("discord.exe")
-        uint32_t to = 0;
-    };
-    std::vector<AppRule> appRules_;
     std::map<uint32_t, std::vector<uint32_t>> combinators_;  // sum bus -> its path buses (kept with the session)
     // Pre-flight: each check {id, ok, text, fix, commands}: commands are this protocol's, or
-    // {"open": a web address or a settings page} for the console. Setup: a mix from four answers.
+    // {"open": a web address or a settings page} for the console.
     Json preflight() const;
-    Json setup(const Json& request);
-    AppRule appRuleOf(const Json& j) const;  // checked: throws saying what's wrong
-    void applyAppRules(const std::map<std::string, std::string>& playing);  // exe (lower case) -> its name
+    // Devices kept at the clock's rate (their Windows format): every device, or these. Checked
+    // when devices change; why one can't be, by device id.
     bool rateSyncAll_ = false;
     std::vector<devices::DeviceKey> rateSync_;
     bool rateDirty_ = true;
@@ -339,20 +288,6 @@ private:
     std::map<std::string, std::string> deviceNames_;  // id -> name and adapter, of every device seen
     std::chrono::steady_clock::time_point nextDeviceCheck_{};
     Json followDevices();
-    std::set<std::string> appsSeen_, devicesSeen_;
-    bool appsKnown_ = false, devicesKnown_ = false, devicesDirty_ = false;
-    std::chrono::steady_clock::time_point nextAppCheck_{};
-    std::string lastMinute_;
-    std::string startMacro(const std::string& name);  // queued; empty, or why not
-    void runMacros();
-    void checkTriggers();
-    void fire(const std::string& on, const std::function<bool(const Json&)>& matches);
-    Json triggerOf(const Json& j) const;     // checked: throws saying what's wrong
-    static Json macroStepsOf(const Json& j);  // checked: throws saying what's wrong
-    std::unique_ptr<ObsClient> obs_;
-    std::unique_ptr<ObsBridge> obsBridge_;
-    std::string obsHost_ = "127.0.0.1";
-    uint16_t obsPort_ = 4455;
 };
 
 }  // namespace faider::control

@@ -18,6 +18,7 @@
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "pluginterfaces/vst/vstspeaker.h"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -772,6 +773,8 @@ int editorOpen(void* self, void* parent, uint32_t* width, uint32_t* height) {
     return 1;
 }
 
+void idle(void* self) { static_cast<Instance*>(self)->syncController(); }
+
 void editorClose(void* self) {
     auto* inst = static_cast<Instance*>(self);
     if (!inst->view) return;
@@ -784,7 +787,7 @@ void editorClose(void* self) {
 
 const faider_modifier_vtable kVtable = {sizeof(faider_modifier_vtable), create, destroy, reset, process, latency,
                                         paramCount, paramInfo, getParam, setParam, nullptr,
-                                        saveState, loadState, paramText, editorOpen, editorClose};
+                                        saveState, loadState, paramText, editorOpen, editorClose, idle};
 
 }  // namespace
 

@@ -78,19 +78,4 @@ std::optional<Json> SessionStore::read(const File& f) const {
     return json;
 }
 
-bool SessionStore::saveAs(const Json& session, const String& name) {
-    const String safe = File::createLegalFileName(name.trim());
-    if (safe.isEmpty()) return false;
-    return writeWhole(folder_.getChildFile("mixes").getChildFile(safe + ".json"), session.dump(2));
-}
-
-std::vector<File> SessionStore::named() const {
-    auto files = folder_.getChildFile("mixes").findChildFiles(File::findFiles, false, "*.json");
-    std::vector<File> out(files.begin(), files.end());
-    std::sort(out.begin(), out.end(), [](const File& a, const File& b) {
-        return a.getFileNameWithoutExtension().compareNatural(b.getFileNameWithoutExtension()) < 0;
-    });
-    return out;
-}
-
 }  // namespace faider::ui

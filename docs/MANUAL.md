@@ -272,9 +272,7 @@ Settings > **Light** sets where it shows:
 | In SteamVR | A row at the top of the mic badge |
 | MIDI LEDs | A MIDI output, and a note for each signal (**Live**, **Talking**, **Recording**, **Push to talk**): the note is sent at full velocity when it lights and at 0 when it goes out, which lights most controllers' button LEDs. Leave a note empty to skip that signal |
 
-Scripts get it as the `light` event, and from the `light` command.
-
-**Talking while muted:** if a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in **Settings > General**. Scripts get it as the `talkingMuted` event.
+**Talking while muted:** if a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in **Settings > General**.
 
 A mix that won't load is set aside as `session.bad-<time>.json`, never written over.
 

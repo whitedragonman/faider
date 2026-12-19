@@ -7,7 +7,6 @@
 #include <clap/clap.h>
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cstring>
 #include <vector>
@@ -62,6 +61,7 @@ struct Instance {
     const clap_plugin_state_t* state = nullptr;
     const clap_plugin_gui_t* gui = nullptr;
     bool guiCreated = false;
+    std::atomic<bool> callback{false};  // (the plugin asked for on_main_thread: any thread may)
     void* window = nullptr;  // (where its editor sits, while open)
     uint32_t ourChannels = 2, pluginIn = 2, pluginOut = 2, maxFrames = 0;
     bool active = false, processing = false;
@@ -131,6 +131,10 @@ bool eventsPush(const clap_output_events_t* list, const clap_event_header_t* e) 
 
 // The host extensions Faider answers: parameters (rescan, clear, flush), latency, state.
 Instance* instanceOf(const clap_host_t* host) { return host ? static_cast<Instance*>(host->host_data) : nullptr; }
+// Its main-thread callback, asked for from any thread: run at the next idle.
+void requestCallback(const clap_host_t* host) {
+    if (auto* inst = instanceOf(host)) inst->callback.store(true, std::memory_order_release);
+}
 const clap_host_params_t kHostParams{
     [](const clap_host_t* host, clap_param_rescan_flags flags) {
         if (auto* inst = instanceOf(host); inst && inst->values && (flags & CLAP_PARAM_RESCAN_VALUES)) inst->readValues();
@@ -198,7 +202,7 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
     auto inst = std::make_unique<Instance>();
     inst->module = loadClap(info->path, error);
     if (!inst->module) return nullptr;
-    inst->host = {CLAP_VERSION, inst.get(), "Faider", "Faider", "", "0.0.1", hostExtension, hostNothing, hostNothing, hostNothing};
+    inst->host = {CLAP_VERSION, inst.get(), "Faider", "Faider", "", "0.0.1", hostExtension, hostNothing, hostNothing, requestCallback};
     inst->plugin = inst->module->factory->create_plugin(inst->module->factory, &inst->host, info->id.c_str());
     if (!inst->plugin) return nullptr;
     if (!inst->plugin->init(inst->plugin)) {
@@ -403,6 +407,11 @@ int editorOpen(void* self, void* parent, uint32_t* width, uint32_t* height) {
     return 1;
 }
 
+void idle(void* self) {
+    auto* inst = static_cast<Instance*>(self);
+    if (inst->plugin && inst->callback.exchange(false, std::memory_order_acquire)) inst->plugin->on_main_thread(inst->plugin);
+}
+
 void editorClose(void* self) {
     auto* inst = static_cast<Instance*>(self);
     if (!inst->guiCreated) return;
@@ -414,7 +423,7 @@ void editorClose(void* self) {
 
 const faider_modifier_vtable kVtable = {sizeof(faider_modifier_vtable), create, destroy, reset, process, latency,
                                         paramCount, paramInfo, getParam, setParam, nullptr,
-                                        saveState, loadState, paramText, editorOpen, editorClose};
+                                        saveState, loadState, paramText, editorOpen, editorClose, idle};
 
 }  // namespace
 

@@ -357,6 +357,13 @@ void console() {
             CHECK(model.addSection(voice, "dev.faider.width").empty());
             windows.follow();
             CHECK(windows.count() == 1 && engine.stack(graph::NodeId{voice})->at(last - 1).editorOpen());
+            // Undone and redone: still open.
+            model.undo();
+            windows.follow();
+            CHECK(windows.count() == 1 && engine.stack(graph::NodeId{voice})->size() == last + 1 && engine.stack(graph::NodeId{voice})->at(last - 1).editorOpen());
+            model.redo();
+            windows.follow();
+            CHECK(windows.count() == 1 && engine.stack(graph::NodeId{voice})->at(last - 1).editorOpen());
             CHECK(model.removeSection(voice, last + 1).empty());
             CHECK(model.moveSection(voice, last - 1, +1).empty());
             windows.follow();

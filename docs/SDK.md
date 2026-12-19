@@ -44,6 +44,7 @@ The descriptor points at a table of functions (`faider_modifier_vtable`):
 | `save_state(self, write, ctx)` / `load_state(self, data, size)` | control | Optional: your own data beyond the parameters, kept in sessions. `load_state` comes before the instance first runs. |
 | `param_text(self, id, value, out, size)` | control | Optional: a value as you'd show it. For a stepped parameter, naming every value makes it a drop-down. |
 | `editor_open(self, parent, &w, &h)` / `editor_close(self)` | control | Optional: your own editor as a child of `parent` (an HWND). |
+| `idle(self)` | control | Optional: about 20 times a second, for work your modifier must do on the control thread. |
 
 The optional functions come after `set_key`. A table that ends before one of them (a smaller
 `struct_size`) doesn't offer it. Hosts check with `FAIDER_VTABLE_HAS`.

@@ -77,7 +77,9 @@ int main(int argc, char** argv) {
     faider::hosts::Catalog catalog;
     size_t usable = 0;
     for (const auto& p : found) {
-        std::fflush(stdout);  // (what came before is said even if this one crashes)
+        // (what came before is said even if this one crashes or hangs; and which one it was)
+        std::printf("trying\t%s\n", clean(p.name).c_str());
+        std::fflush(stdout);
         if (!tryOut(catalog.add(p))) {
             std::printf("error\t%s: it wouldn't start\n", clean(p.name).c_str());
             continue;

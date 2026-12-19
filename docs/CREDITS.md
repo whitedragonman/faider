@@ -19,7 +19,7 @@ What went into Faider.
 
 ## Works with (not included)
 
-- **OBS Studio** 28 or later, through its WebSocket server.
+- **OBS Studio**: the mix in through a virtual cable.
 - **VB-CABLE**: VB-Audio Software. Virtual cables between apps.
 
 ## Made with

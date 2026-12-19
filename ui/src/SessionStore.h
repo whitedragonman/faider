@@ -2,7 +2,7 @@
 
 // Where the console keeps the mix (%APPDATA%\Faider-next): session.json, written within a second of
 // a change and always whole (written beside, then moved into place); earlier versions in history\
-// (the newest 60); mixes saved by name in mixes\. A session.json that won't load is set aside as
+// (the newest 60). A session.json that won't load is set aside as
 // session.bad-<time>.json rather than written over.
 
 #include "faider/control/Controller.h"
@@ -29,7 +29,7 @@ public:
     // Written if it differs from what was last written; a version kept too when the newest is older
     // than versionEvery. True if it was written.
     bool save(const control::Json& session);
-    // A version kept now (start, exit, before opening or restoring another), unless it's the newest.
+    // A version kept now (start, exit), unless it's the newest.
     void keepVersion(const control::Json& session);
 
     struct Version {
@@ -38,10 +38,6 @@ public:
     };
     std::vector<Version> versions() const;  // newest first
     std::optional<control::Json> read(const juce::File& f) const;
-
-    // Mixes saved by name.
-    bool saveAs(const control::Json& session, const juce::String& name);
-    std::vector<juce::File> named() const;  // by name
 
     static constexpr int kVersions = 60;
     juce::RelativeTime versionEvery = juce::RelativeTime::minutes(2);

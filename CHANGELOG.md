@@ -50,7 +50,7 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   every 30 s; at once when Windows says devices changed): each try ran on the console's UI thread
   and could freeze it. Failures and slow tries go to the event log.
 - The apps playing sound are listed on a thread of their own every 2 s (a listing waits on Windows
-  for about 300 ms; done on the UI thread, by the app rules and the Apps page, it froze the console
+  for about 300 ms; done on the UI thread, it froze the console
   and every window it owns every 2 s). Settings pages are only read again while they're on screen.
 - Sync: chosen devices, or all of them, kept at the clock's sample rate, and set again when they
   reconnect or something changes them (`rateSync`, `setRateSync`; saved with the mix).
@@ -101,6 +101,11 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   params, latency and state host extensions; every audio port gets buffers (a sidechain silent),
   the main port by its flag; hidden parameters aren't listed.
 - LV2: an output atom port gets its room back before every run.
+- Plugins get control-thread time about 20 times a second (the SDK's optional `idle`): a VST3's
+  own window shows changes made in Faider (its sections, MIDI, scenes) as they happen, and a CLAP
+  plugin's main-thread callbacks are run. Undo and redo keep a section's plugin window open; a
+  strip removed closes its plugins' windows first. The scan keeps the plugins of a file that ran
+  before one of them crashed or hung, and names the one that did.
 - A mono plugin on a stereo strip hears both sides (their sum), not the left alone.
 - VST3: a knob turned in a plugin's own window now changes the sound (it reached the plugin's
   editor but not its audio), and Faider's controls follow it; a preset chosen there does too.
@@ -117,9 +122,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - One JSON command set inside the console, with an event for every change. Remote control (the
   WebSocket server, OSC, the windowless `faider` program and the Stream Deck plugin) is out for
   now; what it works with will be decided later.
-- Settings > Automation (OBS), Macros (and triggers), Apps (app rules) and Mix (saving by name,
-  history, export and import) are out of the console for now, as is the hotkey action Macro. The
-  command set still has them; the mix keeps saving itself and its last 60 versions.
+- OBS control, macros and triggers, app rules, the `setup` command and mixes saved by name are out
+  for now (their pages and their code), until they're needed. The mix still saves itself and keeps
+  its last 60 versions; a mix saved with any of them still opens (they're left out).
 - MIDI mapping with learn.
 - Settings > MIDI as the earlier Faider had it: learning is cancelled by Learn again (Cancel), Esc
   or leaving the page; inputs switched on or off one by one (kept per PC) and Refresh; Clear all
@@ -135,13 +140,7 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Settings > General: Restart now after choosing a language; Pin to one core for Boost (and the
   core shown with the priority); Save report... (the last three event logs, the last crash, the
   settings and versions, zipped; never the mix).
-- Settings > Mix: Export... and Import... (a mix as a file anywhere; the one before kept in
-  history). Removing a saved mix or a macro asks first. Scenes can be deleted (right-click Recall,
-  or Find), asked first.
-- Macros: rename (double-click the name; hotkeys, triggers and macros that run it follow), steps
-  reordered and edited in place, Momentary (mutes and volumes go back when the hotkey is let go),
-  and the macro's hotkey set on its own page. Protocol: `macroRename`, `macroRelease`,
-  `momentary` on `macroSet`.
+- Scenes can be deleted (right-click Recall, or Find), asked first.
 - Pads and Tape open in windows of their own (one per source; where they were is kept; closed
   with the source) instead of a popout.
 - Tips: a short tip on each page the first time it opens (Settings > General: Tips, Show again).
@@ -153,13 +152,9 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   strips' order.
 - Scenes (recalled at once or with a glide), a recorder (any strip to WAV), 64 pads and a gapless
   tape (any file Windows can play).
-- Sessions keep all of it. They never keep the OBS password.
+- Sessions keep all of it.
 - Talking while muted: a muted channel fed by a microphone that hears you says so (the event log,
   a tray notice; `talkingMuted` event), at most every 15 s. Settings > General switches it off.
-- App rules (Settings > Apps): a program that plays without a channel gets one, routed to the bus
-  or output its rule names. Removing that program's channel removes its rule.
-
-### The console
 - Update check (Settings > General > Updates): GitHub's latest release, at most once a day after
   start, or Check now; a newer one shows a notice and Download. Can be switched off.
 - Instant replay: a strip's last 30 s to 5 min kept (Instant replay on its menu); saved on request, by
@@ -177,18 +172,18 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - SteamVR overlay (OpenVR, delay-loaded): the mini mixer, mic channels and scene keys on SteamVR's
   dashboard, pointed at with a controller; the mic's LIVE / MUTED always in view, on the head or either hand, moved and sized from the
   dashboard panel's Mic badge row. Only while
-  SteamVR runs (never started from here). Triggers: SteamVR starts / stops (`steamvr` event).
+  SteamVR runs (never started from here). (`steamvr` event).
 - Runs with user rights: started as administrator, the console starts itself again through the
   desktop's shell (the overlay can't reach an elevated program); `--allow-admin` keeps it.
 - Settings > General: zoom (75-200%), start with Windows (in the tray), and Windows audio boost:
   audiodg to High priority through faider-boost.exe, which Windows asks about first (only from
   Program Files); undone by a Windows audio restart, which is noticed and offered again in Check.
 - The first start opens the manual's Getting started, which shows how to add your devices (the
-  Setup page that asked four questions is gone; the `setup` command stays). Check (pre-flight): VB-CABLE, the mic output, muted on the
+  Setup page that asked four questions is gone). Check (pre-flight): VB-CABLE, the mic output, muted on the
   way, Windows' defaults on the cable, solos, outputs off; each with a fix; run after each start.
 - Notices in the window's corner: a device connected or gone, a strip clipping (`clip` event), a
-  scene, a macro, undo and redo (`undo`, `redo` events); each kind switchable.
-- Find (Ctrl+K, Tools > Find): settings pages by what's on them, scenes, macros, strips (mute,
+  scene, undo and redo (`undo`, `redo` events); each kind switchable.
+- Find (Ctrl+K, Tools > Find): settings pages by what's on them, scenes, strips (mute,
   solo, switch off), Simple/Pro, undo and redo.
 - One page, in the order sound flows: sources, then channel strips, buses and outputs, with the
   routes drawn as squared-off wires, each on a track of its own above the strips. Click a source (or
@@ -234,17 +229,10 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
 - Simple and Pro modes on the desk. Simple: each strip On/Off, its volume in %, and Playing, Silent
   or Off; wires lit while they carry sound. Pro: the whole desk. Sources now have a level
   (`meters` reports it).
-- Settings > Automation: the OBS connection and its rules, with forms for an OBS scene recalling a
-  Faider scene and a strip's mute muting an OBS input.
-- Macros (Settings > Macros): steps run in turn (scene, mute, unmute, volume, wait, pad, record,
-  another macro, or any command), run from the page or a hotkey, and by
-  triggers: an app starting or closing, a device connecting or going, a strip or source loud or
-  silent for a time, a time of day, a scene recalled. Kept in sessions. `record` without a path
-  uses the record folder.
 - Ducking: a strip down (-6 to -24 dB) while another sounds, back when it stops (hold, release),
   without moving its fader. Strip menu: Duck under, Duck by. Kept in sessions.
 - The mix saved within a second of each change (written whole), the last 60 versions kept, a mix
-  that won't load set aside instead of written over, and mixes saved by name: Settings > Mix.
+  that won't load set aside instead of written over.
 - An event log (logs\, a file a day, 14 days) and crash reports (a minidump in crashes\, said at the
   next start).
 - Solo (S): the other channels and buses cut but what feeds or is fed by the soloed, outputs never;

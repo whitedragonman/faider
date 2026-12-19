@@ -4,7 +4,6 @@
 
 #include "Hotkeys.h"
 #include "Language.h"
-#include "SessionStore.h"
 #include "Settings.h"
 #include "faider/Version.h"
 #include "faider/windows/AudioBoost.h"
@@ -1072,7 +1071,7 @@ MixerView::MixerView(Model& model)
         menu.addItem(7, TRANS("Mini mixer"));
         menu.addItem(8, TRANS("Overlay"));
         menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
-            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "automation", "macros", "mix", "manual", "apps", "find"};
+            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "", "", "", "manual", "", "find"};
             if (r > 0 && r < 15 && onTool) onTool(names[r]);
         });
     };

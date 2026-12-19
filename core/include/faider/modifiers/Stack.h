@@ -70,6 +70,9 @@ public:
     bool openEditor(void* parent, uint32_t& width, uint32_t& height);
     void closeEditor();
     bool editorOpen() const { return editorOpen_; }
+    void idle() {
+        if (FAIDER_VTABLE_HAS(vtable_, idle)) vtable_->idle(self_);
+    }
 
     // Written by whoever runs the stack (the engine's audio thread); readable from any thread.
     std::atomic<bool> bypassed{false};

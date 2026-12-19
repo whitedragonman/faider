@@ -516,6 +516,7 @@ public:
     // Closed: to the tray, still running (said there the first time).
     void hideMain() {
         if (!window_) return;
+        if (!tray_) return systemRequestedQuit();  // (no tray icon to come back from: closing quits)
         window_->keep();
         window_->setVisible(false);
         if (tray_ && ui::settings::getInt("trayHint", 0) == 0) {
@@ -737,7 +738,7 @@ private:
         const auto messages = midi_.take();
         for (const auto& m : messages) controller_->midi({m.device, m.status, m.data1, m.data2});
         if (!messages.empty()) model_->sync();
-        controller_->serve();
+        controller_->tick();
         if (ticks_ % 50 == 0) syncHotkeys();
         if (ticks_ % 200 == 0) store_.save(controller_->session());  // (about once a second: only if it changed)
         // Devices: at once when Windows says something changed; every 2 s anyway.
