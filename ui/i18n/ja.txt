@@ -531,3 +531,7 @@ countries: ja
 "Recording" = "録音中"
 "OBS rules work both ways." = "OBS ルールは双方向に働きます。"
 "Log" = "ログ"
+"Window" = "ウィンドウ"
+"%1 of %2" = "%1 / %2"
+"%1: window failed" = "%1: ウィンドウを開けません"
+"Still running in the tray" = "通知領域で実行中"

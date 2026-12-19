@@ -6,6 +6,7 @@
 
 #include "../ui/src/Encode.h"
 #include "../ui/src/EventLog.h"
+#include "../ui/src/Frames.h"
 #include "../ui/src/Language.h"
 #include "../ui/src/Model.h"
 #include "../ui/src/SessionStore.h"
@@ -316,7 +317,55 @@ void console() {
             png.writeImageToStream(sections->createComponentSnapshot(sections->getLocalBounds()), out);
             sections->setSize(470, 700);
         }
-        CHECK(model.removeSection(voice, last).empty());
+        // And its own window (never shown here: nothing takes focus), headed by what it works on.
+        CHECK(sections->windowButton(last) == nullptr && sections->windowButton(4) == nullptr);  // (none offered yet; Faider's own have none)
+        {
+            ui::PluginWindows windows(model, false);
+            model.openWindow = [&](uint32_t n, uint32_t s) { return windows.open(n, s); };
+            sections->rebuild();
+            auto* button = sections->windowButton(last);
+            CHECK(button != nullptr && button->getButtonText() == "Window" && sections->windowButton(4) == nullptr);
+            if (button) button->onClick();
+            const String place = String(last + 1) + " of " + String(last + 1);
+            CHECK(windows.count() == 1 && windows.header(0) == "Voice  " + place + "  Big Plugin");
+            CHECK(windows.title(0) == String::fromUTF8("Voice \xe2\x80\xba Big Plugin"));
+            CHECK(engine.stack(graph::NodeId{voice})->at(last).editorOpen());
+            CHECK(windows.open(voice, last) && windows.count() == 1);  // (again: the same window)
+            if (auto* body = windows.content(0)) {
+                CHECK(body->getWidth() >= 300 && body->getHeight() >= 200);  // (the plugin's 300 x 200, and the strip along the top)
+                if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+                    FileOutputStream out(File(folder).getChildFile("plugin-window.png"));
+                    out.setPosition(0);
+                    out.truncate();
+                    PNGImageFormat().writeImageToStream(body->createComponentSnapshot(body->getLocalBounds()), out);
+                }
+            }
+            // Its In is the section's bypass.
+            if (auto* in = windows.inButton(0)) {
+                in->setToggleState(false, dontSendNotification);
+                in->onClick();
+                engine.process(256);
+                CHECK(engine.stack(graph::NodeId{voice})->at(last).bypassed.load());
+                CHECK(model.setBypassed(voice, last, false).empty());
+            }
+            // Moved up: the window follows it, its editor open on the rebuilt section.
+            CHECK(model.moveSection(voice, last, -1).empty());
+            windows.follow();
+            CHECK(windows.count() == 1 && windows.slot(0) == last - 1 && engine.stack(graph::NodeId{voice})->at(last - 1).editorOpen());
+            CHECK(windows.header(0).contains(String(last) + " of "));
+            // Another section added: still open (on the rebuilt stack).
+            CHECK(model.addSection(voice, "dev.faider.width").empty());
+            windows.follow();
+            CHECK(windows.count() == 1 && engine.stack(graph::NodeId{voice})->at(last - 1).editorOpen());
+            CHECK(model.removeSection(voice, last + 1).empty());
+            CHECK(model.moveSection(voice, last - 1, +1).empty());
+            windows.follow();
+            // Removed: its window goes.
+            CHECK(model.removeSection(voice, last).empty());
+            windows.follow();
+            CHECK(windows.count() == 0);
+            model.openWindow = nullptr;
+        }
         model.dispatchPendingMessages();
         sections->rebuild();
     }

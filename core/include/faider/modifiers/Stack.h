@@ -74,6 +74,10 @@ public:
     // Written by whoever runs the stack (the engine's audio thread); readable from any thread.
     std::atomic<bool> bypassed{false};
 
+    // Which section this is, to whoever built the stack (the controller): kept when the section is
+    // carried into a rebuilt stack, so a plugin window can follow it. 0: none given.
+    uint64_t tag = 0;
+
     // The peak (as gain) just after this modifier, falling about 26 dB a second. Written by the
     // audio thread (Stack::process), read from any thread.
     float level() const { return level_.load(std::memory_order_relaxed); }

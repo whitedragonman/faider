@@ -106,10 +106,14 @@ void commands() {
     Json s = ok(c, {{"cmd", "stack"}, {"node", 10}});
     CHECK(s["slots"].size() == 2 && s["slots"][0]["bypassed"] == true);
     CHECK(std::fabs(s["slots"][1]["params"][0]["value"].get<float>() + 6.0f) < 1e-4f);
-    // Sections kept whole ({"keep": I}): a section added in front and the rest moved, each as it was.
+    // Sections kept whole ({"keep": I}): a section added in front and the rest moved, each as it was,
+    // with its tag (which section it is: a plugin window follows it); the new one a tag of its own.
+    const uint64_t tag0 = s["slots"][0]["tag"], tag1 = s["slots"][1]["tag"];
+    CHECK(tag0 != 0 && tag1 != 0 && tag0 != tag1);
     ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"modifier", "dev.faider.width"}}, {{"keep", 1}}, {{"keep", 0}}}}});
     s = ok(c, {{"cmd", "stack"}, {"node", 10}});
     CHECK(s["slots"].size() == 3 && s["slots"][1]["modifier"] == "dev.faider.gain" && s["slots"][2]["bypassed"] == true);
+    CHECK(s["slots"][1]["tag"] == tag1 && s["slots"][2]["tag"] == tag0 && s["slots"][0]["tag"] != tag0 && s["slots"][0]["tag"] != tag1);
     CHECK(std::fabs(s["slots"][1]["params"][0]["value"].get<float>() + 6.0f) < 1e-4f);
     CHECK(c.handle(Json{{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"keep", 7}}}}})["ok"] == false);  // (no such section)
     ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"keep", 2}}, {{"keep", 1}}}}});

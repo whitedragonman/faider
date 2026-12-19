@@ -291,7 +291,7 @@ Json Controller::stackJson(uint32_t node) const {
     for (size_t i = 0; i < stack->size(); ++i) {
         const auto& m = stack->at(i);
         Json slot = {{"modifier", m.id()}, {"name", m.name()}, {"bypassed", m.bypassed.load()}, {"latency", m.latencyFrames()},
-                     {"editor", m.hasEditor()}, {"level", m.level()}, {"params", paramsOf(m)}};
+                     {"editor", m.hasEditor()}, {"tag", m.tag}, {"level", m.level()}, {"params", paramsOf(m)}};
         if (const auto* d = findModifier(m.id())) slot["vendor"] = d->vendor ? d->vendor : "";
         slots.push_back(slot);
     }
@@ -304,20 +304,24 @@ std::string Controller::buildStack(const graph::Node& node, const Json& slots, s
     auto stack = std::make_shared<modifiers::Stack>(engine_.sampleRate(), engine_.maxFrames(), node.channels);
     // {"keep": I}: the node's section I as it is now (its modifier, bypass, parameters and its
     // whole state: a plugin's preset, IR or sample too), so editing the stack loses nothing.
+    // It keeps its tag too (which section it is, for a plugin window following it).
     std::optional<Json> current;
+    std::shared_ptr<const modifiers::Stack> now;
     auto keep = [&](size_t i) -> std::optional<Json> {
         if (!current) {
-            auto now = engine_.stack(node.id);
+            now = engine_.stack(node.id);
             current = now ? slotsJson(*now) : Json::array();
         }
         return i < current->size() ? std::optional<Json>((*current)[i]) : std::nullopt;
     };
     for (size_t i = 0; i < slots.size(); ++i) {
         Json s = slots[i];
+        uint64_t tag = 0;
         if (s.is_object() && s.contains("keep")) {
             const Json& at = s["keep"];
             const auto k = at.is_number_integer() && at.get<int64_t>() >= 0 ? keep(static_cast<size_t>(at.get<int64_t>())) : std::nullopt;
             if (!k) return "slot " + std::to_string(i) + ": no section " + s["keep"].dump() + " to keep";
+            tag = now->at(static_cast<size_t>(at.get<int64_t>())).tag;
             s = *k;
         }
         const std::string id = field<std::string>(s, "modifier");
@@ -339,6 +343,7 @@ std::string Controller::buildStack(const graph::Node& node, const Json& slots, s
             return "slot " + std::to_string(i) + " (" + id + "): " + modifiers::toString(e);
         }
         auto& m = stack->at(stack->size() - 1);
+        m.tag = tag ? tag : ++nextTag_;
         // Its own state first (a plugin's), then the parameters over it. A plugin whose state was
         // taken already has its parameters in it: setting them again would only race it.
         bool stated = false;
@@ -976,6 +981,7 @@ Json Controller::handleOne(const Json& request) {
                 for (const auto& slot : builtin::outputStrip()) slots.push_back({{"modifier", slot.modifier->id}, {"bypassed", slot.bypassed}});
             }
             if (auto why = buildStack(*n, slots, stack); !why.empty()) return fail(why);
+            closeEditors(node);
             if (engine_.setStack(NodeId{node}, stack) != engine::EngineError::None) return fail("the stack doesn't fit the node");
             emit({{"event", "stack"}, {"node", node}});
             // Echo cancel with no key: what the speakers play (the first output that isn't the mic
@@ -2302,6 +2308,13 @@ Json Controller::devicesChanged() {
     return changes;
 }
 
+void Controller::closeEditors(uint32_t node) {
+    // (the old stack may outlive the swap a moment, in the audio thread's last program: its plugins'
+    // windows go now, on this thread, not whenever it's freed)
+    if (auto old = engine_.stackForControl(NodeId{node}))
+        for (size_t i = 0; i < old->size(); ++i) old->at(i).closeEditor();
+}
+
 modifiers::Modifier* Controller::modifier(uint32_t node, uint32_t slot) const {
     auto stack = engine_.stackForControl(NodeId{node});
     return stack && slot < stack->size() ? &stack->at(slot) : nullptr;
@@ -2409,6 +2422,7 @@ std::string Controller::loadSession(const Json& s) {
         std::vector<MidiMapping> midi;
         if (s.contains("midi"))
             for (const Json& m : s["midi"]) midi.push_back(mappingFromJson(m));
+        for (const auto& n : engine_.graph().nodes()) closeEditors(n.id.value);  // (every stack is replaced)
         if (auto rejection = engine_.apply(edits)) return std::string("the session couldn't be applied: ") + graph::toString(rejection->error);
         midi_ = std::move(midi);
         learning_.reset();
@@ -2489,7 +2503,10 @@ std::string Controller::loadSession(const Json& s) {
             for (const Json& r : o.value("fromFaider", Json::array()))
                 obsBridge_->add(ObsOutRule{r.value("match", Json::object()), r.value("request", ""), r.value("data", Json::object())});
         }
-        for (auto& [id, stack] : stacks) engine_.setStack(id, stack);
+        for (auto& [id, stack] : stacks) {
+            closeEditors(id.value);
+            engine_.setStack(id, stack);
+        }
         colours_.clear();
         spacers_.clear();
         solo_.clear();  // (solo isn't kept: a mix never starts cut)

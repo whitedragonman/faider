@@ -531,3 +531,7 @@ countries: pl
 "Recording" = "Nagrywanie"
 "OBS rules work both ways." = "Reguły OBS działają w obie strony."
 "Log" = "Dziennik"
+"Window" = "Okno"
+"%1 of %2" = "%1 z %2"
+"%1: window failed" = "%1: nie otwarto okna"
+"Still running in the tray" = "Nadal działa w zasobniku"

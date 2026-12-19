@@ -531,3 +531,7 @@ countries: cn sg
 "Recording" = "录制中"
 "OBS rules work both ways." = "OBS 规则双向生效。"
 "Log" = "日志"
+"Window" = "窗口"
+"%1 of %2" = "%1 / %2"
+"%1: window failed" = "%1：窗口无法打开"
+"Still running in the tray" = "仍在通知区域运行"

@@ -280,7 +280,8 @@ private:
 class StackView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
     // node 0: whichever strip is selected; otherwise always that one (a strip's popout). Every
-    // section's controls are here, a plugin's too (no plugin windows).
+    // section's controls are here, a plugin's too; a plugin with its own editor also has a Window
+    // button (the model's openWindow).
     explicit StackView(Model& model, uint32_t node = 0);
     uint32_t target() const { return fixed_ ? fixed_ : model_.selected(); }
     ~StackView() override;
@@ -293,6 +294,7 @@ public:
     juce::Slider* paramSlider(uint32_t slot, uint32_t param);
     juce::ComboBox* paramChoice(uint32_t slot, uint32_t param);
     juce::Button* bypassButton(uint32_t slot);
+    juce::Button* windowButton(uint32_t slot);  // (null: none)
     size_t slotCount() const { return slots_.size(); }
     // A Close button in its header, for when it slides out of the desk.
     void setOnClose(std::function<void()> close);

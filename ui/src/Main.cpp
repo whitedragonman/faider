@@ -2,6 +2,7 @@
 
 #include "Encode.h"
 #include "EventLog.h"
+#include "Frames.h"
 #include "Hotkeys.h"
 #include "Language.h"
 #include "Model.h"
@@ -409,6 +410,9 @@ public:
             return checks;
         };
         window_ = std::make_unique<Window>(content, !startInTray_);
+        window_->onClose = [this] { hideMain(); };
+        pluginWindows_ = std::make_unique<ui::PluginWindows>(*model_);
+        model_->openWindow = [this](uint32_t node, uint32_t slot) { return pluginWindows_->open(node, slot); };
         makeTray();
         steamVr_ = std::make_unique<ui::SteamVr>(*model_);
         steamVr_->onRunning = [this](bool running) {
@@ -447,7 +451,10 @@ public:
         overlay_.reset();
         lightDot_.reset();
         lightOut_.close();
+        if (model_) model_->openWindow = nullptr;
+        pluginWindows_.reset();
         main_ = nullptr;
+        if (window_) window_->keep();
         window_.reset();
         model_.reset();
         midi_.close();
@@ -457,6 +464,8 @@ public:
     }
 
     void systemRequestedQuit() override { quit(); }
+    // Faider started again while it runs (its window hidden in the tray, say): this one shown.
+    void anotherInstanceStarted(const String&) override { showMain(); }
 
     // The hotkeys, registered with Windows again whenever the list changes (one Windows refuses:
     // another app owns that combination, said on the Hotkeys page).
@@ -506,6 +515,17 @@ public:
                 if (r == 4) systemRequestedQuit();
             });
         };
+    }
+
+    // Closed: to the tray, still running (said there the first time).
+    void hideMain() {
+        if (!window_) return;
+        window_->keep();
+        window_->setVisible(false);
+        if (tray_ && ui::settings::getInt("trayHint", 0) == 0) {
+            ui::settings::set("trayHint", 1);
+            tray_->showInfoBubble("Faider", TRANS("Still running in the tray"));
+        }
     }
 
     void showMain() {
@@ -656,23 +676,33 @@ public:
     }
 
 private:
+    // The console's window: where it was left (size, place, maximised; a screen gone since: on one
+    // that's there), else centred. Its close button hides it to the tray (Quit is in the tray's menu).
     struct Window : DocumentWindow {
+        std::function<void()> onClose;
         Window(Component* content, bool shown)
             : DocumentWindow("Faider Console", ui::colours::background, DocumentWindow::allButtons) {
             setUsingNativeTitleBar(true);
             setContentOwned(content, true);
             setResizable(true, true);
             setResizeLimits(900, 560, 4000, 3000);
-            centreWithSize(getWidth(), getHeight());
+            const String was = ui::settings::get("window");
+            if (was.isEmpty() || !restoreWindowStateFromString(was)) centreWithSize(getWidth(), getHeight());
+            ui::themeTitleBar(*this);
             setVisible(shown);
         }
-        void closeButtonPressed() override { JUCEApplication::getInstance()->systemRequestedQuit(); }
+        void keep() { ui::settings::set("window", getWindowStateAsString()); }
+        void closeButtonPressed() override {
+            if (onClose) onClose();
+            else JUCEApplication::getInstance()->systemRequestedQuit();
+        }
     };
     struct MiniWindow : DocumentWindow {
         explicit MiniWindow(Component* content) : DocumentWindow(TRANS("Mini mixer"), ui::colours::background, DocumentWindow::closeButton) {
             setUsingNativeTitleBar(true);
             setContentNonOwned(content, true);  // (fitted to it, and again when its strips change)
             setResizable(false, false);
+            ui::themeTitleBar(*this);
         }
         void closeButtonPressed() override { setVisible(false); }
     };
@@ -762,6 +792,7 @@ private:
     ui::encode::Queue encoder_;                 // recordings into the format chosen
     std::unique_ptr<ui::Model> model_;
     std::unique_ptr<Window> window_;
+    std::unique_ptr<ui::PluginWindows> pluginWindows_;  // (plugins' own windows; before window_ goes)
     std::unique_ptr<Tray> tray_;
     std::unique_ptr<ui::MiniMixer> miniView_;
     std::unique_ptr<ui::SteamVr> steamVr_;  // (made after the window; gone before the model)

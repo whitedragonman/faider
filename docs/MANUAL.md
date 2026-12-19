@@ -208,7 +208,8 @@ Faider hosts CLAP, VST3 and LV2 plugins as sections.
 
 - **Scan:** Settings > Plugins scans the standard folders and any you add. Each plugin is checked in a separate process, so one that crashes is listed as failed and doesn't take Faider with it.
 - **Drag and drop:** drop a `.vst3`, `.clap` or `.lv2` file from Explorer onto a strip.
-- **Its controls:** every plugin is worked from inside Faider: its controls are listed in its section like a built-in's, the ones it offers for automation (not its hidden ones). Faider opens no plugin windows.
+- **Its controls:** every plugin's controls are listed in its section like a built-in's, the ones it offers for automation (not its hidden ones).
+- **Its own window:** a plugin with its own editor has a **Window** button on its section. Along the window's top: the strip it's on (in the strip's colour), its place in the strip (**3 of 5**), its name, **In** and the level after it; the title bar says the same. It stays open while you move the section or change the strip's other sections, follows the plugin when it resizes itself, and closes when the section is removed.
 - **Its settings are kept:** adding, removing or moving a section leaves the others exactly as they were, a plugin's preset, loaded file and hidden settings too. They're saved with the mix.
 - **Checked first:** a scan also starts each plugin, runs silence through it and closes it, in a separate process. One that crashes or won't start is listed as failed instead of reaching the mix.
 - **Kept tidy:** a plugin whose file has gone, or that won't load, is left out at start. A mix that used it still opens, without that section, and says which it left out.
@@ -241,6 +242,8 @@ Settings > Hotkeys. They work system-wide, even while a game has focus. **Add ho
 A combination another app already owns is marked **In use**. Two hotkeys with one key are marked **Same key as**: only the first works. Under the list, **In Faider** lists the console's own keys: Ctrl+K Find, Ctrl+L MIDI map, Ctrl+Z Undo, Ctrl+Y Redo.
 
 ### Tray icon and mini mixer
+
+Closing Faider's window hides it to the tray: Faider keeps running. **Open** in the tray's menu (or starting Faider again) brings the window back; **Quit** closes Faider. The window opens where it was left, at the same size.
 
 Click the tray icon for the mini mixer; its menu has Open, Mini mixer, Overlay and Quit. The mini mixer has a fader, meter and mute for each strip ticked *In mini mixer* (the outputs if none). **Pin** keeps it on top.
 

@@ -62,6 +62,7 @@ struct Instance {
     const clap_plugin_state_t* state = nullptr;
     const clap_plugin_gui_t* gui = nullptr;
     bool guiCreated = false;
+    void* window = nullptr;  // (where its editor sits, while open)
     uint32_t ourChannels = 2, pluginIn = 2, pluginOut = 2, maxFrames = 0;
     bool active = false, processing = false;
     int64_t steady = 0;
@@ -141,8 +142,23 @@ const clap_host_latency_t kHostLatency{[](const clap_host_t* host) {
     if (auto* inst = instanceOf(host); inst && inst->latencyExt && inst->plugin) inst->latency = inst->latencyExt->get(inst->plugin);
 }};
 const clap_host_state_t kHostState{[](const clap_host_t*) {}};  // (the mix is saved with every change anyway)
+// Its editor asking to be another size (its own size menu or corner grip): the window it's in is
+// resized (Faider's window follows) and the plugin told. Shown and hidden only by Faider.
+const clap_host_gui_t kHostGui{
+    [](const clap_host_t*) {},
+    [](const clap_host_t* host, uint32_t width, uint32_t height) -> bool {
+        auto* inst = instanceOf(host);
+        if (!inst || !inst->guiCreated || !resizeWindow(inst->window, width, height)) return false;
+        inst->gui->set_size(inst->plugin, width, height);
+        return true;
+    },
+    [](const clap_host_t*) { return false; },
+    [](const clap_host_t*) { return false; },
+    [](const clap_host_t*, bool) {},
+};
 const void* hostExtension(const clap_host_t*, const char* id) {
     if (!id) return nullptr;
+    if (std::strcmp(id, CLAP_EXT_GUI) == 0) return &kHostGui;
     if (std::strcmp(id, CLAP_EXT_PARAMS) == 0) return &kHostParams;
     if (std::strcmp(id, CLAP_EXT_LATENCY) == 0) return &kHostLatency;
     if (std::strcmp(id, CLAP_EXT_STATE) == 0) return &kHostState;
@@ -372,12 +388,15 @@ int editorOpen(void* self, void* parent, uint32_t* width, uint32_t* height) {
     if (!gui || !gui->is_api_supported(inst->plugin, CLAP_WINDOW_API_WIN32, false)) return 0;
     if (!gui->create(inst->plugin, CLAP_WINDOW_API_WIN32, false)) return 0;
     inst->guiCreated = true;
+    inst->window = parent;
+    gui->set_scale(inst->plugin, windowScale(parent));  // (one that follows the window's DPI itself says no)
     clap_window_t window{};
     window.api = CLAP_WINDOW_API_WIN32;
     window.win32 = parent;
     if (!gui->set_parent(inst->plugin, &window) || !gui->get_size(inst->plugin, width, height)) {
         gui->destroy(inst->plugin);
         inst->guiCreated = false;
+        inst->window = nullptr;
         return 0;
     }
     gui->show(inst->plugin);
@@ -390,6 +409,7 @@ void editorClose(void* self) {
     inst->gui->hide(inst->plugin);
     inst->gui->destroy(inst->plugin);
     inst->guiCreated = false;
+    inst->window = nullptr;
 }
 
 const faider_modifier_vtable kVtable = {sizeof(faider_modifier_vtable), create, destroy, reset, process, latency,

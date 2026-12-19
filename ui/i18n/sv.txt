@@ -531,3 +531,7 @@ countries: se fi
 "Recording" = "Spelar in"
 "OBS rules work both ways." = "OBS-regler fungerar åt båda hållen."
 "Log" = "Logg"
+"Window" = "Fönster"
+"%1 of %2" = "%1 av %2"
+"%1: window failed" = "%1: fönstret öppnades inte"
+"Still running in the tray" = "Körs fortfarande i meddelandefältet"

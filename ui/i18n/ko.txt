@@ -531,3 +531,7 @@ countries: ko
 "Recording" = "녹음 중"
 "OBS rules work both ways." = "OBS 규칙은 양방향으로 작동합니다."
 "Log" = "로그"
+"Window" = "창"
+"%1 of %2" = "%1 / %2"
+"%1: window failed" = "%1: 창을 열 수 없음"
+"Still running in the tray" = "알림 영역에서 실행 중"

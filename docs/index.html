@@ -816,7 +816,8 @@
 <ul>
 <li><strong>Scan:</strong> Settings &gt; Plugins scans the standard folders and any you add. Each plugin is checked in a separate process, so one that crashes is listed as failed and doesn't take Faider with it.</li>
 <li><strong>Drag and drop:</strong> drop a <code>.vst3</code>, <code>.clap</code> or <code>.lv2</code> file from Explorer onto a strip.</li>
-<li><strong>Its controls:</strong> every plugin is worked from inside Faider: its controls are listed in its section like a built-in's, the ones it offers for automation (not its hidden ones). Faider opens no plugin windows.</li>
+<li><strong>Its controls:</strong> every plugin's controls are listed in its section like a built-in's, the ones it offers for automation (not its hidden ones).</li>
+<li><strong>Its own window:</strong> a plugin with its own editor has a <strong>Window</strong> button on its section. Along the window's top: the strip it's on (in the strip's colour), its place in the strip (<strong>3 of 5</strong>), its name, <strong>In</strong> and the level after it; the title bar says the same. It stays open while you move the section or change the strip's other sections, follows the plugin when it resizes itself, and closes when the section is removed.</li>
 <li><strong>Its settings are kept:</strong> adding, removing or moving a section leaves the others exactly as they were, a plugin's preset, loaded file and hidden settings too. They're saved with the mix.</li>
 <li><strong>Checked first:</strong> a scan also starts each plugin, runs silence through it and closes it, in a separate process. One that crashes or won't start is listed as failed instead of reaching the mix.</li>
 <li><strong>Kept tidy:</strong> a plugin whose file has gone, or that won't load, is left out at start. A mix that used it still opens, without that section, and says which it left out.</li>
@@ -867,6 +868,7 @@
 </table></div>
 <p>A combination another app already owns is marked <strong>In use</strong>. Two hotkeys with one key are marked <strong>Same key as</strong>: only the first works. Under the list, <strong>In Faider</strong> lists the console's own keys: Ctrl+K Find, Ctrl+L MIDI map, Ctrl+Z Undo, Ctrl+Y Redo.</p>
 <h3 id="tray-icon-and-mini-mixer">Tray icon and mini mixer</h3>
+<p>Closing Faider's window hides it to the tray: Faider keeps running. <strong>Open</strong> in the tray's menu (or starting Faider again) brings the window back; <strong>Quit</strong> closes Faider. The window opens where it was left, at the same size.</p>
 <p>Click the tray icon for the mini mixer; its menu has Open, Mini mixer, Overlay and Quit. The mini mixer has a fader, meter and mute for each strip ticked <em>In mini mixer</em> (the outputs if none). <strong>Pin</strong> keeps it on top.</p>
 <div class="shots"><figure class="shot"><button type="button" class="shot-open" aria-label="The mini mixer with four strips"><img data-shot="images/mini-mixer.png" alt="The mini mixer with four strips" loading="lazy"></button><figcaption>The mini mixer with four strips</figcaption></figure></div>
 <h3 id="overlay">Overlay</h3>

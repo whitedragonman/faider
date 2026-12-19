@@ -82,6 +82,8 @@ public:
         refresh();
         sendChangeMessage();
     }
+    // A plugin section's own window (the console's PluginWindows); unset: no plugin windows here.
+    std::function<bool(uint32_t node, uint32_t slot)> openWindow;
     // Every error and note, as it's said (the console logs them).
     std::function<void(const std::string& text, bool problem)> onMessage;
     void report(const std::string& error) {

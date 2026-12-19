@@ -265,7 +265,7 @@ target_include_directories(openvr INTERFACE "${_openvr}/headers")
 target_link_libraries(openvr INTERFACE "${_openvr}/lib/win64/openvr_api.lib" delayimp)
 target_link_options(openvr INTERFACE "/DELAYLOAD:openvr_api.dll")
 set(OPENVR_DLL "${_openvr}/bin/win64/openvr_api.dll")
-set(FAIDER_UI_SOURCES ui/src/Model.cpp ui/src/Views.cpp ui/src/Language.cpp ui/src/Settings.cpp ui/src/Hotkeys.cpp ui/src/SessionStore.cpp ui/src/EventLog.cpp
+set(FAIDER_UI_SOURCES ui/src/Model.cpp ui/src/Views.cpp ui/src/Frames.cpp ui/src/Language.cpp ui/src/Settings.cpp ui/src/Hotkeys.cpp ui/src/SessionStore.cpp ui/src/EventLog.cpp
     ui/src/SteamVr.cpp ui/src/Encode.cpp ui/src/Update.cpp)
 # The interface's translations (ui/i18n/<code>.txt), built in.
 file(GLOB FAIDER_TRANSLATIONS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/*.txt")

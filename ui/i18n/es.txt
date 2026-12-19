@@ -531,3 +531,7 @@ countries: es mx ar co cl pe
 "Recording" = "Grabando"
 "OBS rules work both ways." = "Las reglas de OBS funcionan en ambos sentidos."
 "Log" = "Registro"
+"Window" = "Ventana"
+"%1 of %2" = "%1 de %2"
+"%1: window failed" = "%1: la ventana no se abrió"
+"Still running in the tray" = "Sigue en la bandeja del sistema"

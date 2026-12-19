@@ -48,6 +48,20 @@ inline void feedPlugin(const float* const* ours, uint32_t channels, float* const
 }
 
 // Paths from and to UTF-8 (Windows paths are UTF-16 underneath).
+// A plugin's editor and the window it sits in (Faider's, an HWND). Its scale: the window's DPI over
+// 96 (plugins size themselves in pixels). Resizing it: the plugin asked to be another size (its own
+// size menu or corner grip); Faider's window watches this one's size and follows. Only on the
+// thread that owns the window (else false: a plugin asking from another thread isn't resized).
+inline double windowScale(void* window) {
+    const UINT dpi = window ? GetDpiForWindow(static_cast<HWND>(window)) : 0;
+    return dpi ? dpi / 96.0 : 1.0;
+}
+inline bool resizeWindow(void* window, uint32_t width, uint32_t height) {
+    const HWND hwnd = static_cast<HWND>(window);
+    if (!hwnd || GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId()) return false;
+    return SetWindowPos(hwnd, nullptr, 0, 0, static_cast<int>(width), static_cast<int>(height), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != 0;
+}
+
 inline std::filesystem::path pathOf(const std::string& utf8) { return std::filesystem::path(widen(utf8)); }
 inline std::string utf8Of(const std::filesystem::path& p) { return narrow(p.wstring().c_str()); }
 

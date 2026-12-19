@@ -1,5 +1,6 @@
 #include "Views.h"
 #include "Encode.h"
+#include "Frames.h"
 
 #include "Hotkeys.h"
 #include "Language.h"
@@ -1970,6 +1971,7 @@ struct MixerView::PlayerWindow : DocumentWindow {
         setResizeLimits(420, 300, 4000, 3000);
         const String was = settings::get(key);
         if (was.isEmpty() || !restoreWindowStateFromString(was)) centreWithSize(getWidth(), getHeight());
+        themeTitleBar(*this);
     }
     ~PlayerWindow() override { settings::set(key, getWindowStateAsString()); }
     void closeButtonPressed() override {
@@ -2169,7 +2171,8 @@ struct StackView::Slot : Component {
     uint32_t index = 0;
     Label title;
     ToggleButton in{TRANS("In")};
-    TextButton up{"^"}, down{"v"}, remove{"x"};
+    TextButton up{"^"}, down{"v"}, remove{"x"}, window{TRANS("Window")};
+    bool hasWindow = false;  // (a plugin with its own editor)
     LedMeter meter;
     struct Control {
         uint32_t param = 0;
@@ -2196,6 +2199,7 @@ struct StackView::Slot : Component {
         down.setBounds(top.removeFromRight(26));
         up.setBounds(top.removeFromRight(26));
         in.setBounds(top.removeFromRight(50));
+        if (hasWindow) window.setBounds(top.removeFromRight(80).reduced(2, 0));
         title.setBounds(top);
         for (auto& c : controls) {
             auto row = b.removeFromTop(26);
@@ -2268,7 +2272,7 @@ void StackView::rebuild() {
     for (const Json& s : slots) shape += s["modifier"].get<std::string>() + (s["bypassed"].get<bool>() ? "-" : "+");
     if (n) shape += "/" + (*n)["name"].get<std::string>() + "/" + model_.graph()["edges"].dump();
     const auto mods = model_.modifiers();
-    shape += "/" + std::to_string(mods.size());
+    shape += "/" + std::to_string(mods.size()) + (model_.openWindow ? "w" : "");
     if (shape == shape_) return;
     shape_ = shape;
 
@@ -2310,6 +2314,13 @@ void StackView::rebuild() {
         slot->up.onClick = [this, index] { model_.moveSection(target(), index, -1); };
         slot->down.onClick = [this, index] { model_.moveSection(target(), index, +1); };
         slot->remove.onClick = [this, index] { model_.removeSection(target(), index); };
+        slot->hasWindow = s.value("editor", false) && model_.openWindow != nullptr;
+        if (slot->hasWindow) {
+            slot->window.onClick = [this, index] {
+                if (model_.openWindow) model_.openWindow(target(), index);
+            };
+            slot->addAndMakeVisible(slot->window);
+        }
         for (Component* c : std::initializer_list<Component*>{&slot->title, &slot->in, &slot->up, &slot->down, &slot->remove, &slot->meter})
             slot->addAndMakeVisible(c);
         for (const Json& p : s["params"]) {
@@ -2431,6 +2442,12 @@ ComboBox* StackView::paramChoice(uint32_t slot, uint32_t param) {
         if (s->index == slot)
             for (auto& c : s->controls)
                 if (c.param == param) return c.choice.get();
+    return nullptr;
+}
+
+Button* StackView::windowButton(uint32_t slot) {
+    for (auto& s : slots_)
+        if (s->index == slot) return s->hasWindow ? &s->window : nullptr;
     return nullptr;
 }
 
@@ -6155,6 +6172,7 @@ struct MainComponent::ToolWindow : DocumentWindow {
         setResizable(true, false);
         setResizeLimits(std::min(760, size.getWidth()), std::min(420, size.getHeight()), 4000, 3000);
         centreWithSize(getWidth(), getHeight());
+        themeTitleBar(*this);
     }
     void closeButtonPressed() override { setVisible(false); }
 };

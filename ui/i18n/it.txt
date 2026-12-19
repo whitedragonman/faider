@@ -531,3 +531,7 @@ countries: it ch
 "Recording" = "Registrazione"
 "OBS rules work both ways." = "Le regole OBS funzionano in entrambi i sensi."
 "Log" = "Registro"
+"Window" = "Finestra"
+"%1 of %2" = "%1 di %2"
+"%1: window failed" = "%1: la finestra non si è aperta"
+"Still running in the tray" = "Ancora attivo nell'area di notifica"

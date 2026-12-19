@@ -83,8 +83,16 @@ from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
   kept whole (`setStack` slot `{"keep": I}`), its plugin's state too (presets, loaded files, hidden
   settings), not just its listed parameters. Before, every edit to a strip's sections recreated its
   plugins from their parameters alone.
-- Plugins are worked from inside Faider only: every plugin's controls are listed in its section,
-  and Faider opens no plugin windows.
+- Every plugin's controls are listed in its section. A plugin with its own editor also opens it in
+  a window (**Window**), headed by what it works on: the strip (in its colour), its place in the
+  strip, its name, In and the level after it. The window follows its section when the strip's
+  sections are moved or changed (each section has a tag the controller keeps across rebuilds), closes
+  when it's removed, and follows the plugin when it resizes itself (VST3 IPlugFrame, CLAP gui
+  request_resize). Plugins are told the screen's scale (VST3 content scale, CLAP set_scale) and the
+  window is sized in the screen's pixels, so editors are the right size on a scaled screen.
+- The console's window opens where it was left, at the same size; its close button hides it to the
+  tray (Quit is in the tray's menu; starting Faider again shows it). Faider's windows have dark
+  title bars in the theme's colours.
 - A mix opens even if one of its plugins won't load or refuses its saved settings: that section is
   left out (or starts as new), and the mix says which.
 - VST3: Faider's own changes reach the plugin's controller too, so its saved state matches what it

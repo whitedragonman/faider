@@ -8,6 +8,7 @@
 #include "pluginterfaces/base/ipluginbase.h"
 #include "pluginterfaces/base/smartpointer.h"
 #include "pluginterfaces/gui/iplugview.h"
+#include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "pluginterfaces/vst/ivstattributes.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
@@ -249,6 +250,27 @@ private:
     Instance* owner_;
 };
 
+// Where the plugin's window sits: it asks here to be another size (its own size menu or corner
+// grip). The window it's in is resized and the plugin told; Faider's window follows.
+class Frame : public IPlugFrame {
+public:
+    void* window = nullptr;
+    tresult PLUGIN_API queryInterface(const TUID queried, void** obj) override {
+        QUERY_INTERFACE(queried, obj, FUnknown::iid, IPlugFrame)
+        QUERY_INTERFACE(queried, obj, IPlugFrame::iid, IPlugFrame)
+        *obj = nullptr;
+        return kNoInterface;
+    }
+    uint32 PLUGIN_API addRef() override { return 1; }  // (owned by its Instance)
+    uint32 PLUGIN_API release() override { return 1; }
+    tresult PLUGIN_API resizeView(IPlugView* view, ViewRect* size) override {
+        if (!view || !size || size->getWidth() <= 0 || size->getHeight() <= 0) return kInvalidArgument;
+        if (!resizeWindow(window, static_cast<uint32_t>(size->getWidth()), static_cast<uint32_t>(size->getHeight()))) return kResultFalse;
+        view->onSize(size);
+        return kResultTrue;
+    }
+};
+
 // A parameter's normalised (0..1) <-> plain mapping, sampled from the controller once (it may only be
 // asked on the control thread) so the audio thread can convert. If the plugin's mapping isn't
 // monotonic, the parameter stays normalised.
@@ -286,6 +308,7 @@ struct Instance {
     Handler handler{this};
     std::atomic<uint32_t> latency{0};
     IPlugView* view = nullptr;
+    Frame frame;
 
     uint32_t ourChannels = 2, pluginIn = 0, pluginOut = 0, maxFrames = 0;
     std::vector<float> inData, outData;
@@ -333,6 +356,7 @@ struct Instance {
     ~Instance() {
         if (view) {
             view->removed();
+            view->setFrame(nullptr);
             view->release();
         }
         if (processor && processing) processor->setProcessing(false);
@@ -726,7 +750,18 @@ int editorOpen(void* self, void* parent, uint32_t* width, uint32_t* height) {
     IPlugView* view = inst->controller->createView(Vst::ViewType::kEditor);
     if (!view) return 0;
     ViewRect rect{};
-    if (view->isPlatformTypeSupported(kPlatformTypeHWND) != kResultTrue || view->attached(parent, kPlatformTypeHWND) != kResultOk) {
+    if (view->isPlatformTypeSupported(kPlatformTypeHWND) != kResultTrue) {
+        view->release();
+        return 0;
+    }
+    // Before it's attached: where it may ask to be resized, and the screen's scale (else it draws
+    // at 100% on a scaled screen: small, or blurred by Windows).
+    inst->frame.window = parent;
+    view->setFrame(&inst->frame);
+    if (FUnknownPtr<IPlugViewContentScaleSupport> scale(view); scale)
+        scale->setContentScaleFactor(static_cast<IPlugViewContentScaleSupport::ScaleFactor>(windowScale(parent)));
+    if (view->attached(parent, kPlatformTypeHWND) != kResultOk) {
+        view->setFrame(nullptr);
         view->release();
         return 0;
     }
@@ -741,8 +776,10 @@ void editorClose(void* self) {
     auto* inst = static_cast<Instance*>(self);
     if (!inst->view) return;
     inst->view->removed();
+    inst->view->setFrame(nullptr);
     inst->view->release();
     inst->view = nullptr;
+    inst->frame.window = nullptr;
 }
 
 const faider_modifier_vtable kVtable = {sizeof(faider_modifier_vtable), create, destroy, reset, process, latency,

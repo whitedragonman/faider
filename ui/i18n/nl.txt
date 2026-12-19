@@ -531,3 +531,7 @@ countries: nl be
 "Recording" = "Opname"
 "OBS rules work both ways." = "OBS-regels werken in beide richtingen."
 "Log" = "Logboek"
+"Window" = "Venster"
+"%1 of %2" = "%1 van %2"
+"%1: window failed" = "%1: venster niet geopend"
+"Still running in the tray" = "Draait nog in het systeemvak"

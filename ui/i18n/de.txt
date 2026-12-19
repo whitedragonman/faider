@@ -531,3 +531,7 @@ countries: de at ch
 "Recording" = "Aufnahme"
 "OBS rules work both ways." = "OBS-Regeln wirken in beide Richtungen."
 "Log" = "Protokoll"
+"Window" = "Fenster"
+"%1 of %2" = "%1 von %2"
+"%1: window failed" = "%1: Fenster nicht geöffnet"
+"Still running in the tray" = "Läuft im Infobereich weiter"

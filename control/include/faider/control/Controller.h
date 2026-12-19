@@ -225,6 +225,8 @@ private:
     std::string buildStack(const graph::Node& node, const Json& slots, std::shared_ptr<modifiers::Stack>& out,
                            std::vector<std::string>* leftOut = nullptr) const;
     std::vector<std::string> loadWarnings_;
+    mutable uint64_t nextTag_ = 0;  // (each section built gets the next; one kept keeps its own)
+    void closeEditors(uint32_t node);  // a stack about to be replaced: its plugins' windows shut first
 
     engine::Engine& engine_;
     devices::DeviceControl* devices_;

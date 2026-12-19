@@ -531,3 +531,7 @@ countries: tr
 "Recording" = "Kaydediliyor"
 "OBS rules work both ways." = "OBS kuralları iki yönde de çalışır."
 "Log" = "Günlük"
+"Window" = "Pencere"
+"%1 of %2" = "%1 / %2"
+"%1: window failed" = "%1: pencere açılmadı"
+"Still running in the tray" = "Bildirim alanında çalışmaya devam ediyor"
