@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/). Versions fol
 [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change sessions or the
 control protocol; the protocol's own number (`"protocol"`) says when it has changed.
 
-## [0.1.0] - not released yet
+## [0.1.0] - 2026-12-20
 
 The first version of the rebuild (`faider-next`), written from scratch. Nothing is carried over
 from Faider 0.2.x except pieces that were reviewed first (see `docs/PLAN.md`).
