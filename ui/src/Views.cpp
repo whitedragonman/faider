@@ -2523,7 +2523,7 @@ void DevicesView::changeListenerCallback(ChangeBroadcaster*) {
     // Windows said its devices changed: read them again now rather than at the next tick.
     if (model_.deviceChanges() == seenChanges_) return;
     seenChanges_ = model_.deviceChanges();
-    refresh();
+    if (isShowing()) refresh();  // (off screen: read when it's shown)
 }
 
 void DevicesView::refresh() {

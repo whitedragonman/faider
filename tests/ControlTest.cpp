@@ -105,6 +105,12 @@ void commands() {
     s = ok(c, {{"cmd", "stack"}, {"node", 10}});
     CHECK(s["slots"].size() == 3 && s["slots"][1]["tag"] == tag1 && s["slots"][2]["tag"] == tag0);
     CHECK(std::fabs(s["slots"][1]["params"][0]["value"].get<float>() + 6.0f) < 1e-4f);
+    // A section kept twice: two sections, each its own tag (the first keeps the old one).
+    ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"keep", 1}}, {{"keep", 1}}}}});
+    s = ok(c, {{"cmd", "stack"}, {"node", 10}});
+    CHECK(s["slots"].size() == 2 && s["slots"][0]["tag"] == tag1 && s["slots"][1]["tag"] != tag1 && s["slots"][1]["tag"] != 0);
+    ok(c, {{"cmd", "undo"}});
+    CHECK(ok(c, {{"cmd", "stack"}, {"node", 10}})["slots"].size() == 3);
     CHECK(c.handle(Json{{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"keep", 7}}}}})["ok"] == false);  // (no such section)
     ok(c, {{"cmd", "setStack"}, {"node", 10}, {"slots", {{{"keep", 2}}, {{"keep", 1}}}}});
 

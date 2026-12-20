@@ -11,6 +11,7 @@
 #pragma comment(lib, "dwmapi.lib")
 
 #include <algorithm>
+#include <optional>
 
 using namespace juce;
 
@@ -122,6 +123,15 @@ struct PluginWindows::Window : DocumentWindow, private Timer {
     std::pair<int, int> physical{0, 0};  // the plugin's window, in pixels, when last fitted
     std::function<void()> onClose;
     bool closing = false;  // (closed: shut, hidden, and taken away soon)
+    std::optional<std::pair<bool, uint32_t>> set_;  // In as just set from here, and when
+    // In as the section is now, or as just set here while the audio thread catches up (half a second).
+    void showIn(bool in) {
+        if (set_) {
+            if (set_->first == in || Time::getMillisecondCounter() - set_->second > 500) set_.reset();
+            else in = set_->first;
+        }
+        body.header.in.setToggleState(in, dontSendNotification);
+    }
 
     Window(Model& m, uint32_t n, uint64_t t, uint32_t s, bool shown)
         : DocumentWindow({}, colours::background, DocumentWindow::closeButton | DocumentWindow::minimiseButton), model(m), node(n), tag(t), slot(s) {
@@ -133,7 +143,13 @@ struct PluginWindows::Window : DocumentWindow, private Timer {
         themeTitleBar(*this);
         if (shown) setVisible(true);
         useSoftwareRenderer(getPeer());
-        body.header.in.onClick = [this] { model.setBypassed(node, slot, !body.header.in.getToggleState()); };
+        body.header.in.onClick = [this] {
+            // (the toggle has flipped: that's the section's state from now; the audio thread takes
+            // it at its next block, so the model may say the old state for a moment)
+            const bool in = body.header.in.getToggleState();
+            set_ = {in, Time::getMillisecondCounter()};
+            model.setBypassed(node, slot, !in);
+        };
         startTimerHz(20);
     }
     ~Window() override { shut(); }
@@ -165,7 +181,7 @@ struct PluginWindows::Window : DocumentWindow, private Timer {
         h.strip.setText(str(*n, "name"), dontSendNotification);
         h.place.setText(TRANS("%1 of %2").replace("%1", String(slot + 1)).replace("%2", String(static_cast<int>(slots.size()))), dontSendNotification);
         h.name.setText(str(s, "name"), dontSendNotification);
-        h.in.setToggleState(!s.value("bypassed", false), dontSendNotification);
+        showIn(!s.value("bypassed", false));
         h.resized();
         h.repaint();
         setName(str(*n, "name") + String::fromUTF8(" \xe2\x80\xba ") + str(s, "name"));
@@ -202,7 +218,10 @@ struct PluginWindows::Window : DocumentWindow, private Timer {
     void timerCallback() override {
         if (closing) return;
         auto* now = model.controller().modifier(node, slot);
-        if (now && now == modifier) body.header.meter.setLevel(now->level());
+        if (now && now == modifier) {
+            body.header.meter.setLevel(now->level());
+            showIn(!now->bypassed.load(std::memory_order_relaxed));  // (switched from the desk, MIDI or a hotkey too)
+        }
         // The plugin resized its window (its size menu or corner grip): this one follows.
         if (const auto size = clientSize(); modifier && size.first > 0 && size.second > 0 && size != physical) fit(size.first, size.second);
     }

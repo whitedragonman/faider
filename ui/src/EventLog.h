@@ -6,6 +6,8 @@
 
 #include <juce_core/juce_core.h>
 
+#include <deque>
+
 namespace faider::ui {
 
 class EventLog {
@@ -18,6 +20,12 @@ public:
 
 private:
     juce::File folder_;
+    // The day's latest lines, kept as they're added (the file read once a day, for what came before).
+    static constexpr int kKept = 500;
+    mutable juce::CriticalSection lock_;
+    mutable std::deque<juce::String> recent_;
+    mutable juce::String day_;
+    void load() const;  // (under lock_) today's file, if the day has changed
 };
 
 namespace crash {

@@ -308,6 +308,7 @@ std::string Controller::buildStack(const graph::Node& node, const Json& slots, s
         }
         return i < current->size() ? std::optional<Json>((*current)[i]) : std::nullopt;
     };
+    std::set<uint64_t> tagged;  // (tags given out in this stack: each section its own)
     for (size_t i = 0; i < slots.size(); ++i) {
         Json s = slots[i];
         // (a tag given, from undo or redo: that section again, so its plugin window stays; a mix
@@ -339,8 +340,9 @@ std::string Controller::buildStack(const graph::Node& node, const Json& slots, s
             return "slot " + std::to_string(i) + " (" + id + "): " + modifiers::toString(e);
         }
         auto& m = stack->at(stack->size() - 1);
-        m.tag = tag ? tag : ++nextTag_;
+        m.tag = tag && !tagged.count(tag) ? tag : ++nextTag_;
         nextTag_ = std::max(nextTag_, m.tag);
+        tagged.insert(m.tag);
         // Its own state first (a plugin's), then the parameters over it. A plugin whose state was
         // taken already has its parameters in it: setting them again would only race it.
         bool stated = false;

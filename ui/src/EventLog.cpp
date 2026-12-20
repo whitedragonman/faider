@@ -21,21 +21,39 @@ EventLog::EventLog(File folder) : folder_(std::move(folder)) {
 
 File EventLog::today() const { return folder_.getChildFile("faider-" + Time::getCurrentTime().formatted("%Y-%m-%d") + ".log"); }
 
-void EventLog::add(const String& text, bool problem) {
-    const File f = today();
-    f.getParentDirectory().createDirectory();
-    FileOutputStream out(f);  // (appends)
-    if (!out.openedOk()) return;
-    out << Time::getCurrentTime().formatted("%H:%M:%S") << (problem ? "  ! " : "  ") << text.replaceCharacters("\r\n", "  ") << "\r\n";
-    out.flush();
-}
-
-StringArray EventLog::tail(int lines) const {
+void EventLog::load() const {
+    const String day = Time::getCurrentTime().formatted("%Y-%m-%d");
+    if (day == day_) return;
+    day_ = day;
+    recent_.clear();
     StringArray all;
     all.addLines(today().loadFileAsString());
     all.removeEmptyStrings();
-    if (all.size() > lines) all.removeRange(0, all.size() - lines);
-    return all;
+    for (int i = std::max(0, all.size() - kKept); i < all.size(); ++i) recent_.push_back(all[i]);
+}
+
+void EventLog::add(const String& text, bool problem) {
+    const String line = Time::getCurrentTime().formatted("%H:%M:%S") + (problem ? "  ! " : "  ") + text.replaceCharacters("\r\n", "  ");
+    const ScopedLock hold(lock_);
+    load();
+    const File f = today();
+    f.getParentDirectory().createDirectory();
+    FileOutputStream out(f);  // (appends)
+    if (out.openedOk()) {
+        out << line << "\r\n";
+        out.flush();
+    }
+    recent_.push_back(line);
+    while (static_cast<int>(recent_.size()) > kKept) recent_.pop_front();
+}
+
+StringArray EventLog::tail(int lines) const {
+    const ScopedLock hold(lock_);
+    load();
+    StringArray out;
+    for (size_t i = recent_.size() > static_cast<size_t>(std::max(lines, 0)) ? recent_.size() - static_cast<size_t>(lines) : 0; i < recent_.size(); ++i)
+        out.add(recent_[i]);
+    return out;
 }
 
 namespace crash {

@@ -8,6 +8,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/). Versions fol
 [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change sessions or the
 control protocol; the protocol's own number (`"protocol"`) says when it has changed.
 
+## [Unreleased]
+
+### Fixed
+- Started with Windows (in the tray), a console last left maximised showed itself; where it was
+  left is now applied when it's first shown.
+- A plugin window's **In** flipped back after a click (it read the section before the audio had
+  switched it), and didn't follow In switched from the desk, MIDI or a hotkey.
+- A section kept twice in one stack edit shared its tag with the other copy.
+- The Devices page read the whole day's log file every 2 s; the log's latest lines are kept in
+  memory, and the page reads them only while it's on screen.
+
 ## [0.1.1] - 2026-12-20
 
 ### Changed

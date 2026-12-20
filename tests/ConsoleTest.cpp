@@ -960,6 +960,12 @@ void console() {
         log.add("setFader: no such node", true);
         const auto lines = log.tail(2);
         CHECK(lines.size() == 2 && lines[0].endsWith("  Devices changed") && lines[1].endsWith("  ! setFader: no such node"));
+        CHECK(log.tail(10).size() == 3 && log.tail(0).isEmpty());
+        // Another start the same day: what came before, read from the day's file, then its own.
+        ui::EventLog again(folder);
+        again.add("Restarted");
+        const auto more = again.tail(10);
+        CHECK(more.size() == 4 && more[0].endsWith("  Started") && more[3].endsWith("  Restarted"));
         const File dump = folder.getChildFile("crashes").getChildFile("crash-test.dmp");
         CHECK(ui::crash::writeDump(dump) && dump.getSize() > 0 && ui::crash::newest(dump.getParentDirectory()) == dump);
         std::vector<std::pair<std::string, bool>> said;

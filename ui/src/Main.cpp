@@ -527,7 +527,7 @@ public:
 
     void showMain() {
         if (!window_) return;
-        window_->setVisible(true);
+        window_->show();
         window_->setMinimised(false);
         window_->toFront(true);
     }
@@ -683,12 +683,22 @@ private:
             setContentOwned(content, true);
             setResizable(true, true);
             setResizeLimits(900, 560, 4000, 3000);
-            const String was = ui::settings::get("window");
-            if (was.isEmpty() || !restoreWindowStateFromString(was)) centreWithSize(getWidth(), getHeight());
+            centreWithSize(getWidth(), getHeight());
             ui::themeTitleBar(*this);
-            setVisible(shown);
+            // Where it was left, applied as it's first shown: restored while hidden, a maximised
+            // window would show itself (a start in the tray then wouldn't stay there).
+            unplaced_ = ui::settings::get("window");
+            if (shown) show();
         }
-        void keep() { ui::settings::set("window", getWindowStateAsString()); }
+        void show() {
+            if (unplaced_.isNotEmpty()) restoreWindowStateFromString(unplaced_);
+            unplaced_.clear();
+            setVisible(true);
+        }
+        void keep() {
+            if (unplaced_.isEmpty()) ui::settings::set("window", getWindowStateAsString());  // (never shown: as it was)
+        }
+        String unplaced_;
         void closeButtonPressed() override {
             if (onClose) onClose();
             else JUCEApplication::getInstance()->systemRequestedQuit();
