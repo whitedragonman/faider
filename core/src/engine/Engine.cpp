@@ -4,6 +4,8 @@
 #include <cmath>
 #include <set>
 
+#include <xmmintrin.h>
+
 namespace faider::engine {
 
 // A fixed delay for one input (latency compensation). Its own output buffer, so the source's
@@ -249,7 +251,11 @@ EngineError Engine::setParam(NodeId node, uint32_t slot, uint32_t param, float v
     auto it = stacks_.find(node.value);
     if (it == stacks_.end()) return EngineError::UnknownNode;
     if (slot >= it->second->size()) return EngineError::UnknownNode;
-    return push({node.value, slot, param, value, false});
+    // Checked here, on the control thread (a plugin's param_info isn't for the audio thread):
+    // the audio thread only sets it.
+    const auto checked = it->second->at(slot).checkParam(param, value);
+    if (!checked) return EngineError::None;  // (unknown or read-only: nothing to set, as before)
+    return push({node.value, slot, param, *checked, false});
 }
 
 EngineError Engine::setBypassed(NodeId node, uint32_t slot, bool bypassed) {
@@ -319,7 +325,7 @@ void Engine::drain(Program& program) noexcept {
             if (!step.stack || program.plan.steps[s].id.value != c.node) continue;
             if (c.slot < step.stack->size()) {
                 if (c.bypass) step.stack->setBypassed(c.slot, c.value >= 0.5f);
-                else step.stack->at(c.slot).setParam(c.param, c.value);
+                else step.stack->at(c.slot).setParamChecked(c.param, c.value);
             }
             break;
         }
@@ -328,10 +334,16 @@ void Engine::drain(Program& program) noexcept {
 }
 
 void Engine::process(uint32_t frames) noexcept {
+    // Denormals flushed to zero while the engine runs (filters and envelopes decaying in silence
+    // would otherwise reach them and cost many times the CPU); the caller's mode put back after.
+    const unsigned int csr = _mm_getcsr();
+    _mm_setcsr(csr | 0x8040);  // FTZ | DAZ
     Program* program = programs_.acquire();
-    if (!program) return;
-    drain(*program);
-    for (uint32_t done = 0; done < frames; done += maxFrames_) runBlock(*program, std::min(maxFrames_, frames - done));
+    if (program) {
+        drain(*program);
+        for (uint32_t done = 0; done < frames; done += maxFrames_) runBlock(*program, std::min(maxFrames_, frames - done));
+    }
+    _mm_setcsr(csr);
 }
 
 // A block's peaks into a node's meters: each side, and the louder (falling about 26 dB a second).

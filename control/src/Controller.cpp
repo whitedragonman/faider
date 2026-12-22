@@ -587,6 +587,7 @@ Json Controller::handleOne(const Json& request) {
             reply["hotkeys"] = list;
         } else if (cmd == "hotkeyAdd" || cmd == "hotkeySet") {
             const Hotkey h = hotkeyOf(request.at("hotkey"));
+            if (cmd == "hotkeySet") releaseHeld();  // (one held may be the one changed)
             if (cmd == "hotkeyAdd") {
                 hotkeys_.push_back(h);
                 reply["index"] = hotkeys_.size() - 1;
@@ -599,17 +600,17 @@ Json Controller::handleOne(const Json& request) {
         } else if (cmd == "hotkeyRemove") {
             const auto index = field<size_t>(request, "index");
             if (index >= hotkeys_.size()) return fail("no such hotkey");
+            releaseHeld();  // (what it held let go; the indices move)
             hotkeys_.erase(hotkeys_.begin() + static_cast<std::ptrdiff_t>(index));
-            talkHeld_.clear();  // (the indices moved)
             emit({{"event", "hotkeys"}});
         } else if (cmd == "hotkeyPress" || cmd == "hotkeyRelease") {
             const auto index = field<size_t>(request, "index");
             if (index >= hotkeys_.size()) return fail("no such hotkey");
             const Hotkey h = hotkeys_[index];
             const bool press = cmd == "hotkeyPress";
-            if (h.action == "talk") {
-                if (press) talkHeld_.insert(index);
-                else talkHeld_.erase(index);
+            if (h.action == "talk" || h.action == "cut" || h.action == "pad") {
+                if (press) held_.insert(index);
+                else held_.erase(index);
             }
             const NodeId node{h.node};
             // Each through its own command, so it's checked, announced and undoable as any other.
@@ -800,18 +801,28 @@ Json Controller::handleOne(const Json& request) {
             if (!list.is_array()) throw std::runtime_error("\"edits\" isn't a list");
             std::vector<graph::Edit> edits;
             for (const Json& e : list) edits.push_back(editOf(e));
-            for (const auto& e : edits)  // (a strip removed: its plugins' windows shut now, not when it's freed)
-                if (const auto* gone = std::get_if<graph::RemoveNode>(&e); gone && engine_.graph().find(gone->id)) closeEditors(gone->id.value);
+            // A strip removed: its plugins' windows shut now, not when it's freed (but only once the
+            // edit is taken: a refused one leaves them open).
+            std::set<uint32_t> removed;
+            std::vector<std::shared_ptr<modifiers::Stack>> closing;
+            for (const auto& e : edits)
+                if (const auto* r = std::get_if<graph::RemoveNode>(&e); r && engine_.graph().find(r->id)) {
+                    removed.insert(r->id.value);
+                    if (auto old = engine_.stackForControl(r->id)) closing.push_back(std::move(old));
+                }
+            // Held hotkeys on a node going: let go now, while their nodes are the ones they held (a
+            // refused edit leaves them let go: a talk key's mic muted, the safe way round).
+            if (std::any_of(hotkeys_.begin(), hotkeys_.end(), [&](const Hotkey& h) { return h.node && removed.count(h.node); })) releaseHeld();
             if (auto rejection = engine_.apply(edits))
                 return fail(std::string("edit ") + std::to_string(rejection->editIndex) + ": " + graph::toString(rejection->error));
+            for (const auto& old : closing) closeEditorsOf(old);
+            forgetNodes([&](uint32_t id) { return removed.count(id) > 0 || !engine_.graph().find(NodeId{id}); });
             std::erase_if(colours_, [&](const auto& c) { return !engine_.graph().find(NodeId{c.first}); });
             std::erase_if(solo_, [&](uint32_t id) { return !engine_.graph().find(NodeId{id}); });
             std::erase_if(spacers_, [&](uint32_t id) { return !engine_.graph().find(NodeId{id}); });
             applySolo();
             // (a node gone leaves the order too: a new node given its id later starts afresh)
             std::erase_if(order_, [&](uint32_t id) { return !engine_.graph().find(NodeId{id}); });
-            std::erase_if(hotkeys_, [&](const Hotkey& h) { return h.node && !engine_.graph().find(NodeId{h.node}); });
-            std::erase_if(ducks_, [&](const Duck& d) { return !engine_.graph().find(NodeId{d.key}) || !engine_.graph().find(NodeId{d.target}); });
             bindPlayers();
             if (onGraphChanged) onGraphChanged();
             emit({{"event", "graph"}});
@@ -878,8 +889,10 @@ Json Controller::handleOne(const Json& request) {
                 for (const auto& slot : builtin::outputStrip()) slots.push_back({{"modifier", slot.modifier->id}, {"bypassed", slot.bypassed}});
             }
             if (auto why = buildStack(*n, slots, stack); !why.empty()) return fail(why);
-            closeEditors(node);
+            auto old = engine_.stackForControl(NodeId{node});
             if (engine_.setStack(NodeId{node}, stack) != engine::EngineError::None) return fail("the stack doesn't fit the node");
+            closeEditorsOf(old);  // (after: a refused stack leaves its windows open)
+            std::erase_if(glides_, [&](const Glide& g) { return g.node == node && !g.fader && !g.pan; });  // (its sections moved)
             emit({{"event", "stack"}, {"node", node}});
             // Echo cancel with no key: what the speakers play (the first output that isn't the mic
             // cable and that this strip doesn't feed), as its reference.
@@ -1731,7 +1744,7 @@ void Controller::watchLight() {
     bool recording = false;
     for (const auto& [node, r] : recordings_) recording = recording || r->recording();
     const Json light = {{"live", live}, {"talking", live && now < talkingUntil_}, {"recording", recording},
-                        {"held", !talkHeld_.empty()}};
+                        {"held", std::any_of(held_.begin(), held_.end(), [&](size_t i) { return i < hotkeys_.size() && hotkeys_[i].action == "talk"; })}};
     if (light == light_) return;
     light_ = light;
     Json e = light;
@@ -1898,11 +1911,57 @@ Json Controller::devicesChanged() {
     return changes;
 }
 
-void Controller::closeEditors(uint32_t node) {
+void Controller::closeEditors(uint32_t node) { closeEditorsOf(engine_.stackForControl(NodeId{node})); }
+
+void Controller::closeEditorsOf(const std::shared_ptr<modifiers::Stack>& old) {
     // (the old stack may outlive the swap a moment, in the audio thread's last program: its plugins'
     // windows go now, on this thread, not whenever it's freed)
-    if (auto old = engine_.stackForControl(NodeId{node}))
+    if (old)
         for (size_t i = 0; i < old->size(); ++i) old->at(i).closeEditor();
+}
+
+void Controller::releaseHeld() {
+    // Hotkeys held down, let go as their key would (a talk key: muted again), before the list
+    // changes under them; their release, when the key comes up, then finds nothing.
+    const auto held = held_;
+    held_.clear();
+    for (size_t i : held) {
+        if (i >= hotkeys_.size()) continue;
+        const Hotkey h = hotkeys_[i];
+        if (!engine_.graph().find(NodeId{h.node})) continue;
+        if (h.action == "talk") handle(Json{{"cmd", "setMute"}, {"node", h.node}, {"muted", true}});
+        else if (h.action == "cut") handle(Json{{"cmd", "setMute"}, {"node", h.node}, {"muted", false}});
+        else if (h.action == "pad") handle(Json{{"cmd", "padRelease"}, {"node", h.node}, {"pad", h.pad}});
+    }
+}
+
+void Controller::forgetNodes(const std::function<bool(uint32_t)>& gone) {
+    // What referred to nodes that went (or were removed and made again: their ids reused), so
+    // nothing drives a new node by an old one's id.
+    // (held hotkeys were let go by the caller, before the graph changed)
+    std::erase_if(hotkeys_, [&](const Hotkey& h) { return h.node && gone(h.node); });
+    // A duck whose key went: its target up again (the engine keeps a duck until told).
+    for (const Duck& d : ducks_)
+        if ((gone(d.key) || gone(d.target)) && !gone(d.target)) engine_.setDuck(NodeId{d.target}, 0.0f);
+    std::erase_if(ducks_, [&](const Duck& d) { return gone(d.key) || gone(d.target); });
+    runDucks();
+    // A strip recording when it went: its file finished, as Stop does.
+    std::vector<uint32_t> recording;
+    for (const auto& [node, r] : recordings_)
+        if (gone(node)) recording.push_back(node);
+    for (uint32_t node : recording) {
+        auto it = recordings_.find(node);
+        it->second->stop();
+        const std::string path = it->second->path();
+        recordings_.erase(it);
+        emit({{"event", "recording"}, {"node", node}, {"recording", false}});
+        if (onRecorded) onRecorded(node, path);
+    }
+    std::erase_if(midi_, [&](const MidiMapping& m) { return gone(m.target.node); });
+    if (learning_ && gone(learning_->node)) learning_.reset();
+    std::erase_if(combinators_, [&](const auto& c) { return gone(c.first); });
+    for (auto& [sum, paths] : combinators_) std::erase_if(paths, [&](uint32_t p) { return gone(p); });
+    std::erase_if(glides_, [&](const Glide& g) { return gone(g.node); });
 }
 
 modifiers::Modifier* Controller::modifier(uint32_t node, uint32_t slot) const {
@@ -2000,84 +2059,117 @@ std::string Controller::loadSession(const Json& s) {
         std::vector<MidiMapping> midi;
         if (s.contains("midi"))
             for (const Json& m : s["midi"]) midi.push_back(mappingFromJson(m));
-        for (const auto& n : engine_.graph().nodes()) closeEditors(n.id.value);  // (every stack is replaced)
+        // Every stack is replaced: the old ones' windows shut, and the old mix's hotkeys, ducks,
+        // recordings and mappings let go (every node goes; the same ids come back as new nodes).
+        std::vector<std::shared_ptr<modifiers::Stack>> closing;
+        for (const auto& n : engine_.graph().nodes())
+            if (auto old = engine_.stackForControl(n.id)) closing.push_back(std::move(old));
+        releaseHeld();  // (a talk key held: muted again, on the node it held, before it goes)
         if (auto rejection = engine_.apply(edits)) return std::string("the session couldn't be applied: ") + graph::toString(rejection->error);
-        midi_ = std::move(midi);
-        learning_.reset();
-        scenes_.clear();
-        glides_.clear();
-        if (s.contains("scenes"))
-            for (const auto& [name, scene] : s["scenes"].items()) scenes_[name] = scene;
-        // Hotkeys: those that still make sense in this mix (a node gone: that one's left out).
-        ducks_.clear();
-        for (const Json& j : s.value("ducks", Json::array())) {
+        for (const auto& old : closing) closeEditorsOf(old);
+        forgetNodes([](uint32_t) { return true; });
+        undo_.clear();  // (the old mix's steps would edit nodes that are new now)
+        redo_.clear();
+        // From here the new graph is in: a part that's malformed is left out (and said), not a
+        // reason to stop half way.
+        auto part = [&](const char* what, const std::function<void()>& f) {
             try {
-                ducks_.push_back(duckOf(j));
-            } catch (const std::exception&) {
+                f();
+            } catch (const std::exception& e) {
+                loadWarnings_.push_back(std::string(what) + " (" + e.what() + ")");
             }
-        }
-        rateSync_.clear();
-        const Json rateSync = s.value("rateSync", Json::object());
-        rateSyncAll_ = rateSync.value("all", false);
-        autoDevices_ = s.value("autoDevices", true);
-        deviceGoneSince_.clear();
-        followPending_ = true;
-        for (const Json& j : rateSync.value("devices", Json::array()))
-            if (j.is_object() && (!j.value("id", "").empty() || !j.value("name", "").empty()))
-                rateSync_.push_back({j.value("id", ""), j.value("name", ""), j.value("flow", "") == "recording" ? devices::Flow::Capture : devices::Flow::Render});
-        rateSyncErrors_.clear();
-        rateDirty_ = true;
-        combinators_.clear();
-        for (const Json& j : s.value("combinators", Json::array()))
-            if (j.is_object() && j.contains("node") && j["node"].is_number_unsigned() && j.value("paths", Json::array()).is_array()) {
-                auto& paths = combinators_[j["node"].get<uint32_t>()];
-                for (const Json& p : j["paths"])
-                    if (p.is_number_unsigned()) paths.push_back(p.get<uint32_t>());
+        };
+        part("MIDI and scenes", [&] {
+            midi_ = std::move(midi);
+            learning_.reset();
+            scenes_.clear();
+            glides_.clear();
+            if (s.contains("scenes"))
+                for (const auto& [name, scene] : s["scenes"].items()) scenes_[name] = scene;
+        });
+        part("ducks", [&] {
+            ducks_.clear();
+            for (const Json& j : s.value("ducks", Json::array())) {
+                try {
+                    ducks_.push_back(duckOf(j));
+                } catch (const std::exception&) {
+                }
             }
-        hotkeys_.clear();
-        for (const Json& j : s.value("hotkeys", Json::array())) {
-            try {
-                hotkeys_.push_back(hotkeyOf(j));
-            } catch (const std::exception&) {
+        });
+        part("device settings", [&] {
+            rateSync_.clear();
+            const Json rateSync = s.value("rateSync", Json::object());
+            rateSyncAll_ = rateSync.value("all", false);
+            autoDevices_ = s.value("autoDevices", true);
+            deviceGoneSince_.clear();
+            followPending_ = true;
+            for (const Json& j : rateSync.value("devices", Json::array()))
+                if (j.is_object() && (!j.value("id", "").empty() || !j.value("name", "").empty()))
+                    rateSync_.push_back({j.value("id", ""), j.value("name", ""), j.value("flow", "") == "recording" ? devices::Flow::Capture : devices::Flow::Render});
+            rateSyncErrors_.clear();
+            rateDirty_ = true;
+        });
+        part("combinators", [&] {
+            combinators_.clear();
+            for (const Json& j : s.value("combinators", Json::array()))
+                if (j.is_object() && j.contains("node") && j["node"].is_number_unsigned() && j.value("paths", Json::array()).is_array()) {
+                    auto& paths = combinators_[j["node"].get<uint32_t>()];
+                    for (const Json& p : j["paths"])
+                        if (p.is_number_unsigned()) paths.push_back(p.get<uint32_t>());
+                }
+        });
+        // Hotkeys: those that still make sense in this mix (one that doesn't read: left out).
+        part("hotkeys", [&] {
+            hotkeys_.clear();
+            for (const Json& j : s.value("hotkeys", Json::array())) {
+                try {
+                    hotkeys_.push_back(hotkeyOf(j));
+                } catch (const std::exception&) {
+                }
             }
-        }
+        });
         for (auto& [id, stack] : stacks) {
             closeEditors(id.value);
             engine_.setStack(id, stack);
         }
-        colours_.clear();
-        spacers_.clear();
-        solo_.clear();  // (solo isn't kept: a mix never starts cut)
-        for (const Json& n : s.at("nodes")) {
-            const NodeId id{nodeIdField(n, "id")};
-            if (n.contains("fader")) engine_.setFader(id, field<float>(n, "fader"));
-            if (n.contains("muted")) engine_.setMuted(id, field<bool>(n, "muted"));
-            if (n.contains("pan")) engine_.setPan(id, field<float>(n, "pan"));
-            if (n.contains("colour") && n["colour"].is_string()) colours_[id.value] = n["colour"].get<std::string>();
-            if (n.contains("active") && n["active"].is_boolean()) engine_.setActive(id, n["active"].get<bool>());
-            if (n.value("spacer", false)) spacers_.insert(id.value);
-        }
-        order_.clear();
-        if (s.contains("order") && s["order"].is_array())
-            for (const Json& id : s["order"])
-                if (id.is_number_integer() && id.get<int64_t>() > 0) order_.push_back(id.get<uint32_t>());
-        undo_.clear();
-        redo_.clear();
-        bindPlayers();
-        if (s.contains("players"))
-            for (const auto& [key, p] : s["players"].items()) {
-                const uint32_t node = static_cast<uint32_t>(std::stoul(key));
-                std::string why;  // (a file gone since is left out, not a reason to refuse the session)
-                if (auto it = pads_.find(node); it != pads_.end() && p.contains("pads"))
-                    for (const auto& [pad, path] : p["pads"].items()) it->second->load(static_cast<uint32_t>(std::stoul(pad)), path.get<std::string>(), why);
-                if (auto it = pads_.find(node); it != pads_.end() && p.contains("options"))
-                    for (const auto& [pad, o] : p["options"].items()) {
-                        const auto i = static_cast<uint32_t>(std::stoul(pad));
-                        it->second->setOptions(i, padOptionsOf(o, it->second->options(i)));
-                    }
-                if (auto it = tapes_.find(node); it != tapes_.end() && p.contains("tape"))
-                    for (const Json& path : p["tape"]) it->second->add(path.get<std::string>());
+        part("faders", [&] {
+            colours_.clear();
+            spacers_.clear();
+            solo_.clear();  // (solo isn't kept: a mix never starts cut)
+            applySolo();
+            for (const Json& n : s.at("nodes")) {
+                const NodeId id{nodeIdField(n, "id")};
+                if (n.contains("fader")) engine_.setFader(id, field<float>(n, "fader"));
+                if (n.contains("muted")) engine_.setMuted(id, field<bool>(n, "muted"));
+                if (n.contains("pan")) engine_.setPan(id, field<float>(n, "pan"));
+                if (n.contains("colour") && n["colour"].is_string()) colours_[id.value] = n["colour"].get<std::string>();
+                if (n.contains("active") && n["active"].is_boolean()) engine_.setActive(id, n["active"].get<bool>());
+                if (n.value("spacer", false)) spacers_.insert(id.value);
             }
+        });
+        part("order", [&] {
+            order_.clear();
+            if (s.contains("order") && s["order"].is_array())
+                for (const Json& id : s["order"])
+                    if (id.is_number_integer() && id.get<int64_t>() > 0) order_.push_back(id.get<uint32_t>());
+        });
+        bindPlayers();
+        part("players", [&] {
+            if (s.contains("players"))
+                for (const auto& [key, p] : s["players"].items()) {
+                    const uint32_t node = static_cast<uint32_t>(std::stoul(key));
+                    std::string why;  // (a file gone since is left out, not a reason to refuse the session)
+                    if (auto it = pads_.find(node); it != pads_.end() && p.contains("pads"))
+                        for (const auto& [pad, path] : p["pads"].items()) it->second->load(static_cast<uint32_t>(std::stoul(pad)), path.get<std::string>(), why);
+                    if (auto it = pads_.find(node); it != pads_.end() && p.contains("options"))
+                        for (const auto& [pad, o] : p["options"].items()) {
+                            const auto i = static_cast<uint32_t>(std::stoul(pad));
+                            it->second->setOptions(i, padOptionsOf(o, it->second->options(i)));
+                        }
+                    if (auto it = tapes_.find(node); it != tapes_.end() && p.contains("tape"))
+                        for (const Json& path : p["tape"]) it->second->add(path.get<std::string>());
+                }
+        });
         // Instant replay, armed again (on the same strip, for as long).
         handle(Json{{"cmd", "replayDisarm"}});
         if (s.contains("replay") && s["replay"].is_object())

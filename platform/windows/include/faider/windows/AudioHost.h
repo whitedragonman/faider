@@ -134,6 +134,7 @@ private:
     bool standIn_ = false;              // masterId_ is a stand-in for masterKey_'s device
     std::vector<std::string> refused_;  // stand-ins that didn't fit (tried again when devices change)
     std::string presentSeen_;           // the playback devices present when they were refused
+    std::string masterRefusedAt_;       // the devices (and formats) when the master last came back unusable
     bool tryMaster(const std::string& id);  // opens id as the master if it fits the engine; else nothing changes
 
     // Built-in clock

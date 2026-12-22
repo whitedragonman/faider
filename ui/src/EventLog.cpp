@@ -8,6 +8,11 @@
 
 #pragma comment(lib, "dbghelp.lib")
 
+#include <cstdio>
+#include <cstdlib>
+#include <cwchar>
+#include <exception>
+
 namespace faider::ui {
 
 using namespace juce;
@@ -59,23 +64,51 @@ StringArray EventLog::tail(int lines) const {
 namespace crash {
 
 namespace {
-File g_folder;
+// Where dumps go, made once at install: the crashing process allocates nothing (its heap may be
+// what's broken), so the path is built in a fixed buffer.
+wchar_t g_dir[1024] = {};
+
+void rawDump(EXCEPTION_POINTERS* info) {
+    if (!g_dir[0]) return;
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    wchar_t path[1200];
+    swprintf_s(path, L"%s\\crash-%04u-%02u-%02u %02u-%02u-%02u.dmp", g_dir, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    HANDLE out = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (out == INVALID_HANDLE_VALUE) return;
+    MINIDUMP_EXCEPTION_INFORMATION exception{GetCurrentThreadId(), info, FALSE};
+    MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), out,
+                      static_cast<MINIDUMP_TYPE>(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory), info ? &exception : nullptr, nullptr,
+                      nullptr);
+    CloseHandle(out);
+}
 
 LONG WINAPI onCrash(EXCEPTION_POINTERS* info) {
-    // As little as can be done safely here: the dump, then Windows' usual handling.
-    if (g_folder != File()) writeDump(g_folder.getChildFile("crash-" + Time::getCurrentTime().formatted("%Y-%m-%d %H-%M-%S") + ".dmp"), info);
+    rawDump(info);  // then Windows' usual handling
     return EXCEPTION_CONTINUE_SEARCH;
+}
+// The ends an exception filter never sees: an uncaught C++ exception (std::terminate), and a pure
+// virtual call.
+void onTerminate() {
+    rawDump(nullptr);
+    std::abort();
+}
+void onPureCall() {
+    rawDump(nullptr);
+    std::abort();
 }
 }  // namespace
 
 void install(const File& folder) {
-    g_folder = folder;
+    wcsncpy_s(g_dir, folder.getFullPathName().toWideCharPointer(), _TRUNCATE);
     folder.createDirectory();
     // The newest five kept.
     auto dumps = folder.findChildFiles(File::findFiles, false, "crash-*.dmp");
     std::sort(dumps.begin(), dumps.end(), [](const File& a, const File& b) { return a.getLastModificationTime() > b.getLastModificationTime(); });
     for (int i = 5; i < dumps.size(); ++i) dumps.getReference(i).deleteFile();
     SetUnhandledExceptionFilter(onCrash);
+    std::set_terminate(onTerminate);
+    _set_purecall_handler(onPureCall);
 }
 
 bool writeDump(const File& file, void* exceptionPointers) {

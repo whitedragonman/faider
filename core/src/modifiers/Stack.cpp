@@ -115,20 +115,25 @@ bool Modifier::paramInfo(uint32_t index, faider_param_info& out) const {
     return vtable_->param_info(self_, index, &out) != 0;
 }
 
-bool Modifier::setParam(uint32_t id, float value) {
-    if (std::isnan(value)) return false;
+std::optional<float> Modifier::checkParam(uint32_t id, float value) const {
+    if (std::isnan(value)) return std::nullopt;
     const uint32_t count = paramCount();
     for (uint32_t i = 0; i < count; ++i) {
         faider_param_info info{};
         if (!paramInfo(i, info) || info.id != id) continue;
-        if (info.flags & FAIDER_PARAM_OUTPUT) return false;
+        if (info.flags & FAIDER_PARAM_OUTPUT) return std::nullopt;
         float v = std::clamp(value, info.min_value, info.max_value);
         if (info.flags & FAIDER_PARAM_BOOLEAN) v = v >= 0.5f ? 1.0f : 0.0f;
         else if (info.flags & FAIDER_PARAM_STEPPED) v = std::round(v);
-        vtable_->set_param(self_, id, v);
-        return true;
+        return v;
     }
-    return false;
+    return std::nullopt;
+}
+
+bool Modifier::setParam(uint32_t id, float value) {
+    const auto v = checkParam(id, value);
+    if (v) vtable_->set_param(self_, id, *v);
+    return v.has_value();
 }
 
 LoadError Stack::insert(size_t position, const faider_modifier_descriptor* descriptor) {

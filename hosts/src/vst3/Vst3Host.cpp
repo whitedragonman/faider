@@ -306,6 +306,13 @@ struct Instance {
     Vst::IAudioProcessor* processor = nullptr;
     Vst::IEditController* controller = nullptr;
     bool separateController = false, connected = false, active = false, processing = false;
+    // Reactivation asked for (its latency changed, or a reset): 1 asked, 2 the audio thread has
+    // stopped processing, 3 being reactivated on the UI thread, 4 it wouldn't come back.
+    std::atomic<int> restart{0};
+    void askRestart() {
+        int none = 0;
+        restart.compare_exchange_strong(none, 1, std::memory_order_acq_rel);
+    }
     Handler handler{this};
     std::atomic<uint32_t> latency{0};
     IPlugView* view = nullptr;
@@ -383,7 +390,11 @@ struct Instance {
 };
 
 tresult PLUGIN_API Handler::restartComponent(int32 flags) {
-    if ((flags & Vst::kLatencyChanged) && owner_->processor) owner_->latency = owner_->processor->getLatencySamples();
+    // (latency: many plugins work it out again only in setActive(true): reactivated, then read)
+    if ((flags & Vst::kLatencyChanged) && owner_->processor) {
+        owner_->latency = owner_->processor->getLatencySamples();
+        owner_->askRestart();
+    }
     owner_->syncController();  // (Faider's own changes first: else they'd be read back as they were)
     if ((flags & Vst::kParamValuesChanged) && owner_->controller)  // (a preset chosen in its window, say)
         for (const auto& [id, i] : owner_->indexOf) owner_->storeNormal(id, owner_->controller->getParamNormalized(id));
@@ -599,15 +610,21 @@ void destroy(void* self) { delete static_cast<Instance*>(self); }
 
 void reset(void* self) {
     auto* inst = static_cast<Instance*>(self);
-    // VST3 resets by going inactive and back.
-    if (inst->processing) inst->processor->setProcessing(false);
-    inst->component->setActive(false);
-    inst->component->setActive(true);
-    inst->processing = false;
+    // VST3 resets by going inactive and back: setActive is for the UI thread, so it's asked for here
+    // and done at the next idle (processing stops at the next block).
+    inst->askRestart();
 }
 
 void process(void* self, float* const* ch, uint32_t channels, uint32_t frames) {
     auto* inst = static_cast<Instance*>(self);
+    if (const int r = inst->restart.load(std::memory_order_acquire); r != 0) {
+        if (r == 1) {
+            if (inst->processing) inst->processor->setProcessing(false);
+            inst->processing = false;
+            inst->restart.store(2, std::memory_order_release);
+        }
+        return;  // (the sound passes untouched until it's active again)
+    }
     if (!inst->processing) {
         inst->processor->setProcessing(true);  // (some plugins return kNotImplemented: that's fine)
         inst->processing = true;
@@ -773,7 +790,17 @@ int editorOpen(void* self, void* parent, uint32_t* width, uint32_t* height) {
     return 1;
 }
 
-void idle(void* self) { static_cast<Instance*>(self)->syncController(); }
+void idle(void* self) {
+    auto* inst = static_cast<Instance*>(self);
+    inst->syncController();
+    if (inst->component && inst->restart.load(std::memory_order_acquire) == 2) {
+        inst->restart.store(3, std::memory_order_release);
+        if (inst->active) inst->component->setActive(false);
+        inst->active = inst->component->setActive(true) == kResultOk;
+        if (inst->active) inst->latency = inst->processor->getLatencySamples();
+        inst->restart.store(inst->active ? 0 : 4, std::memory_order_release);
+    }
+}
 
 void editorClose(void* self) {
     auto* inst = static_cast<Instance*>(self);

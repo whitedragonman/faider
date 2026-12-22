@@ -439,6 +439,15 @@ void hotkeys() {
         CHECK(c2.loadSession(s).empty());
         CHECK(ok(c2, {{"cmd", "hotkeys"}})["hotkeys"].size() == 3);
     }
+    // Talk held while the hotkeys change: let go first, so the mic is muted again (not left live).
+    ok(c, {{"cmd", "setMute"}, {"node", 10}, {"muted", true}});
+    ok(c, {{"cmd", "hotkeyPress"}, {"index", 0}});
+    CHECK(!e.muted(voice));
+    ok(c, {{"cmd", "hotkeySet"}, {"index", 1}, {"hotkey", {{"key", "ctrl + alt + N"}, {"action", "mute"}, {"node", 10}}}});
+    CHECK(e.muted(voice));
+    // And held while its strip is removed: let go too (nothing held is left behind).
+    ok(c, {{"cmd", "hotkeyPress"}, {"index", 0}});
+    CHECK(!e.muted(voice));
     // The voice removed: its two hotkeys go; the overlay's stays.
     ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", 10}}}}});
     const Json left = ok(c, {{"cmd", "hotkeys"}})["hotkeys"];
@@ -491,9 +500,26 @@ void ducking() {
     CHECK(e.duck(music) == -12.0f);
     ok(c, {{"cmd", "duckRemove"}, {"index", 0}});
     CHECK(e.duck(music) == 0.0f && ok(c, {{"cmd", "ducks"}})["ducks"].empty());
-    ok(c, {{"cmd", "duckAdd"}, {"duck", {{"key", 10}, {"target", 20}}}});
+    ok(c, {{"cmd", "duckAdd"}, {"duck", {{"key", 10}, {"target", 20}, {"db", -12}, {"hold", 0}, {"release", 0}}}});
+    e.process(256);
+    c.tick();
+    CHECK(e.duck(music) == -12.0f);
+    // A MIDI control on the voice: it goes with it (a new node given its id later isn't driven by it).
+    ok(c, {{"cmd", "midiMap"}, {"mapping", {{"source", {{"kind", "cc"}, {"number", 30}}}, {"target", {{"action", "fader"}, {"node", 10}}}}}});
+    // The key removed while it's ducking: the duck goes, and the music comes back up.
     ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", 10}}}}});
-    CHECK(ok(c, {{"cmd", "ducks"}})["ducks"].empty());
+    CHECK(ok(c, {{"cmd", "ducks"}})["ducks"].empty() && e.duck(music) == 0.0f);
+    CHECK(ok(c, {{"cmd", "midiMappings"}})["mappings"].empty());
+    // A mix with a malformed part still loads, without that part, and says so.
+    Json bad = ok(c, {{"cmd", "session"}})["session"];
+    bad["rateSync"] = Json::array({1, 2});
+    bad["autoDevices"] = "yes";
+    {
+        engine::Engine e2(48000.0, 256);
+        control::Controller c2(e2);
+        CHECK(c2.loadSession(bad).empty() && !c2.loadWarnings().empty());
+        CHECK(ok(c2, {{"cmd", "graph"}})["nodes"].size() == bad["nodes"].size());
+    }
 }
 // Solo: the others cut but what feeds or is fed by the soloed (outputs never); not kept. Switching
 // off and spacers: kept, undoable.

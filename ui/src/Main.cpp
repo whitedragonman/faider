@@ -205,7 +205,13 @@ public:
             info = TRANS("No playback device, using built-in clock (%1)").replace("%1", String(why)).toStdString();
             return true;
         }
-        AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Faider", TRANS("Audio failed: %1").replace("%1", String(error)));
+        // (Faider closes once it's been read: quitting now would close the box with it, unseen)
+        AlertWindow::showAsync(MessageBoxOptions()
+                                   .withIconType(MessageBoxIconType::WarningIcon)
+                                   .withTitle("Faider")
+                                   .withMessage(TRANS("Audio failed: %1").replace("%1", String(error)))
+                                   .withButton("OK"),
+                               [](int) { JUCEApplication::quit(); });
         return false;
     }
 
@@ -216,11 +222,12 @@ public:
         LookAndFeel::setDefaultLookAndFeel(&look_);
         ui::SettingsView::applyZoom();
         startInTray_ = commandLine.contains("--tray");  // (started with Windows: the tray only)
+        // A crash from here on writes a dump (loading the mix runs plugins' own code).
+        const File crashes = sessionFile().getParentDirectory().getChildFile("crashes");
+        const File lastCrash = ui::crash::newest(crashes);
+        ui::crash::install(crashes);
         std::string info;
-        if (!startAudio(info)) {
-            quit();
-            return;
-        }
+        if (!startAudio(info)) return;  // (it says why, then quits)
         devices_ = std::make_unique<devices::DeviceControl>(backend_);
         const String scanTool = File::getSpecialLocation(File::currentExecutableFile).getSiblingFile("faider-scan.exe").getFullPathName();
         const size_t extensions = extensions_.loadFolder(hosts::Extensions::folder(), scanTool.toStdString());
@@ -271,7 +278,16 @@ public:
         std::string unread;
         auto json = store_.load(unread);
         firstRun_ = !json && unread.empty();  // (no mix yet: the manual's Getting started opens once the window's up)
+        // A mark while the mix loads: still there at the next start, loading it crashed Faider (a
+        // plugin restoring its state, say), so it's set aside rather than crash every start.
+        const File loading = sessionFile().getSiblingFile("session.loading");
+        if (json && loading.existsAsFile()) {
+            const File aside = store_.setAside();
+            unread = "it closed Faider while loading (kept as " + aside.getFileName().toStdString() + ")";
+            json.reset();
+        }
         if (json) {
+            loading.create();
             if (const std::string why = controller_->loadSession(*json); !why.empty()) {
                 const File aside = store_.setAside();
                 unread = why + " (" + aside.getFileName().toStdString() + ")";
@@ -279,6 +295,7 @@ public:
                 store_.keepVersion(controller_->session());  // (where this run starts: a version to go back to)
             }
         }
+        loading.deleteFile();
         {
             if (!unread.empty()) info += "  |  " + TRANS("Session not loaded: %1").replace("%1", String(unread)).toStdString();
             if (!controller_->loadWarnings().empty()) {
@@ -288,12 +305,10 @@ public:
             }
         }
         // Crashed last time: said once (the dump's in crashes\). From now on a crash writes one.
-        const File crashes = sessionFile().getParentDirectory().getChildFile("crashes");
-        if (const File last = ui::crash::newest(crashes); last.existsAsFile() && ui::settings::get("crashSeen") != last.getFileName()) {
+        if (const File last = lastCrash; last.existsAsFile() && ui::settings::get("crashSeen") != last.getFileName()) {
             info += "  |  " + TRANS("Crashed last time: %1").replace("%1", last.getFileName()).toStdString();
             ui::settings::set("crashSeen", last.getFileName());
         }
-        ui::crash::install(crashes);
         savePlugins();
         openMidi();
         model_ = std::make_unique<ui::Model>(*controller_, &catalog_);

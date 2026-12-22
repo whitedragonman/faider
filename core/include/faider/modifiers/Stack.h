@@ -13,6 +13,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -53,6 +54,10 @@ public:
     // Clamped to the parameter's range; a switch or choice is rounded. False for an unknown id, a
     // read-only (output) parameter, or a value that isn't a number.
     bool setParam(uint32_t id, float value);
+    // The value setParam would set (control thread: it asks the parameter's info), or none.
+    std::optional<float> checkParam(uint32_t id, float value) const;
+    // A value already checked (audio thread: no info asked, so a plugin's param_info isn't called there).
+    void setParamChecked(uint32_t id, float value) { vtable_->set_param(self_, id, value); }
     void reset() { vtable_->reset(self_); }
     bool takesKey() const { return vtable_->set_key != nullptr; }
     void process(float* const* channels, uint32_t numChannels, uint32_t numFrames,

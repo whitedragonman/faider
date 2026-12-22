@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 namespace faider::hosts {
@@ -49,6 +50,20 @@ std::shared_ptr<ClapModule> loadClap(const std::string& path, std::string& error
 
 // ---- the host side the plugin sees ----
 void hostNothing(const clap_host_t*) {}
+// Threads, as CLAP has them: the main thread is the one that makes instances (the console's);
+// the audio thread is a role, held by whoever is calling process (or, once the audio has let an
+// instance go, the thread stopping it).
+std::thread::id g_mainThread;
+thread_local bool t_audio = false;
+struct AudioRole {
+    bool was = t_audio;
+    AudioRole() { t_audio = true; }
+    ~AudioRole() { t_audio = was; }
+};
+const clap_host_thread_check_t kHostThreadCheck{
+    [](const clap_host_t*) { return std::this_thread::get_id() == g_mainThread; },
+    [](const clap_host_t*) { return t_audio; },
+};
 const void* hostExtension(const clap_host_t*, const char* id);
 
 // ---- one instance ----
@@ -65,6 +80,10 @@ struct Instance {
     void* window = nullptr;  // (where its editor sits, while open)
     uint32_t ourChannels = 2, pluginIn = 2, pluginOut = 2, maxFrames = 0;
     bool active = false, processing = false;
+    double rate = 48000.0;
+    // A restart the plugin asked for (its latency or ports changed): 1 asked, 2 the audio thread
+    // has stopped processing, 3 being reactivated on the main thread, 4 it wouldn't come back.
+    std::atomic<int> restart{0};
     int64_t steady = 0;
     std::atomic<uint32_t> latency{0};
 
@@ -105,7 +124,10 @@ struct Instance {
     ~Instance() {
         if (plugin && guiCreated) gui->destroy(plugin);
         if (plugin) {
-            if (processing) plugin->stop_processing(plugin);
+            if (processing) {
+                AudioRole role;  // (the audio thread has let it go: this thread holds the role now)
+                plugin->stop_processing(plugin);
+            }
             if (active) plugin->deactivate(plugin);
             plugin->destroy(plugin);
         }
@@ -134,6 +156,14 @@ Instance* instanceOf(const clap_host_t* host) { return host ? static_cast<Instan
 // Its main-thread callback, asked for from any thread: run at the next idle.
 void requestCallback(const clap_host_t* host) {
     if (auto* inst = instanceOf(host)) inst->callback.store(true, std::memory_order_release);
+}
+// A restart (deactivate and activate again), asked for from any thread: the audio thread stops
+// processing at its next block, then idle reactivates it on the main thread.
+void requestRestart(const clap_host_t* host) {
+    if (auto* inst = instanceOf(host)) {
+        int none = 0;
+        inst->restart.compare_exchange_strong(none, 1, std::memory_order_acq_rel);
+    }
 }
 const clap_host_params_t kHostParams{
     [](const clap_host_t* host, clap_param_rescan_flags flags) {
@@ -166,6 +196,7 @@ const void* hostExtension(const clap_host_t*, const char* id) {
     if (std::strcmp(id, CLAP_EXT_PARAMS) == 0) return &kHostParams;
     if (std::strcmp(id, CLAP_EXT_LATENCY) == 0) return &kHostLatency;
     if (std::strcmp(id, CLAP_EXT_STATE) == 0) return &kHostState;
+    if (std::strcmp(id, CLAP_EXT_THREAD_CHECK) == 0) return &kHostThreadCheck;
     return nullptr;
 }
 
@@ -196,13 +227,14 @@ uint32_t mainChannels(const clap_plugin_t* plugin, bool input, uint32_t fallback
 }
 
 void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrames, uint32_t channels) {
+    if (g_mainThread == std::thread::id{}) g_mainThread = std::this_thread::get_id();
     const PluginInfo* info = infoOf(d);
     if (!info) return nullptr;
     std::string error;
     auto inst = std::make_unique<Instance>();
     inst->module = loadClap(info->path, error);
     if (!inst->module) return nullptr;
-    inst->host = {CLAP_VERSION, inst.get(), "Faider", "Faider", "", "0.0.1", hostExtension, hostNothing, hostNothing, requestCallback};
+    inst->host = {CLAP_VERSION, inst.get(), "Faider", "Faider", "", "0.0.1", hostExtension, requestRestart, hostNothing, requestCallback};
     inst->plugin = inst->module->factory->create_plugin(inst->module->factory, &inst->host, info->id.c_str());
     if (!inst->plugin) return nullptr;
     if (!inst->plugin->init(inst->plugin)) {
@@ -241,6 +273,7 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
     inst->readValues();
     inst->pending.resize(inst->infos.size() + 16);
 
+    inst->rate = rate;
     if (!inst->plugin->activate(inst->plugin, rate, 1, maxFrames)) return nullptr;
     inst->active = true;
     inst->latency = inst->latencyExt ? inst->latencyExt->get(inst->plugin) : 0;
@@ -286,6 +319,16 @@ void reset(void* self) {
 
 void process(void* self, float* const* ch, uint32_t channels, uint32_t frames) {
     auto* inst = static_cast<Instance*>(self);
+    AudioRole role;
+    // A restart asked for: processing stopped here, then the sound passes untouched until it's back.
+    if (const int r = inst->restart.load(std::memory_order_acquire); r != 0) {
+        if (r == 1) {
+            if (inst->processing) inst->plugin->stop_processing(inst->plugin);
+            inst->processing = false;
+            inst->restart.store(2, std::memory_order_release);
+        }
+        return;
+    }
     if (!inst->processing) inst->processing = inst->plugin->start_processing(inst->plugin);
     frames = std::min(frames, inst->maxFrames);
     // Our channels onto the plugin's: each of its inputs takes ours (the last again if it has more);
@@ -304,7 +347,7 @@ void process(void* self, float* const* ch, uint32_t channels, uint32_t frames) {
                      &events,
                      &outEvents};
     const clap_process_status status = inst->processing ? inst->plugin->process(inst->plugin, &p) : CLAP_PROCESS_ERROR;
-    inst->pendingCount = 0;
+    if (inst->processing) inst->pendingCount = 0;  // (not run: its changes wait for a block that is)
     inst->steady += frames;
     if (status == CLAP_PROCESS_ERROR) return;  // (the sound passes as it came)
     for (uint32_t c = 0; c < channels; ++c) std::memcpy(ch[c], inst->outPtrs[std::min(c, inst->pluginOut - 1)], sizeof(float) * frames);
@@ -410,6 +453,15 @@ int editorOpen(void* self, void* parent, uint32_t* width, uint32_t* height) {
 void idle(void* self) {
     auto* inst = static_cast<Instance*>(self);
     if (inst->plugin && inst->callback.exchange(false, std::memory_order_acquire)) inst->plugin->on_main_thread(inst->plugin);
+    // A restart, once the audio thread has stopped processing: deactivated and activated again
+    // here (its latency read anew, as only activate may change it).
+    if (inst->plugin && inst->restart.load(std::memory_order_acquire) == 2) {
+        inst->restart.store(3, std::memory_order_release);
+        if (inst->active) inst->plugin->deactivate(inst->plugin);
+        inst->active = inst->plugin->activate(inst->plugin, inst->rate, 1, inst->maxFrames);
+        if (inst->active && inst->latencyExt) inst->latency = inst->latencyExt->get(inst->plugin);
+        inst->restart.store(inst->active ? 0 : 4, std::memory_order_release);  // (4: it wouldn't: the sound passes untouched)
+    }
 }
 
 void editorClose(void* self) {

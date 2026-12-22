@@ -59,6 +59,18 @@ std::optional<std::string> presentId(const devices::DeviceKey& key) {
     return d ? std::optional<std::string>(d->id) : std::nullopt;
 }
 
+// The devices present and their formats, as one string: whether anything changed since.
+std::string presentSignature() {
+    WindowsDevices backend;
+    std::string s;
+    for (const auto& d : backend.list())
+        if (d.present) {
+            s += d.id + ";";
+            if (const auto f = backend.format(d.id)) s += std::to_string(f->sampleRate) + "/" + std::to_string(f->channels) + ";";
+        }
+    return s;
+}
+
 std::optional<devices::DeviceInfo> deviceInfo(const std::string& id) {
     if (id.empty()) return std::nullopt;
     WindowsDevices backend;
@@ -652,11 +664,22 @@ size_t AudioHost::maintain() {
     const bool asioRetry = asioDown_ && clock_ == Clock::BuiltIn && steadySeconds() >= asioRetryAt_;
     if (asioReset || asioRetry) {
         if (asioReset) asio_.close();  // (its thread has stopped calling the engine once this returns)
-        else stopClockThread();
         std::string error;
-        if (asio_.open(asioDriver_, error, asioFrames_) && asio_.sampleRate() == clockRate_ && startAsioStream(error)) {
+        // (a retry: the driver opened and its rate checked while the built-in clock still runs, so
+        // a driver that's still unusable doesn't stop the engine every 10 s)
+        const bool usable = asio_.open(asioDriver_, error, asioFrames_) && asio_.sampleRate() == clockRate_;
+        if (usable && asioRetry) stopClockThread();
+        if (usable && startAsioStream(error)) {
             asioDown_ = false;
             ++changed;
+        } else if (asioRetry && usable) {  // (it wouldn't start: back on the built-in clock)
+            asio_.close();
+            asioRetryAt_ = steadySeconds() + 10.0;
+            clock_ = Clock::BuiltIn;
+            startClockThread();
+        } else if (asioRetry) {
+            asio_.close();
+            asioRetryAt_ = steadySeconds() + 10.0;
         } else {
             asio_.close();
             if (asioReset) ++changed;
@@ -676,12 +699,23 @@ size_t AudioHost::maintain() {
         handOver();
         ++changed;
     } else if (master_ && (clock_ == Clock::BuiltIn || handedOver())) {
-        if (auto id = presentId(masterKey_)) {
+        auto id = presentId(masterKey_);
+        // (refused before, and nothing has changed since: not tried again, so the engine isn't
+        // stopped every few seconds for a device that still won't do)
+        std::string seen;
+        if (id && !masterRefusedAt_.empty()) {
+            seen = presentSignature();
+            if (seen == masterRefusedAt_) id.reset();
+        }
+        if (id) {
             if (clock_ == Clock::BuiltIn) stopClockThread();
             else masterStream_.close();
             const std::string standIn = masterId_;
-            if (tryMaster(*id)) {
+            const bool took = tryMaster(*id);
+            if (!took) masterRefusedAt_ = seen.empty() ? presentSignature() : seen;
+            if (took) {
                 standIn_ = false;
+                masterRefusedAt_.clear();
                 ++changed;
             } else if (clock_ == Clock::BuiltIn) {
                 startClockThread();  // not usable yet (or changed format): stay on the clock

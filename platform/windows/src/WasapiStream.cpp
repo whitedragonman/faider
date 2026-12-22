@@ -247,7 +247,8 @@ void WasapiStream::run(std::string deviceId, uint32_t processId, Mode mode) {
             while (ok && !stop_.load()) {
                 const DWORD woke = WaitForSingleObject(event, render ? 200 : wait);
                 if (render) {
-                    if (woke == WAIT_OBJECT_0) ok = topUp();
+                    // (on a timeout too: a device gone may stop signalling, and only asking finds it gone)
+                    if (woke == WAIT_OBJECT_0 || woke == WAIT_TIMEOUT) ok = topUp();
                 } else {
                     ok = drain();  // (loopback: Windows signals only while something plays)
                 }

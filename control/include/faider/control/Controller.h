@@ -205,6 +205,9 @@ private:
     std::vector<std::string> loadWarnings_;
     mutable uint64_t nextTag_ = 0;  // (each section built gets the next; one kept keeps its own)
     void closeEditors(uint32_t node);  // a stack about to be replaced: its plugins' windows shut first
+    static void closeEditorsOf(const std::shared_ptr<modifiers::Stack>& stack);
+    void releaseHeld();  // held hotkeys let go, as their keys would be (before the list changes)
+    void forgetNodes(const std::function<bool(uint32_t)>& gone);  // hotkeys, ducks, recordings, mappings of nodes gone
     std::chrono::steady_clock::time_point nextIdle_{};
 
     engine::Engine& engine_;
@@ -262,7 +265,7 @@ private:
     // heard), recording, push to talk held (a talk hotkey). "light" events.
     void watchLight();
     Json light_ = Json{{"live", false}, {"talking", false}, {"recording", false}, {"held", false}};
-    std::set<size_t> talkHeld_;  // talk hotkeys held down
+    std::set<size_t> held_;  // talk, cut and pad hotkeys held down
     std::chrono::steady_clock::time_point nextLight_, talkingUntil_;
     std::map<uint32_t, std::chrono::steady_clock::time_point> lastClip_;
     std::map<uint32_t, std::vector<uint32_t>> combinators_;  // sum bus -> its path buses (kept with the session)
