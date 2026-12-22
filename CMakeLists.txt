@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Faider VERSION 0.1.1 LANGUAGES C CXX)
+project(Faider VERSION 0.1.2 LANGUAGES C CXX)
 # (the version is written here only: core/include/faider/Version.h.in carries it into the code,
 # the console, the plugins, the installer)
 configure_file(core/include/faider/Version.h.in "${CMAKE_BINARY_DIR}/generated/faider/Version.h" @ONLY)

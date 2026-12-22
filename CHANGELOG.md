@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/). Versions fol
 [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change sessions or the
 control protocol; the protocol's own number (`"protocol"`) says when it has changed.
 
-## [Unreleased]
+## [0.1.2] - 2026-12-22
 
 ### Fixed
 - Started with Windows (in the tray), a console last left maximised showed itself; where it was
