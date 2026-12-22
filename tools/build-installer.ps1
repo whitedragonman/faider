@@ -9,7 +9,9 @@ nothing and runs nothing it built.
 
 ASIO is left out unless -WithAsio is given. The Steinberg ASIO SDK in third_party is under
 Steinberg's own licence agreement, not the AGPL, so whether a build with it compiled in may be
-given to others is a decision for whoever publishes it. This script doesn't make that decision.
+given to others is a decision for whoever publishes it. This script doesn't make that decision, but
+it names that installer Faider-next-<version>-Setup-ASIO-private.exe, so it never takes the place of
+the one to publish.
 #>
 param([switch]$WithAsio)
 
@@ -144,7 +146,8 @@ $w.Flush()
 [IO.File]::WriteAllBytes($icon, $out.ToArray())
 
 $output = Join-Path $build 'installer'
-& $iscc /Q "/DAppVersion=$version" "/DStage=$stage" "/DIcon=$icon" "/DOutput=$output" (Join-Path $root 'installer\Faider.iss')
+$name = "Faider-next-$version-Setup$(if ($WithAsio) { '-ASIO-private' })"
+& $iscc /Q "/F$name" "/DAppVersion=$version" "/DStage=$stage" "/DIcon=$icon" "/DOutput=$output" (Join-Path $root 'installer\Faider.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
-$setup = Join-Path $output "Faider-next-$version-Setup.exe"
+$setup = Join-Path $output "$name.exe"
 Get-Item $setup | ForEach-Object { '{0}  {1:N1} MB' -f $_.FullName, ($_.Length / 1MB) }

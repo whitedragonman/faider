@@ -73,7 +73,7 @@ It builds Release in `build\package`, checks it, and writes
 
 **ASIO** is left out unless `-WithAsio` is given. The Steinberg ASIO SDK (`third_party/asiosdk*`,
 never committed) comes under Steinberg's own licence agreement, which is not the AGPL; check it
-before giving anyone a build with ASIO in it.
+before giving anyone a build with ASIO in it. That installer is named `...-Setup-ASIO-private.exe`.
 
 | Folder | What |
 |---|---|
