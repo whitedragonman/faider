@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/). Versions fol
 [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change sessions or the
 control protocol; the protocol's own number (`"protocol"`) says when it has changed.
 
+## [Unreleased]
+
+### Added
+- ASIO is in the installer. Steinberg's ASIO SDK can now be used under the GPLv3; the parts Faider
+  compiles (2.3.5) are in `third_party/asio`, with the licence. ASIO is a registered trademark of
+  Steinberg Media Technologies GmbH.
+
 ## [0.1.2] - 2026-12-22
 
 ### Fixed

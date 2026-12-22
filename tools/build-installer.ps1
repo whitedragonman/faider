@@ -1,19 +1,14 @@
 <#
 Builds the Faider-next installer: build\package\installer\Faider-next-<version>-Setup.exe.
 
-  powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1 [-WithAsio]
+  powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1
 
 It builds Release in its own folder (build\package), checks what it's about to pack, lays the files
 out (build\package\stage) and runs Inno Setup 6 (installer\Faider.iss) on them. It installs
 nothing and runs nothing it built.
 
-ASIO is left out unless -WithAsio is given. The Steinberg ASIO SDK in third_party is under
-Steinberg's own licence agreement, not the AGPL, so whether a build with it compiled in may be
-given to others is a decision for whoever publishes it. This script doesn't make that decision, but
-it names that installer Faider-next-<version>-Setup-ASIO-private.exe, so it never takes the place of
-the one to publish.
+ASIO is in: Faider uses Steinberg's SDK under the GPLv3 (third_party/asio), and the licence ships with it.
 #>
-param([switch]$WithAsio)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -35,8 +30,8 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFile
     Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found' }
 
-Write-Host "Faider-next $version, ASIO $(if ($WithAsio) { 'in' } else { 'left out' })"
-& $cmake -S $root -B $build "-DFAIDER_WITH_ASIO=$(if ($WithAsio) { 'ON' } else { 'OFF' })" -DFAIDER_WARNINGS_AS_ERRORS=ON | Out-Null
+Write-Host "Faider-next $version"
+& $cmake -S $root -B $build -DFAIDER_WITH_ASIO=ON -DFAIDER_WARNINGS_AS_ERRORS=ON | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
 & $cmake --build $build --config Release --target FaiderConsole faider-scan faider-boost faider_clap faider_vst3 faider_lv2
 if ($LASTEXITCODE -ne 0) { throw 'The build failed' }
@@ -54,10 +49,8 @@ foreach ($f in @($files.app) + $files.clap, $files.vst3, $files.lv2) { if (-not 
 # 1. The console says this version.
 $said = (Get-Item $console).VersionInfo.FileVersion
 if ($said -ne $version) { throw "Faider Console.exe says $said, the build is ${version}: not packed" }
-# 2. ASIO as asked: the cache says what was built.
-$asioBuilt = [bool](Select-String -Path (Join-Path $build 'CMakeCache.txt') -Pattern '^FAIDER_WITH_ASIO:BOOL=ON') -and
-             [bool](Select-String -Path (Join-Path $build 'CMakeCache.txt') -Pattern '^ASIO_SDK_DIR:PATH=.+')
-if ($asioBuilt -ne [bool]$WithAsio) { throw "ASIO is $(if ($asioBuilt) { 'in' } else { 'out' }) of the build, not as asked: not packed" }
+# 2. ASIO is in: the cache says what was built.
+if (-not (Select-String -Path (Join-Path $build 'CMakeCache.txt') -Pattern '^FAIDER_WITH_ASIO:BOOL=ON')) { throw 'ASIO is out of the build: not packed' }
 # 3. No C++ runtime DLL is needed (it's linked in), if dumpbin is there to say.
 $dumpbin = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio", "$env:ProgramFiles\Microsoft Visual Studio" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1 -ExpandProperty FullName
@@ -106,6 +99,8 @@ $licences = [ordered]@{
     'WebRTC audio processing (BSD-3-Clause).txt' = Join-Path $deps 'webrtc_apm_src-src\webrtc\LICENSE'
     'WebRTC patent grant.txt'         = Join-Path $deps 'webrtc_apm_src-src\webrtc\PATENTS'
     'Abseil (Apache-2.0).txt'         = Join-Path $deps 'abseil-src\LICENSE'
+    'ASIO SDK.txt'                    = Join-Path $root 'third_party\asio\LICENSE.txt'
+    'ASIO SDK (GPL-3.0).txt'          = Join-Path $root 'third_party\asio\GPL-3.0.txt'
     'OpenVR (BSD-3-Clause).txt'       = Join-Path $deps 'openvr-2.18.4\LICENSE'
     'FLAC (BSD-3-Clause).txt'         = Join-Path $deps 'juce-src\modules\juce_audio_formats\codecs\flac\Flac Licence.txt'
     'Ogg Vorbis (BSD-3-Clause).txt'   = Join-Path $deps 'juce-src\modules\juce_audio_formats\codecs\oggvorbis\Ogg Vorbis Licence.txt'
@@ -146,8 +141,7 @@ $w.Flush()
 [IO.File]::WriteAllBytes($icon, $out.ToArray())
 
 $output = Join-Path $build 'installer'
-$name = "Faider-next-$version-Setup$(if ($WithAsio) { '-ASIO-private' })"
-& $iscc /Q "/F$name" "/DAppVersion=$version" "/DStage=$stage" "/DIcon=$icon" "/DOutput=$output" (Join-Path $root 'installer\Faider.iss')
+& $iscc /Q "/DAppVersion=$version" "/DStage=$stage" "/DIcon=$icon" "/DOutput=$output" (Join-Path $root 'installer\Faider.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
-$setup = Join-Path $output "$name.exe"
+$setup = Join-Path $output "Faider-next-$version-Setup.exe"
 Get-Item $setup | ForEach-Object { '{0}  {1:N1} MB' -f $_.FullName, ($_.Length / 1MB) }

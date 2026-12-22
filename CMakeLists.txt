@@ -10,7 +10,7 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
 option(FAIDER_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (CI turns it on)" OFF)
-option(FAIDER_WITH_ASIO "Build ASIO in when the Steinberg SDK is in third_party (it has its own licence: see README)" ON)
+option(FAIDER_WITH_ASIO "Build ASIO in (Steinberg's SDK under the GPLv3: third_party/asio)" ON)
 
 # The C++ runtime linked in, everywhere: the plugins load into other programs, which may be on a
 # machine without the Visual C++ runtime installed, and nothing has to be installed beside them.
@@ -104,24 +104,12 @@ add_library(faider_windows STATIC
 target_include_directories(faider_windows PUBLIC platform/windows/include)
 target_link_libraries(faider_windows PUBLIC faider_core PRIVATE ole32 avrt mmdevapi winmm mfplat mfreadwrite mfuuid version setupapi shell32 oleaut32)
 
-# Steinberg ASIO SDK (GPLv3 or proprietary licence; not redistributed: third_party/asiosdk* is
-# ignored). Optional: without it, ASIO drivers are listed but not opened.
-file(GLOB _asio_candidates "${CMAKE_SOURCE_DIR}/third_party/asiosdk*")
-set(_asio "")
-foreach(dir ${_asio_candidates})
-    if(EXISTS "${dir}/common/iasiodrv.h")
-        set(_asio "${dir}")
-    endif()
-endforeach()
-set(ASIO_SDK_DIR "${_asio}" CACHE PATH "The extracted Steinberg ASIO SDK (the folder holding 'common')")
-if(FAIDER_WITH_ASIO AND ASIO_SDK_DIR AND EXISTS "${ASIO_SDK_DIR}/common/iasiodrv.h")
-    target_include_directories(faider_windows PRIVATE "${ASIO_SDK_DIR}/common" "${ASIO_SDK_DIR}/host" "${ASIO_SDK_DIR}/host/pc")
-    target_compile_definitions(faider_windows PRIVATE FAIDER_HAS_ASIO=1)
-    message(STATUS "ASIO: ${ASIO_SDK_DIR}")
-else()
-    target_compile_definitions(faider_windows PRIVATE FAIDER_HAS_ASIO=0)
-    message(STATUS "ASIO: built without (no SDK, or FAIDER_WITH_ASIO is off)")
+# ASIO: three headers of Steinberg's SDK, used under the GPLv3 (third_party/asio). With it off,
+# ASIO drivers are listed but not opened.
+if(FAIDER_WITH_ASIO)
+    target_include_directories(faider_windows SYSTEM PRIVATE "${CMAKE_SOURCE_DIR}/third_party/asio/common")
 endif()
+target_compile_definitions(faider_windows PRIVATE FAIDER_HAS_ASIO=$<BOOL:${FAIDER_WITH_ASIO}>)
 faider_warnings(faider_windows)
 
 # ---- Plugin formats (milestones 4 and 6) ----
@@ -270,8 +258,8 @@ file(GLOB FAIDER_TRANSLATIONS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/*.t
 juce_add_binary_data(FaiderTranslations HEADER_NAME FaiderTranslations.h NAMESPACE FaiderTranslations SOURCES ${FAIDER_TRANSLATIONS})
 set(FAIDER_JUCE_SETTINGS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_STANDALONE_APPLICATION=1)
 
-# The console's icon (the tray's too).
-juce_add_binary_data(FaiderAssets HEADER_NAME FaiderAssets.h NAMESPACE FaiderAssets SOURCES ui/assets/faider.png)
+# The console's icon (the tray's too), and Steinberg's ASIO Compatible logo.
+juce_add_binary_data(FaiderAssets HEADER_NAME FaiderAssets.h NAMESPACE FaiderAssets SOURCES ui/assets/faider.png ui/assets/asio-compatible.png)
 
 juce_add_gui_app(FaiderConsole PRODUCT_NAME "Faider Console" VERSION ${PROJECT_VERSION} COMPANY_NAME "Faider"
     ICON_BIG "${CMAKE_SOURCE_DIR}/ui/assets/faider.png")
@@ -345,7 +333,7 @@ add_test(NAME MediaTest COMMAND MediaTest)
 juce_add_console_app(ConsoleTest)
 target_sources(ConsoleTest PRIVATE ${FAIDER_UI_SOURCES} tests/ConsoleTest.cpp)
 target_compile_definitions(ConsoleTest PRIVATE ${FAIDER_JUCE_SETTINGS} JUCE_STANDALONE_APPLICATION=0)
-target_link_libraries(ConsoleTest PRIVATE faider_control faider_windows openvr FaiderTranslations juce::juce_gui_basics juce::juce_gui_extra juce::juce_audio_formats juce::juce_recommended_config_flags)
+target_link_libraries(ConsoleTest PRIVATE faider_control faider_windows openvr FaiderTranslations FaiderAssets juce::juce_gui_basics juce::juce_gui_extra juce::juce_audio_formats juce::juce_recommended_config_flags)
 # (a plugin file dropped on a strip: Faider's own VST3, scanned with faider-scan)
 target_compile_definitions(ConsoleTest PRIVATE FAIDER_SCAN_TOOL="$<TARGET_FILE:faider-scan>"
     FAIDER_VST3_BUNDLE="${CMAKE_BINARY_DIR}/vst3/$<CONFIG>/Faider.vst3")

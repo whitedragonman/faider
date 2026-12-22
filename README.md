@@ -23,7 +23,7 @@ change while it plays, and control from MIDI and hotkeys.
 | **Plugins** | CLAP, VST3 and LV2, each checked in a separate process so a crashing plugin can't take the mix down. Drop a plugin file onto a strip to add it. Faider's own sections are also CLAP, VST3 and LV2 plugins for your DAW. |
 | **Apps as sources** | Capture one program's sound (Discord, Spotify, a game) and give it its own fader. |
 | **Meters** | Left and right after the pan, on a dB scale, with peak hold, a clip light and the highest peak. Loudness (EBU R128) on every output. |
-| **Devices** | Volume, mute, Windows' default roles, format and on/off for every device, read back after each change. One master clock (a device, ASIO or the built-in clock) with the rest kept in step, and their sample rates kept to the clock's (Sync). |
+| **Devices** | Volume, mute, Windows' default roles, format and on/off for every device, read back after each change. One master clock (a device, ASIO® or the built-in clock) with the rest kept in step, and their sample rates kept to the clock's (Sync). |
 | **Safe** | Saved within a second of every change, the last 60 versions kept, a mix that won't load set aside instead of lost, undo for nearly everything, an event log and crash reports. Mixes export and import as files, and a problem report zips the logs in one click. |
 
 ## Control it your way
@@ -71,9 +71,12 @@ powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1
 It builds Release in `build\package`, checks it, and writes
 `build\package\installer\Faider-next-<version>-Setup.exe`.
 
-**ASIO** is left out unless `-WithAsio` is given. The Steinberg ASIO SDK (`third_party/asiosdk*`,
-never committed) comes under Steinberg's own licence agreement, which is not the AGPL; check it
-before giving anyone a build with ASIO in it. That installer is named `...-Setup-ASIO-private.exe`.
+**ASIO** is built in, from three headers of Steinberg's ASIO SDK used under the GPLv3
+([third_party/asio](third_party/asio)).
+
+<img src="docs/images/asio-compatible.png" alt="ASIO Compatible" width="120">
+
+ASIO is a registered trademark of Steinberg Media Technologies GmbH.
 
 | Folder | What |
 |---|---|

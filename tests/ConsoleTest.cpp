@@ -460,12 +460,27 @@ void console() {
         main.openTool("audio");
         CHECK(opened == std::vector<std::string>({"Settings"}) && main.settingsPanel().page() == "audio");
         CHECK(audio.getParentComponent() == &main.settingsPanel() && audio.getWidth() > 900);
+        // Steinberg's logo, where ASIO is set up: shown, over nothing else.
+        {
+            Component* logo = nullptr;
+            for (auto* child : audio.getChildren())
+                if (auto* image = dynamic_cast<ImageComponent*>(child)) logo = image->getImage().isValid() ? image : nullptr;
+            CHECK(logo != nullptr && logo->isVisible() && !logo->getBounds().isEmpty());
+            for (auto* child : audio.getChildren())
+                if (logo != nullptr && child != logo && child->isVisible()) CHECK(!child->getBounds().intersects(logo->getBounds()));
+        }
         if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
             PNGImageFormat png;
             FileOutputStream out(File(folder).getChildFile("settings-audio.png"));
             out.setPosition(0);
             out.truncate();
             png.writeImageToStream(main.settingsPanel().createComponentSnapshot(main.settingsPanel().getLocalBounds()), out);
+            main.settingsPanel().show("general");
+            FileOutputStream general(File(folder).getChildFile("settings-general.png"));
+            general.setPosition(0);
+            general.truncate();
+            png.writeImageToStream(main.settingsPanel().createComponentSnapshot(main.settingsPanel().getLocalBounds()), general);
+            main.settingsPanel().show("audio");
         }
         main.setAudioSystem(nullptr);
         main.showTool = nullptr;

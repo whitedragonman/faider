@@ -614,6 +614,7 @@ private:
     AudioSystem::Cable cable_;
     int cableChecks_ = 0;
     juce::Rectangle<int> streamsArea_;
+    juce::ImageComponent asioLogo_;  // (Steinberg asks for it where ASIO is set up)
 };
 
 // Settings > Hotkeys: system-wide keys (they work while a game has focus), each with what it does
@@ -916,6 +917,7 @@ private:
     juce::TextButton pickFfmpeg_, pathFfmpeg_;
     std::unique_ptr<juce::FileChooser> chooser_;
     juce::Label updateLabel_, updateState_;
+    juce::ImageComponent asioLogo_;  // (and beside the version: Faider has no About box)
     juce::ToggleButton updateCheck_;
     juce::TextButton checkNow_, download_;
     update::Release latest_;

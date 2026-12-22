@@ -145,7 +145,7 @@ void writeSample(void* data, ASIOSampleType type, uint32_t i, float v) {
     }
 }
 
-void bufferSwitch(long index, ASIOBool) {
+void bufferSwitch(ASIOInt32 index, ASIOBool) {
     Session* s = g_session;
     if (!s || !s->callback) return;
     const uint32_t n = s->frames;
@@ -163,7 +163,7 @@ void bufferSwitch(long index, ASIOBool) {
     ++s->callbacks;
 }
 
-ASIOTime* bufferSwitchTimeInfo(ASIOTime* time, long index, ASIOBool processNow) {
+ASIOTime* bufferSwitchTimeInfo(ASIOTime* time, ASIOInt32 index, ASIOBool processNow) {
     bufferSwitch(index, processNow);
     return time;
 }
@@ -172,7 +172,7 @@ void sampleRateChanged(ASIOSampleRate) {
     if (g_session) g_session->reset = true;
 }
 
-long asioMessage(long selector, long value, void*, double*) {
+ASIOInt32 asioMessage(ASIOInt32 selector, ASIOInt32 value, void*, double*) {
     switch (selector) {
         case kAsioSelectorSupported:
             return value == kAsioResetRequest || value == kAsioEngineVersion || value == kAsioResyncRequest ||
@@ -225,7 +225,7 @@ bool AsioDevice::open(const std::string& driverName, std::string& error, uint32_
         session->driver->getErrorMessage(message);
         return fail(std::string("the driver wouldn't start: ") + message);
     }
-    long ins = 0, outs = 0, minSize = 0, maxSize = 0, preferred = 0, granularity = 0;
+    ASIOInt32 ins = 0, outs = 0, minSize = 0, maxSize = 0, preferred = 0, granularity = 0;
     ASIOSampleRate rate = 0;
     if (session->driver->getChannels(&ins, &outs) != ASE_OK ||
         session->driver->getBufferSize(&minSize, &maxSize, &preferred, &granularity) != ASE_OK ||
@@ -239,9 +239,9 @@ bool AsioDevice::open(const std::string& driverName, std::string& error, uint32_
     if (granularity == 0 || minSize == maxSize) {
         sizes_.push_back(static_cast<uint32_t>(preferred));
     } else if (granularity < 0) {
-        for (long s = minSize; s <= maxSize && s > 0; s *= 2) sizes_.push_back(static_cast<uint32_t>(s));
+        for (ASIOInt32 s = minSize; s <= maxSize && s > 0; s *= 2) sizes_.push_back(static_cast<uint32_t>(s));
     } else {
-        for (long s = minSize; s <= maxSize; s += granularity) sizes_.push_back(static_cast<uint32_t>(s));
+        for (ASIOInt32 s = minSize; s <= maxSize; s += granularity) sizes_.push_back(static_cast<uint32_t>(s));
     }
     preferred_ = static_cast<uint32_t>(preferred);
     const bool taken = bufferFrames && std::find(sizes_.begin(), sizes_.end(), bufferFrames) != sizes_.end();
@@ -250,10 +250,10 @@ bool AsioDevice::open(const std::string& driverName, std::string& error, uint32_
     session->buffers.resize(total);
     for (uint32_t c = 0; c < total; ++c) {
         session->buffers[c].isInput = c < session->inputs ? ASIOTrue : ASIOFalse;
-        session->buffers[c].channelNum = static_cast<long>(c < session->inputs ? c : c - session->inputs);
+        session->buffers[c].channelNum = static_cast<ASIOInt32>(c < session->inputs ? c : c - session->inputs);
     }
     g_session = session.get();
-    if (session->driver->createBuffers(session->buffers.data(), static_cast<long>(total), static_cast<long>(session->frames), &g_callbacks) != ASE_OK) {
+    if (session->driver->createBuffers(session->buffers.data(), static_cast<ASIOInt32>(total), static_cast<ASIOInt32>(session->frames), &g_callbacks) != ASE_OK) {
         g_session = nullptr;
         return fail("the driver wouldn't make its buffers");
     }

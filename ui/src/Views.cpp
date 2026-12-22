@@ -10,6 +10,8 @@
 
 #include <juce_gui_extra/juce_gui_extra.h>
 
+#include "FaiderAssets.h"
+
 #include <cmath>
 #include <map>
 #include <optional>
@@ -25,6 +27,11 @@ String str(const Json& j, const char* key, const char* fallback = "") {
     return j.contains(key) && j[key].is_string() ? String::fromUTF8(j[key].get<std::string>().c_str()) : String(fallback);
 }
 float toDb(float gain) { return gain <= 1.0e-6f ? -120.0f : 20.0f * std::log10(gain); }
+// Steinberg's ASIO Compatible logo, unaltered, with the trademark notice (in English, as they give it).
+void showAsioLogo(ImageComponent& c) {
+    c.setImage(ImageCache::getFromMemory(FaiderAssets::asiocompatible_png, FaiderAssets::asiocompatible_pngSize), RectanglePlacement::centred);
+    c.setTooltip("ASIO is a registered trademark of Steinberg Media Technologies GmbH.");
+}
 }  // namespace
 
 Colour colours::forKind(const std::string& kind) {
@@ -3655,6 +3662,8 @@ AudioView::AudioView(AudioSystem& system) : system_(system) {
     blockLabel_.setText(TRANS("Block"), dontSendNotification);
     asioLabel_.setText(TRANS("Buffer"), dontSendNotification);
     for (Label* l : {&rateLabel_, &blockLabel_, &asioLabel_}) l->setJustificationType(Justification::centredRight);
+    showAsioLogo(asioLogo_);
+    addAndMakeVisible(asioLogo_);
     note_.setColour(Label::textColourId, colours::dim);
     cableNote_.setColour(Label::textColourId, colours::dim);
 
@@ -3815,7 +3824,8 @@ void AudioView::timerCallback() {
 
 void AudioView::resized() {
     auto b = getLocalBounds().reduced(12);
-    clockTitle_.setBounds(b.removeFromTop(18));
+    asioLogo_.setBounds(b.withHeight(80).removeFromRight(86));
+    clockTitle_.setBounds(b.removeFromTop(18).withTrimmedRight(98));  // (the logo)
     auto row = b.removeFromTop(28);
     clock_.setBounds(row.removeFromLeft(380));
     row.removeFromLeft(8);
@@ -3833,6 +3843,7 @@ void AudioView::resized() {
     }
     b.removeFromTop(4);
     auto noteRow = b.removeFromTop(26);
+    noteRow.removeFromRight(98);  // (the logo)
     if (restart_.isVisible()) restart_.setBounds(noteRow.removeFromRight(120));
     note_.setBounds(noteRow);
     b.removeFromTop(10);
@@ -4853,6 +4864,8 @@ SettingsView::SettingsView() {
 
     // Updates.
     updateLabel_.setText(TRANS("Updates"), dontSendNotification);
+    showAsioLogo(asioLogo_);
+    addAndMakeVisible(asioLogo_);
     updateState_.setColour(Label::textColourId, colours::dim);
     updateCheck_.setButtonText(TRANS("Check for updates"));
     updateCheck_.setToggleState(settings::getInt("updateCheck", 1) != 0, dontSendNotification);
@@ -5108,6 +5121,7 @@ void SettingsView::resized() {
     report_.setBounds(row.removeFromLeft(140));
     row.removeFromLeft(12);
     reportState_.setBounds(row);
+    asioLogo_.setBounds(b.removeFromBottom(150).removeFromRight(160));  // (what the rows leave)
 }
 
 void SettingsView::checkUpdates(bool quiet) {

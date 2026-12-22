@@ -294,7 +294,7 @@
       <li>Device sample rates kept to the clock's</li>
       <li>A check for new releases</li>
       <li>Control of the devices themselves: volume, default, format, on or off</li>
-      <li>ASIO, a built-in clock, and the health of every stream</li>
+      <li>ASIO®, a built-in clock, and the health of every stream</li>
       <li>Faider's sections as CLAP, VST3 and LV2 plugins for your DAW</li>
       <li>A windowless version for a streaming PC</li>
       <li>Extensions in plain C, under an MIT-licensed interface</li>
@@ -306,6 +306,7 @@
     <h2>Get Faider</h2>
     <p>Windows 10 or 11, 64-bit. An audio interface is optional: with an ASIO driver it can set the clock. To send your mix to OBS or another app, add <a href="https://vb-audio.com/Cable/">VB-CABLE</a>.</p>
     <a class="key lit big" data-download href="https://github.com/whitedragonman/faider/releases">DOWNLOAD</a>
+    <p class="small"><img src="images/asio-compatible.png" alt="ASIO Compatible" width="120" style="margin: 0 auto"></p>
     <p class="small">The installer isn't code-signed yet, so Windows may ask first: More info, then Run anyway.</p>
   </section>
 </div>
@@ -360,10 +361,11 @@
 <li><strong>CLAP 1.2.9</strong>: Alexandre Bique and the CLAP authors. MIT licence. Hosting CLAP plugins, and Faider as a CLAP plugin.</li>
 <li><strong>VST3 plugin interfaces 3.8.1</strong>: Steinberg Media Technologies. MIT licence. Hosting VST3 plugins, and Faider as a VST3 plugin. VST is a trademark of Steinberg Media Technologies GmbH.</li>
 <li><strong>LV2 1.18.10</strong>: Steve Harris, David Robillard and the LV2 authors. ISC licence. Hosting LV2 plugins, and Faider as an LV2 plugin.</li>
-<li><strong>ASIO SDK</strong> (optional, not in the published installer): Steinberg Media Technologies, under Steinberg's licence agreement. ASIO is a trademark of Steinberg Media Technologies GmbH.</li>
+<li><strong>ASIO® SDK 2.3.5</strong>: Steinberg Media Technologies. GPLv3 or Steinberg's licence; used here under the GPLv3: <a href="https://github.com/whitedragonman/faider/blob/main/third_party/asio">third_party/asio</a>. ASIO interfaces as the clock. ASIO is a registered trademark of Steinberg Media Technologies GmbH.</li>
 <li><strong>WASAPI</strong> and per-app capture: Microsoft Windows.</li>
 <li><strong>ITU-R BS.1770 / EBU R 128</strong>: loudness on every output.</li>
 </ul>
+<p><img src="images/asio-compatible.png" alt="ASIO Compatible" width="120"></p>
 <h2>Works with (not included)</h2>
 <ul>
 <li><strong>OBS Studio</strong>: the mix in through a virtual cable.</li>
@@ -377,12 +379,12 @@
 </div>
 
 <footer class="foot">
-  <span>Faider is free software under the GNU AGPLv3. VST and ASIO are trademarks of Steinberg Media Technologies GmbH.</span>
+  <span>Faider is free software under the GNU AGPLv3. VST is a trademark of Steinberg Media Technologies GmbH. ASIO is a registered trademark of Steinberg Media Technologies GmbH.</span>
   <nav><a href="#credits">Credits</a><a href="https://github.com/whitedragonman/faider">Source on GitHub</a></nav>
 </footer>
 
 <script id="shots-data" type="application/json">{"images/showcase-pro.png": "images/showcase-pro.png", "images/showcase-simple.png": "images/showcase-simple.png", "images/showcase-fx.png": "images/showcase-fx.png", "images/mini-mixer.png": "images/mini-mixer.png", "images/overlay.png": "images/overlay.png"}</script>
-<template id="lang-en" data-hero="{&quot;title&quot;: &quot;Manual&quot;, &quot;version&quot;: &quot;Version 0.1.0 · Windows 10 and 11, 64-bit&quot;, &quot;chrome&quot;: [&quot;Search the manual&quot;, &quot;e.g. OBS, crackle, hotkey&quot;, &quot;Contents&quot;, &quot;{n} chapters match&quot;, &quot;1 chapter matches&quot;, &quot;Nothing matches. Try another word.&quot;, &quot;The channel strip. Click a part.&quot;, &quot;Language&quot;, &quot;Enlarge&quot;]}"><div data-part="intro"><p>Faider routes and mixes the sound on a Windows PC: microphones, apps, files and pads in; headsets, speakers, streams and recordings out. Everything in between is one routing graph you can see on the desk, change while it plays, and control with MIDI and hotkeys.</p></div><nav data-part="toc"><li><a href="#getting-started"><span class="toc-num">1</span>Getting started</a></li>
+<template id="lang-en" data-hero="{&quot;title&quot;: &quot;Manual&quot;, &quot;version&quot;: &quot;Version 0.1.2 · Windows 10 and 11, 64-bit&quot;, &quot;chrome&quot;: [&quot;Search the manual&quot;, &quot;e.g. OBS, crackle, hotkey&quot;, &quot;Contents&quot;, &quot;{n} chapters match&quot;, &quot;1 chapter matches&quot;, &quot;Nothing matches. Try another word.&quot;, &quot;The channel strip. Click a part.&quot;, &quot;Language&quot;, &quot;Enlarge&quot;]}"><div data-part="intro"><p>Faider routes and mixes the sound on a Windows PC: microphones, apps, files and pads in; headsets, speakers, streams and recordings out. Everything in between is one routing graph you can see on the desk, change while it plays, and control with MIDI and hotkeys.</p></div><nav data-part="toc"><li><a href="#getting-started"><span class="toc-num">1</span>Getting started</a></li>
 <li><a href="#whats-new-since-faider-02"><span class="toc-num">2</span>What's new since Faider 0.2</a></li>
 <li><a href="#the-desk"><span class="toc-num">3</span>The desk</a><ul class="toc-sub"><li><a href="#routes">Routes</a></li><li><a href="#strips">Strips</a></li><li><a href="#meters">Meters</a></li><li><a href="#the-strip-menu">The strip menu</a></li><li><a href="#undo">Undo</a></li><li><a href="#find">Find</a></li></ul></li>
 <li><a href="#simple-and-pro"><span class="toc-num">4</span>Simple and Pro</a></li>
@@ -401,7 +403,8 @@
 <li>Start <strong>Faider Console</strong>. The audio runs on Windows' default playback device; change it in Settings &gt; Audio.</li>
 <li>The desk starts empty, and the first time, this page opens in your browser. Add your devices as below.</li>
 </ol>
-<p>The installer on GitHub has no ASIO (Steinberg's licence doesn't allow it to be shared): the audio runs through Windows (WASAPI). A build made with Steinberg's ASIO SDK adds ASIO interfaces as clocks.</p>
+<p>An audio interface with an ASIO® driver can run the audio itself, with the lowest latency: choose it in Settings &gt; Audio. Everything else runs through Windows (WASAPI).</p>
+<p><img src="images/asio-compatible.png" alt="ASIO Compatible" width="120"> ASIO is a registered trademark of Steinberg Media Technologies GmbH.</p>
 <h3 id="your-devices">Your devices</h3>
 <p>Each device you use is a strip on the desk. A microphone is a <strong>source</strong> that feeds a <strong>channel</strong>. Headphones and speakers are <strong>outputs</strong>. To route, click a source (or a strip's output jack), then the strip it should feed. The same two clicks again take the route away.</p>
 <ol>
@@ -915,7 +918,7 @@
 </tr>
 <tr>
 <td>Audio</td>
-<td>What runs the audio (the clock), ASIO (in an ASIO build), the health of every stream, VB-CABLE</td>
+<td>What runs the audio (the clock), ASIO, the health of every stream, VB-CABLE</td>
 </tr>
 <tr>
 <td>Devices</td>
@@ -940,7 +943,7 @@
 </tbody>
 </table></div>
 <h3 id="audio">Audio</h3>
-<p>The clock is the device whose timing everything follows: Windows' default playback device, a chosen playback device, an ASIO interface (in an ASIO build), or the built-in clock. <strong>Default device</strong> uses the ASIO driver of the hardware Windows plays through when there is one (a Focusrite's, say), else that device. The clock's own hardware is never opened twice: under ASIO, its Windows devices ("Analogue 1 + 2", "Speakers") are its ASIO channels, and on a playback device, an output to that device plays in the clock's own buffer. Every other device opens once, however many channels and outputs use it, and is kept in step by drift correction. If an ASIO driver resets itself (its buffer or clock changed in its own control panel), Faider opens it again as it is now; if it won't open, the built-in clock carries on and the driver is tried again every 10 seconds. Changes apply at the next start; <strong>Restart now</strong> applies them at once. If the chosen clock can't start, Faider falls back to the default device, then the built-in clock, and says so. If the master device is unplugged, another playback device at the same rate stands in (Windows' default first), and the master output plays there; with none, the built-in clock takes over. When the master is back, it takes the clock back. On the built-in clock, a playback device plugged in later takes over from it. The event log says each time the clock moves. A source or output whose device isn't connected yet (a VR headset before SteamVR starts, an app not yet running) opens by itself when it appears; with Devices &gt; <strong>Auto</strong> on, one whose device stays gone for 30 seconds is deleted instead (VR headsets excepted). Faider tries it again after 2, 4, 8 and 16 seconds, then every 30 seconds, and at once when Windows reports a device change. The event log says why it failed, and when a try was slow. Menus list connected devices only. <strong>Streams</strong> shows each open stream's drift correction, underruns, overruns, resyncs and losses.</p>
+<p>The clock is the device whose timing everything follows: Windows' default playback device, a chosen playback device, an ASIO interface, or the built-in clock. <strong>Default device</strong> uses the ASIO driver of the hardware Windows plays through when there is one (a Focusrite's, say), else that device. The clock's own hardware is never opened twice: under ASIO, its Windows devices ("Analogue 1 + 2", "Speakers") are its ASIO channels, and on a playback device, an output to that device plays in the clock's own buffer. Every other device opens once, however many channels and outputs use it, and is kept in step by drift correction. If an ASIO driver resets itself (its buffer or clock changed in its own control panel), Faider opens it again as it is now; if it won't open, the built-in clock carries on and the driver is tried again every 10 seconds. Changes apply at the next start; <strong>Restart now</strong> applies them at once. If the chosen clock can't start, Faider falls back to the default device, then the built-in clock, and says so. If the master device is unplugged, another playback device at the same rate stands in (Windows' default first), and the master output plays there; with none, the built-in clock takes over. When the master is back, it takes the clock back. On the built-in clock, a playback device plugged in later takes over from it. The event log says each time the clock moves. A source or output whose device isn't connected yet (a VR headset before SteamVR starts, an app not yet running) opens by itself when it appears; with Devices &gt; <strong>Auto</strong> on, one whose device stays gone for 30 seconds is deleted instead (VR headsets excepted). Faider tries it again after 2, 4, 8 and 16 seconds, then every 30 seconds, and at once when Windows reports a device change. The event log says why it failed, and when a try was slow. Menus list connected devices only. <strong>Streams</strong> shows each open stream's drift correction, underruns, overruns, resyncs and losses.</p>
 <h3 id="devices">Devices</h3>
 <p>For each device: volume, mute, Windows' default roles (console, multimedia, communications), format (sample rate, bit depth) and on/off. Each change is read back after it's made, so the page shows what Windows actually did.</p>
 <p><strong>Auto</strong> (top right, on by default, saved with the mix) removes strips whose device has gone. A device plugged in is never given a strip or connected by itself. When a device a source or output uses has been unplugged or missing for 30 seconds, that strip is deleted, with the channel a missing source fed, and the event log and a notice say so. A device switched off on purpose isn't missing, and neither is a VR headset (Valve Index, Quest, Vive, Pimax and others, by name). A headset is there only while SteamVR or its own app runs, so its strip stays and opens again when the headset is back. <strong>Undo</strong> brings a deleted strip back.</p>
@@ -1031,7 +1034,7 @@
 </div></details><details class="trouble" id="sound-plays-twice-on-the-stream"><summary>Sound plays twice on the stream</summary><div class="trouble-body">
 <p>OBS is also capturing directly. In OBS: Settings &gt; Audio &gt; Global Audio Devices: Desktop Audio and Mic/Auxiliary Audio to Disabled.</p>
 </div></details><details class="trouble" id="crackles"><summary>Crackles</summary><div class="trouble-body">
-<p>Settings &gt; Audio &gt; Streams shows which stream has underruns. Make the device you listen on the clock, so its output plays in the clock's own buffer. <strong>Boost</strong> (Settings &gt; General) helps some PCs. In an ASIO build, choose your interface's ASIO driver as the clock: its own inputs and outputs then skip Windows audio; otherwise try a larger ASIO buffer.</p>
+<p>Settings &gt; Audio &gt; Streams shows which stream has underruns. Make the device you listen on the clock, so its output plays in the clock's own buffer. <strong>Boost</strong> (Settings &gt; General) helps some PCs. With an ASIO interface, choose your interface's ASIO driver as the clock: its own inputs and outputs then skip Windows audio; otherwise try a larger ASIO buffer.</p>
 </div></details><details class="trouble" id="the-audio-started-on-the-built-in-clock"><summary>The audio started on the built-in clock</summary><div class="trouble-body">
 <p>The chosen device couldn't start; the status line says why. Check Settings &gt; Audio.</p>
 </div></details><details class="trouble" id="a-plugin-is-missing"><summary>A plugin is missing</summary><div class="trouble-body">

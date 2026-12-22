@@ -3,5 +3,5 @@ out/
 .vs/
 *.user
 
-# The Steinberg ASIO SDK is licensed separately and is not redistributed
+# Whole ASIO SDK downloads (what Faider compiles is in third_party/asio, under the GPLv3)
 /third_party/asiosdk*/

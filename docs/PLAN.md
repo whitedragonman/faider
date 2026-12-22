@@ -172,8 +172,8 @@ Later: exclusive-mode format and sample rate, enable/disable, and per-device eve
     - 13b. An installer (Inno Setup 6, tools\build-installer.ps1): the console and faider, the
       plugins in their standard folders (for everyone or one user), the Stream Deck plugin; the C++
       runtime linked into every file; checks before packing (version, ASIO as asked, no runtime DLLs,
-      no machine paths). ASIO is left out unless -WithAsio: the SDK's licence is Steinberg's, and
-      giving out a build with it is the publisher's decision. *(done; the installer is built, not
+      no machine paths). ASIO is in
+      since 2026-12-22 (Steinberg's SDK under the GPLv3; left out before). *(done; the installer is built, not
       run: running it would install onto this machine)*
     - 13c. Version numbers and a changelog: one version (CMakeLists.txt's project(), now 0.1.0) reaches
       the console, faider --version, the built-in sections (what the plugin formats report),
