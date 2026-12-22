@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 namespace faider::engine {
 
@@ -50,14 +51,22 @@ std::optional<graph::Rejection> Engine::apply(const std::vector<graph::Edit>& ed
     graph_ = std::move(result.value());
 
     // Nodes that went: their stacks, ports and delay lines go with them (freed once the audio
-    // thread is past every Program that used them).
-    std::erase_if(stacks_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
-    std::erase_if(states_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
-    std::erase_if(sourceLevels_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
-    std::erase_if(sources_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
-    std::erase_if(outputs_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
-    std::erase_if(taps_, [&](const auto& e) { return !graph_.find(NodeId{e.first}); });
-    std::erase_if(delays_, [&](const auto& e) { return !graph_.hasEdge(NodeId{e.first.first}, NodeId{e.first.second}); });
+    // thread is past every Program that used them). A node removed and added again in the same
+    // batch (its id reused, as loading a mix does) is a new node: none of the old one's stack,
+    // state, ports or taps is kept (its channels or kind may differ).
+    std::set<uint32_t> removed;
+    for (const auto& e : edits)
+        if (const auto* r = std::get_if<graph::RemoveNode>(&e)) removed.insert(r->id.value);
+    auto gone = [&](uint32_t id) { return removed.count(id) > 0 || !graph_.find(NodeId{id}); };
+    std::erase_if(stacks_, [&](const auto& e) { return gone(e.first); });
+    std::erase_if(states_, [&](const auto& e) { return gone(e.first); });
+    std::erase_if(sourceLevels_, [&](const auto& e) { return gone(e.first); });
+    std::erase_if(sources_, [&](const auto& e) { return gone(e.first); });
+    std::erase_if(outputs_, [&](const auto& e) { return gone(e.first); });
+    std::erase_if(taps_, [&](const auto& e) { return gone(e.first); });
+    std::erase_if(delays_, [&](const auto& e) {
+        return gone(e.first.first) || gone(e.first.second) || !graph_.hasEdge(NodeId{e.first.first}, NodeId{e.first.second});
+    });
     // New nodes that process: an empty stack.
     for (const graph::Node& n : graph_.nodes())
         if (n.kind != graph::NodeKind::Source && !stacks_.count(n.id.value)) {

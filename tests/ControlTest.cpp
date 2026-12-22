@@ -186,6 +186,13 @@ void commands() {
     CHECK(!c2.loadSession(Json{{"version", 99}}).empty());
     CHECK(ok(c2, {{"cmd", "graph"}})["nodes"].size() == 3);
     CHECK(ok(c2, {{"cmd", "stack"}, {"node", 10}})["slots"].size() == 2);
+    // Another mix with the same node ids: nothing of the old one's nodes is kept (node 10 has no
+    // sections in it, so none; its fader is the new one's).
+    Json bare = session;
+    bare.erase("stacks");
+    for (auto& n : bare["nodes"]) n.erase("fader");
+    CHECK(c2.loadSession(bare).empty());
+    CHECK(ok(c2, {{"cmd", "stack"}, {"node", 10}})["slots"].empty() && e2.fader(graph::NodeId{10}) == 0.0f);
 }
 
 // The plugins Faider knows: kept between runs, forgotten once gone (as other audio programs do),

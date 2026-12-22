@@ -109,6 +109,8 @@ public:
     std::optional<graph::Rejection> apply(const std::vector<graph::Edit>& edits);
     EngineError attachSource(NodeId node, std::shared_ptr<SourcePort> port);
     EngineError attachOutput(NodeId node, std::shared_ptr<OutputPort> port);
+    // Whether a source or output has its port (a node removed and added again in one batch hasn't).
+    bool attached(NodeId node) const { return sources_.count(node.value) > 0 || outputs_.count(node.value) > 0; }
     // A copy of any node's sound (after its fader; a source's as it comes in): a recorder, a meter.
     // Null removes it. Two slots each: 0 the recorder's, 1 instant replay's.
     static constexpr size_t kTapSlots = 2;

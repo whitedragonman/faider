@@ -10,11 +10,15 @@ SessionStore::SessionStore(File folder) : folder_(std::move(folder)) {}
 bool SessionStore::writeWhole(const File& to, const std::string& text) {
     to.getParentDirectory().createDirectory();
     const File next = to.getSiblingFile(to.getFileName() + ".new");
-    if (next.replaceWithText(String::fromUTF8(text.c_str())) && next.moveFileTo(to)) return true;
+    // (replaceFileIn swaps it in with ReplaceFile: there's never a moment with no file)
+    if (next.replaceWithText(String::fromUTF8(text.c_str())) && next.replaceFileIn(to)) return true;
     return to.replaceWithText(String::fromUTF8(text.c_str()));  // (moving failed, e.g. open elsewhere: in place)
 }
 
 std::optional<Json> SessionStore::load(std::string& why) {
+    // (no session.json but a whole session.json.new: a crash between writing it and swapping it in)
+    if (const File next = file().getSiblingFile(file().getFileName() + ".new"); !file().existsAsFile() && next.existsAsFile())
+        next.moveFileTo(file());
     if (!file().existsAsFile()) return std::nullopt;
     Json json = Json::parse(file().loadFileAsString().toStdString(), nullptr, false);
     if (json.is_discarded() || !json.is_object()) {
@@ -29,7 +33,8 @@ std::optional<Json> SessionStore::load(std::string& why) {
 File SessionStore::setAside() {
     const File aside = folder_.getChildFile("session.bad-" + Time::getCurrentTime().formatted("%Y-%m-%d %H-%M-%S") + ".json")
                            .getNonexistentSibling();
-    file().moveFileTo(aside);
+    // (moved, or if that can't be done, copied: either way the bad one is kept before anything's saved)
+    if (!file().moveFileTo(aside) && !file().copyFileTo(aside)) return {};
     lastWritten_.clear();
     return aside;
 }

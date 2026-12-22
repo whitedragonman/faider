@@ -120,6 +120,7 @@ public:
         const auto& f = stream.format();
         if (f.rate != format.rate || f.channels != format.channels || f.bufferFrames > scratch_.frames) {
             stream.close();  // a different format: its nodes have to be opened again
+            dead = true;
             error = "the device came back with another format";
             return false;
         }
@@ -148,6 +149,8 @@ public:
     }
 
     WasapiStream stream;
+    // Came back in another format: closed for good; the next node to open it builds a new one.
+    std::atomic<bool> dead{false};
     WasapiStream::Format format;
     devices::DeviceKey key;
     WasapiStream::Mode mode = WasapiStream::Mode::Capture;
@@ -190,6 +193,7 @@ public:
         const auto& f = stream.format();
         if (f.rate != format.rate || f.channels != format.channels || f.bufferFrames > scratch_.frames) {
             stream.close();
+            dead = true;
             error = "the device came back with another format";
             return false;
         }
@@ -225,6 +229,8 @@ public:
     }
 
     WasapiStream stream;
+    // Came back in another format: closed for good; the next node to open it builds a new one.
+    std::atomic<bool> dead{false};
     WasapiStream::Format format;
     devices::DeviceKey key;
     uint32_t channels = 0;
@@ -498,7 +504,7 @@ std::shared_ptr<engine::SourcePort> AudioHost::openInput(const std::string& devi
         if (auto direct = clockInput(id, channels)) return direct;
     const std::string name = (loopback ? "loop:" : "in:") + id;
     auto device = inputs_[name].lock();
-    if (!device) {
+    if (!device || device->dead) {
         device = std::make_shared<SharedInput>(engine_->maxFrames());
         device->mode = loopback ? WasapiStream::Mode::Loopback : WasapiStream::Mode::Capture;
         device->key = key;
@@ -518,7 +524,7 @@ std::shared_ptr<engine::SourcePort> AudioHost::openApp(uint32_t processId, std::
     }
     const std::string name = "app:" + std::to_string(processId);
     auto device = inputs_[name].lock();
-    if (!device) {
+    if (!device || device->dead) {
         device = std::make_shared<SharedInput>(engine_->maxFrames());
         device->mode = WasapiStream::Mode::App;
         device->processId = processId;
@@ -542,7 +548,7 @@ std::shared_ptr<engine::OutputPort> AudioHost::openOutput(const std::string& dev
     if (auto direct = clockOutput(id, channels)) return direct;
     const std::string name = "out:" + id;
     auto device = outputs_[name].lock();
-    if (!device) {
+    if (!device || device->dead) {
         device = std::make_shared<SharedOutput>(engine_->maxFrames());
         device->key = key;
         if (!device->open(id, engine_->sampleRate(), error)) {
@@ -696,7 +702,7 @@ size_t AudioHost::maintain() {
             it = inputs_.erase(it);
             continue;
         }
-        if (device->stream.lost()) {
+        if (device->stream.lost() && !device->dead) {
             std::string error;
             if (device->processId) changed += device->reopen({}, error) ? 1 : 0;
             else if (auto id = presentId(device->key)) changed += device->reopen(*id, error) ? 1 : 0;
@@ -709,7 +715,7 @@ size_t AudioHost::maintain() {
             it = outputs_.erase(it);
             continue;
         }
-        if (device->stream.lost())
+        if (device->stream.lost() && !device->dead)
             if (auto id = presentId(device->key)) {
                 std::string error;
                 changed += device->reopen(*id, error) ? 1 : 0;
@@ -729,7 +735,7 @@ size_t AudioHost::openStreams() const {
 AudioHost::Health AudioHost::health(const engine::SourcePort& port) {
     if (const auto* p = dynamic_cast<const DeviceInput*>(&port)) {
         const SharedInput& d = *p->device;
-        return {d.fifo.underruns(), d.fifo.overruns(), d.fifo.resyncs(), d.fifo.correctionPpm(), d.stream.frames(), d.stream.lost(), false};
+        return {d.fifo.underruns(), d.fifo.overruns(), d.fifo.resyncs(), d.fifo.correctionPpm(), d.stream.frames(), d.stream.lost() || d.dead.load(), false};
     }
     Health h;
     h.direct = dynamic_cast<const AsioPorts::Input*>(&port) != nullptr;
@@ -739,7 +745,7 @@ AudioHost::Health AudioHost::health(const engine::SourcePort& port) {
 AudioHost::Health AudioHost::health(const engine::OutputPort& port) {
     if (const auto* p = dynamic_cast<const DeviceOutput*>(&port)) {
         const SharedOutput& d = *p->device;
-        return {d.fifo.underruns(), d.fifo.overruns(), d.fifo.resyncs(), d.fifo.correctionPpm(), d.stream.frames(), d.stream.lost(), false};
+        return {d.fifo.underruns(), d.fifo.overruns(), d.fifo.resyncs(), d.fifo.correctionPpm(), d.stream.frames(), d.stream.lost() || d.dead.load(), false};
     }
     Health h;
     h.direct = dynamic_cast<const AsioPorts::Output*>(&port) != nullptr || dynamic_cast<const MasterOutput*>(&port) != nullptr;

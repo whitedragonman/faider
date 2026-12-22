@@ -81,6 +81,7 @@ bool WasapiStream::openStream(const std::string& deviceId, uint32_t processId, M
     thread_ = std::thread([this, deviceId, processId, mode] { run(deviceId, processId, mode); });
     while (state_.load() == 0) std::this_thread::yield();
     if (state_.load() == 2) {
+        lost_ = true;  // (not open: whoever reopens it tries again later)
         error = error_;
         thread_.join();
         return false;

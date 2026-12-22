@@ -144,8 +144,20 @@ public:
     }
     const String getApplicationName() override { return "Faider Console"; }
     const String getApplicationVersion() override { return FAIDER_VERSION; }
-    // One at a time; but a restart starts the new one while this is closing (it waits for it).
-    bool moreThanOneInstanceAllowed() override { return String(GetCommandLineW()).contains("--restarted"); }
+    // One at a time. A restart starts the new copy while the old one closes: it waits here for that
+    // one to have gone (and saved), then takes the one-at-a-time lock as any start does.
+    bool moreThanOneInstanceAllowed() override {
+        static bool waited = false;
+        if (const String line(GetCommandLineW()); !waited && line.contains("--restarted")) {
+            waited = true;
+            const auto pid = static_cast<DWORD>(line.fromFirstOccurrenceOf("--restarted", false, false).trim().getLargeIntValue());
+            if (HANDLE before = OpenProcess(SYNCHRONIZE, FALSE, pid)) {
+                WaitForSingleObject(before, 15000);
+                CloseHandle(before);
+            }
+        }
+        return false;
+    }
 
     // The ASIO driver for the hardware Windows' default playback device is on, or empty.
     std::string defaultAsioDriver() {
@@ -198,14 +210,6 @@ public:
     }
 
     void initialise(const String& commandLine) override {
-        // Restarted: the copy before has to have closed (and saved the session) first.
-        if (commandLine.contains("--restarted")) {
-            const auto pid = static_cast<DWORD>(commandLine.fromFirstOccurrenceOf("--restarted", false, false).trim().getLargeIntValue());
-            if (HANDLE before = OpenProcess(SYNCHRONIZE, FALSE, pid)) {
-                WaitForSingleObject(before, 15000);
-                CloseHandle(before);
-            }
-        }
         ui::language::apply(ui::language::chosen());  // (before any text is made)
         ui::colours::useTheme(ui::settings::get("theme", "dark"));  // (before any window is made)
         look_.applyColours();

@@ -41,7 +41,7 @@ void set(const String& key, const var& value) {
     // Written whole beside it, then moved over it: a crash part-way leaves the old one, not half a file.
     file().getParentDirectory().createDirectory();
     const File next = file().getSiblingFile(file().getFileName() + ".new");
-    if (next.replaceWithText(JSON::toString(v)) && next.moveFileTo(file())) return;
+    if (next.replaceWithText(JSON::toString(v)) && next.replaceFileIn(file())) return;  // (ReplaceFile: never no file)
     file().replaceWithText(JSON::toString(v));  // (moving failed, e.g. the file is open elsewhere: written in place)
 }
 

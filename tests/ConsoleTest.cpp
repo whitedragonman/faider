@@ -940,6 +940,11 @@ void console() {
         ui::SessionStore again(folder);
         CHECK(!again.load(why) && why.find("session.bad-") != std::string::npos && !again.file().existsAsFile());
         CHECK(folder.findChildFiles(File::findFiles, false, "session.bad-*.json").size() == 1);
+        // A crash between writing session.json.new and swapping it in: the .new one is the mix.
+        CHECK(again.save(now) && again.file().existsAsFile());
+        again.file().moveFileTo(again.file().getSiblingFile("session.json.new"));
+        ui::SessionStore third(folder);
+        CHECK(third.load(why).has_value() && third.file().existsAsFile());
 
         folder.deleteRecursively();
     }

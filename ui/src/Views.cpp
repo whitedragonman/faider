@@ -2570,7 +2570,10 @@ void DevicesView::refresh() {
             const std::string id = r->id;
             r->on.setButtonText(TRANS("On"));
             r->on.setToggleState(r->enabled, dontSendNotification);
-            r->on.onClick = [this, id, b = &r->on] { model_.run(Json{{"cmd", "setEnabled"}, {"device", id}, {"enabled", b->getToggleState()}}); refresh(); };
+            r->on.onClick = [this, id, b = &r->on] {
+                model_.run(Json{{"cmd", "setEnabled"}, {"device", id}, {"enabled", b->getToggleState()}});
+                MessageManager::callAsync([self = SafePointer<DevicesView>(this)] { if (self) self->refresh(); });  // (this button is rebuilt)
+            };
             for (Component* c : std::initializer_list<Component*>{&r->name, &r->flow, &r->on}) r->addAndMakeVisible(c);
             if (r->enabled && r->present) {
                 r->volume.setRange(0.0, 100.0, 1.0);
@@ -3011,7 +3014,7 @@ void MidiView::refresh() {
             row->text.setText(midiSourceText(m["source"]) + "  ->  " + target, dontSendNotification);
             row->remove.onClick = [this, i] {
                 model_.run(Json{{"cmd", "midiUnmap"}, {"index", i}});
-                refresh();
+                MessageManager::callAsync([self = SafePointer<MidiView>(this)] { if (self) self->refresh(); });  // (this row is rebuilt)
             };
             row->addAndMakeVisible(row->text);
             row->addAndMakeVisible(row->remove);
@@ -3966,8 +3969,9 @@ void HotkeysView::refresh() {
         r->key.setColour(TextButton::buttonColourId, static_cast<int>(i) == capturing_ ? colours::accent.darker(0.3f) : colours::raised);
         r->key.onClick = [this, i] {
             capturing_ = capturing_ == static_cast<int>(i) ? -1 : static_cast<int>(i);
-            refresh();
             grabKeyboardFocus();
+            // (the rows are rebuilt, this button with them: after its click has returned)
+            MessageManager::callAsync([self = SafePointer<HotkeysView>(this)] { if (self) self->refresh(); });
         };
         int item = 1;
         for (const char* a : kHotkeyActions) {
@@ -4010,7 +4014,7 @@ void HotkeysView::refresh() {
         r->remove.onClick = [this, i] {
             if (capturing_ == static_cast<int>(i)) capturing_ = -1;
             model_.run(Json{{"cmd", "hotkeyRemove"}, {"index", i}});
-            refresh();
+            MessageManager::callAsync([self = SafePointer<HotkeysView>(this)] { if (self) self->refresh(); });  // (this row is rebuilt)
         };
         r->action.onChange = [this, i] { set(i); };
         r->target.onChange = [this, i] { set(i); };
@@ -4764,7 +4768,7 @@ int PreflightView::run() {
                     model_.run(c);
                 }
             }
-            run();
+            MessageManager::callAsync([self = SafePointer<PreflightView>(this)] { if (self) self->run(); });  // (this row is rebuilt)
         };
         r->addAndMakeVisible(r->text);
         r->addChildComponent(r->fix);

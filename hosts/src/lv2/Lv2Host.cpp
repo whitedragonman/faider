@@ -21,6 +21,7 @@
 #include <atomic>
 #include <cstdarg>
 #include <cmath>
+#include <set>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -101,9 +102,17 @@ std::vector<Description> describe(const std::string& bundle, std::string& error)
         auto binary = store.object(plugin, kLv2 + "binary");
         d.binary = binary ? turtle::pathOfFileIri(binary->value) : std::string();
         for (const Node& f : store.objects(plugin, kLv2 + "requiredFeature")) d.required.push_back(f.value);
+        bool badIndex = false;
+        std::set<uint32_t> indices;
         for (const Node& p : store.objects(plugin, kLv2 + "port")) {
             Port port;
-            port.index = static_cast<uint32_t>(number(store.object(p, kLv2 + "index"), -1.0f));
+            // (missing, negative, fractional, huge or repeated: the port can't be connected safely)
+            const float index = number(store.object(p, kLv2 + "index"), -1.0f);
+            if (!(index >= 0.0f && index <= 4096.0f && index == std::floor(index)) || !indices.insert(static_cast<uint32_t>(index)).second) {
+                badIndex = true;
+                break;
+            }
+            port.index = static_cast<uint32_t>(index);
             if (auto s = store.object(p, kLv2 + "symbol")) port.symbol = s->value;
             if (auto n = store.object(p, kLv2 + "name")) port.name = n->value;
             auto is = [&](const std::string& type) { return store.has(p, kRdfType, turtle::iri(type)); };
@@ -132,6 +141,10 @@ std::vector<Description> describe(const std::string& bundle, std::string& error)
                 port.def = port.def >= 0.5f ? 1.0f : 0.0f;
             }
             d.ports.push_back(port);
+        }
+        if (badIndex) {
+            error = d.name + ": a port has no usable lv2:index";
+            continue;
         }
         std::sort(d.ports.begin(), d.ports.end(), [](const Port& a, const Port& b) { return a.index < b.index; });
         out.push_back(std::move(d));

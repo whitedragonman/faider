@@ -23,7 +23,9 @@ size_t Binder::sync(bool now) {
             // was changed): opened again, at what it runs at now.
             const auto& was = it->second;
             const bool lost = was.source ? AudioHost::health(*was.source).lost : was.output ? AudioHost::health(*was.output).lost : false;
-            if ((was.source || was.output) && !lost) continue;
+            // (and the engine still has it: a node removed and added again in one batch, as loading
+            // a mix does, starts without its port)
+            if ((was.source || was.output) && !lost && e.attached(n.id)) continue;
             // Failed before: not again until its wait is up (opening can take a while, and this runs
             // on the console's UI thread).
             if (!was.source && !was.output && !now && steadySeconds() < was.retryAt) continue;
