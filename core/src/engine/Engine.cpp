@@ -255,14 +255,14 @@ EngineError Engine::setParam(NodeId node, uint32_t slot, uint32_t param, float v
     // the audio thread only sets it.
     const auto checked = it->second->at(slot).checkParam(param, value);
     if (!checked) return EngineError::None;  // (unknown or read-only: nothing to set, as before)
-    return push({node.value, slot, param, *checked, false});
+    return push({node.value, slot, param, *checked, false, it->second.get(), epoch_});
 }
 
 EngineError Engine::setBypassed(NodeId node, uint32_t slot, bool bypassed) {
     auto it = stacks_.find(node.value);
     if (it == stacks_.end()) return EngineError::UnknownNode;
     if (slot >= it->second->size()) return EngineError::UnknownNode;
-    return push({node.value, slot, 0, bypassed ? 1.0f : 0.0f, true});
+    return push({node.value, slot, 0, bypassed ? 1.0f : 0.0f, true, it->second.get(), epoch_});
 }
 
 bool Engine::refreshLatency() {
@@ -282,6 +282,7 @@ bool Engine::refreshLatency() {
 
 void Engine::publish() {
     auto program = std::make_unique<Program>();
+    program->epoch = ++epoch_;
     program->plan = graph::compile(graph_);
     program->steps.resize(program->plan.steps.size());
     for (size_t s = 0; s < program->plan.steps.size(); ++s) {
@@ -320,10 +321,11 @@ void Engine::drain(Program& program) noexcept {
     const uint32_t w = queueWrite_.load(std::memory_order_acquire);
     for (; r != w; ++r) {
         const Command& c = queue_[r % kQueueSize];
+        if (c.epoch > program.epoch) break;  // (for a program not picked up yet: next block)
         for (size_t s = 0; s < program.steps.size(); ++s) {
             Program::Step& step = program.steps[s];
             if (!step.stack || program.plan.steps[s].id.value != c.node) continue;
-            if (c.slot < step.stack->size()) {
+            if (step.stack.get() == c.stack && c.slot < step.stack->size()) {
                 if (c.bypass) step.stack->setBypassed(c.slot, c.value >= 0.5f);
                 else step.stack->at(c.slot).setParamChecked(c.param, c.value);
             }

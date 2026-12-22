@@ -386,6 +386,10 @@ Json Controller::handle(const Json& request) {
     Json reply = handleOne(request);
     if (pending && reply.value("ok", false)) {
         if (pending->finish) pending->finish(pending->step);
+        // Echo cancel given a key as its stack went in: undone in the same step, key first.
+        if (request.value("cmd", std::string()) == "setStack" && reply.contains("key"))
+            pending->step.undo.insert(pending->step.undo.begin(),
+                                      Json{{"cmd", "apply"}, {"edits", {{{"op", "disconnectKey"}, {"from", reply["key"]}, {"to", request["node"]}}}}});
         if (!pending->step.undo.empty()) record(std::move(pending->step));
     }
     return reply;
@@ -462,9 +466,18 @@ std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) 
             graph::Graph graph;
             std::map<uint32_t, std::shared_ptr<const modifiers::Stack>> stacks;
             std::map<uint32_t, Json> settings;
+            // And what refers to nodes, which goes with them: put back for the ones that come back.
+            std::vector<Hotkey> hotkeys;
+            std::vector<Duck> ducks;
+            std::vector<MidiMapping> midi;
+            Json order;
         };
         auto before = std::make_shared<Before>();
         before->graph = engine_.graph();
+        before->hotkeys = hotkeys_;
+        before->ducks = ducks_;
+        before->midi = midi_;
+        before->order = graphJson()["order"];
         for (const auto& n : before->graph.nodes()) {
             if (auto s = engine_.stack(n.id)) before->stacks[n.id.value] = s;
             Json j = Json::object();
@@ -516,6 +529,16 @@ std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) 
                 }
                 if (s.contains("colour")) step.undo.push_back({{"cmd", "setColour"}, {"node", id}, {"colour", s["colour"]}});
             }
+            if (added.empty()) return;
+            std::set<uint32_t> back;
+            for (const graph::Node* n : added) back.insert(n->id.value);
+            for (const Hotkey& h : before->hotkeys)
+                if (back.count(h.node)) step.undo.push_back({{"cmd", "hotkeyAdd"}, {"hotkey", hotkeyJson(h)}});
+            for (const Duck& d : before->ducks)
+                if (back.count(d.key) || back.count(d.target)) step.undo.push_back({{"cmd", "duckAdd"}, {"duck", duckJson(d)}});
+            for (const MidiMapping& m : before->midi)
+                if (back.count(m.target.node)) step.undo.push_back({{"cmd", "midiMap"}, {"mapping", toJson(m)}});
+            step.undo.push_back({{"cmd", "setOrder"}, {"nodes", before->order}});
         };
     } else {
         return std::nullopt;
@@ -909,7 +932,11 @@ Json Controller::handleOne(const Json& request) {
                 for (const auto& o : engine_.graph().nodes())
                     if (o.kind == NodeKind::Output && !isCable(o.deviceKey)) outputs.push_back(o.id.value);
                 for (uint32_t out : outputs) {
+                    // (not a step of its own: this setStack's step takes it back too; see handle)
+                    const bool wasReplaying = replaying_;
+                    replaying_ = true;
                     const Json r = handle(Json{{"cmd", "apply"}, {"edits", {{{"op", "connectKey"}, {"from", out}, {"to", node}}}}});
+                    replaying_ = wasReplaying;
                     if (r.value("ok", false)) {
                         reply["key"] = out;
                         break;

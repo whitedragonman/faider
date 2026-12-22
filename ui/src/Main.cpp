@@ -768,11 +768,12 @@ private:
         for (const auto& m : messages) controller_->midi({m.device, m.status, m.data1, m.data2});
         if (!messages.empty()) model_->sync();
         controller_->tick();
+        ++ticks_;  // (counted every tick: not skipped while devices keep changing)
         if (ticks_ % 50 == 0) syncHotkeys();
         if (ticks_ % 200 == 0) store_.save(controller_->session());  // (about once a second: only if it changed)
         // Devices: at once when Windows says something changed; every 2 s anyway.
         const bool changed = watcher_.take();
-        if (changed || ++ticks_ % 400 == 0) {
+        if (changed || ticks_ % 400 == 0) {
             // (and anything that couldn't be opened before, such as a headset switched on since)
             const auto clockBefore = std::make_pair(host_.clock(), host_.masterId());
             // (on this thread: a device that's slow to open holds up the mouse, so each is timed)

@@ -33,6 +33,19 @@ bool vrServerRunning() {
 
 // openvr_api.dll beside this program (delay-loaded: a missing one mustn't take the console down).
 bool openVrPresent() { return File::getSpecialLocation(File::currentExecutableFile).getSiblingFile("openvr_api.dll").existsAsFile(); }
+
+// VR_Init, where loading the DLL is what fails (damaged, or not a 64-bit one): the delay-load's
+// structured exception is caught here, as no OpenVR, rather than ending Faider. (No C++ objects in
+// this function: __try can't share one with them.)
+bool tryVrInit(vr::EVRInitError* error) {
+    __try {
+        vr::VR_Init(error, vr::VRApplication_Overlay);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool g_vrBroken = false;  // (the DLL wouldn't load: not tried again this run)
 }  // namespace
 
 void renderRgba(Component& c, std::vector<uint8_t>& out) {
@@ -235,7 +248,10 @@ SteamVr::~SteamVr() {
 
 bool SteamVr::connect() {
     vr::EVRInitError error = vr::VRInitError_None;
-    vr::VR_Init(&error, vr::VRApplication_Overlay);
+    if (g_vrBroken || !tryVrInit(&error)) {
+        g_vrBroken = true;
+        return false;
+    }
     if (error != vr::VRInitError_None || !vr::VROverlay()) {
         if (error == vr::VRInitError_None) vr::VR_Shutdown();
         return false;
@@ -359,6 +375,12 @@ void SteamVr::timerCallback() {
     if (connected_) {
         pump();
         if (!enabled()) disconnect();
+        // SteamVR gone without saying so (it crashed: no Quit event): let go, so it's connected
+        // again when it's back. Looked for every 3 s.
+        else if (++ticks_ >= 30) {
+            ticks_ = 0;
+            if (!vrServerRunning()) disconnect();
+        }
         return;
     }
     // Looked for every 3 s: SteamVR running (never started from here), the overlay wanted.

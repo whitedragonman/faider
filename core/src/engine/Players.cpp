@@ -42,13 +42,17 @@ bool PadPlayer::load(uint32_t pad, const std::string& path, std::string& error) 
         error = path + " has no sound in it";
         return false;
     }
+    // Replaced samples the audio side has let go of: freed.
+    const uint32_t done = read_.load(std::memory_order_acquire);
+    std::erase_if(retired_, [&](const Retired& r) { return static_cast<int32_t>(done - r.after) >= 0; });
     if (!push({Command::Load, pad, sample.get(), 1.0f, {}})) {
         error = "busy: try again";
         return false;
     }
+    if (library_[pad]) retired_.push_back({std::move(library_[pad]), write_.load(std::memory_order_relaxed)});
     loaded_[pad] = sample.get();
     paths_[pad] = path;
-    library_.push_back(std::move(sample));
+    library_[pad] = std::move(sample);
     return true;
 }
 

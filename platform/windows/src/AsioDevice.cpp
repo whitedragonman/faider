@@ -111,6 +111,11 @@ float readSample(const void* data, ASIOSampleType type, uint32_t i) {
             return v / 8388608.0f;
         }
         case ASIOSTInt32LSB: return static_cast<float>(static_cast<const int32_t*>(data)[i] / 2147483648.0);
+        // 32-bit containers with the sample in the low 16, 18, 20 or 24 bits (sign-extended).
+        case ASIOSTInt32LSB16: return static_cast<float>(static_cast<const int32_t*>(data)[i] / 32768.0);
+        case ASIOSTInt32LSB18: return static_cast<float>(static_cast<const int32_t*>(data)[i] / 131072.0);
+        case ASIOSTInt32LSB20: return static_cast<float>(static_cast<const int32_t*>(data)[i] / 524288.0);
+        case ASIOSTInt32LSB24: return static_cast<float>(static_cast<const int32_t*>(data)[i] / 8388608.0);
         case ASIOSTFloat32LSB: return static_cast<const float*>(data)[i];
         case ASIOSTFloat64LSB: return static_cast<float>(static_cast<const double*>(data)[i]);
         default: return 0.0f;
@@ -130,6 +135,10 @@ void writeSample(void* data, ASIOSampleType type, uint32_t i, float v) {
             break;
         }
         case ASIOSTInt32LSB: static_cast<int32_t*>(data)[i] = static_cast<int32_t>(std::llround(v * 2147483647.0)); break;
+        case ASIOSTInt32LSB16: static_cast<int32_t*>(data)[i] = static_cast<int32_t>(std::lround(v * 32767.0f)); break;
+        case ASIOSTInt32LSB18: static_cast<int32_t*>(data)[i] = static_cast<int32_t>(std::lround(v * 131071.0f)); break;
+        case ASIOSTInt32LSB20: static_cast<int32_t*>(data)[i] = static_cast<int32_t>(std::lround(v * 524287.0f)); break;
+        case ASIOSTInt32LSB24: static_cast<int32_t*>(data)[i] = static_cast<int32_t>(std::llround(v * 8388607.0)); break;
         case ASIOSTFloat32LSB: static_cast<float*>(data)[i] = v; break;
         case ASIOSTFloat64LSB: static_cast<double*>(data)[i] = v; break;
         default: break;  // (an unsupported type stays as the driver left it)

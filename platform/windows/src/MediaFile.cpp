@@ -40,7 +40,7 @@ bool mediaFoundation() {
 class MfReader : public engine::AudioReader {
 public:
     MfReader(ComPtr<IMFSourceReader> reader, uint32_t channels, double sourceRate, double rate, double seconds)
-        : reader_(std::move(reader)), channels_(channels), ratio_(sourceRate / rate), seconds_(seconds) {
+        : reader_(std::move(reader)), channels_(channels), rate_(rate), ratio_(sourceRate / rate), seconds_(seconds) {
         lagrange_[0].reset();
         lagrange_[1].reset();
     }
@@ -73,6 +73,20 @@ private:
             ended_ = true;
             return;
         }
+        // The decoded format changed part way (some files switch channels or rate): read anew, so
+        // the frames below are counted by what they now are.
+        if (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) {
+            ComPtr<IMFMediaType> now;
+            UINT32 channels = 0, rate = 0;
+            if (FAILED(reader_->GetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), &now)) ||
+                FAILED(now->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &channels)) || FAILED(now->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate)) ||
+                channels == 0 || rate == 0) {
+                ended_ = true;  // (a format it can't read: the end, rather than noise)
+                return;
+            }
+            channels_ = channels;
+            ratio_ = static_cast<double>(rate) / rate_;
+        }
         if (!sample) return;
         ComPtr<IMFMediaBuffer> buffer;
         if (FAILED(sample->ConvertToContiguousBuffer(&buffer))) return;
@@ -91,7 +105,7 @@ private:
 
     ComPtr<IMFSourceReader> reader_;
     uint32_t channels_;
-    double ratio_, seconds_;
+    double rate_, ratio_, seconds_;
     std::vector<float> pending_[2];
     engine::Lagrange lagrange_[2];
     bool ended_ = false;

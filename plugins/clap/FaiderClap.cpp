@@ -70,6 +70,8 @@ struct Plugin {
     std::vector<std::unique_ptr<Param>> params;
     std::unique_ptr<Modifier> modifier;  // made on activate
     std::atomic<uint32_t> latency{0};
+    std::atomic<bool> restartAsked{false};  // (its latency moved: the host asked to restart it once)
+    std::vector<float> spare;              // a channel the host's port doesn't have (a mono port)
     std::atomic<bool> reload{false};  // state loaded: the audio thread applies every value next block
 
     Param* find(clap_id id) {
@@ -181,6 +183,8 @@ bool activate(const clap_plugin_t* p, double rate, uint32_t, uint32_t maxFrames)
     if (!s->modifier) return false;
     for (auto& param : s->params) s->modifier->setParam(param->info.id, param->value.load());
     s->latency = s->modifier->latencyFrames();
+    s->restartAsked = false;
+    s->spare.assign(std::max(1u, maxFrames), 0.0f);
     return true;
 }
 void deactivate(const clap_plugin_t* p) { self(p)->modifier.reset(); }
@@ -195,18 +199,23 @@ clap_process_status process(const clap_plugin_t* p, const clap_process_t* proces
     if (s->reload.exchange(false) && s->modifier)
         for (auto& param : s->params) s->modifier->setParam(param->info.id, param->value.load());
     s->applyEvents(process->in_events);
-    if (!s->modifier || process->audio_outputs_count < 1) return CLAP_PROCESS_ERROR;
+    if (!s->modifier || process->audio_outputs_count < 1 || process->audio_outputs[0].channel_count == 0) return CLAP_PROCESS_ERROR;
     const clap_audio_buffer_t& out = process->audio_outputs[0];
     const clap_audio_buffer_t* in = process->audio_inputs_count > 0 ? &process->audio_inputs[0] : nullptr;
-    const uint32_t frames = process->frames_count;
+    const uint32_t frames = std::min<uint32_t>(process->frames_count, static_cast<uint32_t>(s->spare.size()));
+    // Always the channels it was made with: one the port hasn't is a spare buffer (a copy of the first).
     float* channels[kChannels];
     for (uint32_t c = 0; c < kChannels; ++c) {
-        channels[c] = out.data32[std::min(c, out.channel_count - 1)];
+        channels[c] = c < out.channel_count ? out.data32[c] : s->spare.data();
         const float* src = in && in->channel_count > 0 ? in->data32[std::min(c, in->channel_count - 1)] : nullptr;
         if (src && src != channels[c]) std::memcpy(channels[c], src, sizeof(float) * frames);
         else if (!src) std::memset(channels[c], 0, sizeof(float) * frames);
     }
-    s->modifier->process(channels, out.channel_count >= 2 ? kChannels : 1, frames);
+    s->modifier->process(channels, kChannels, frames);
+    // Its latency moved (a setting that changes it): only activate may change it, so the host is
+    // asked to restart the plugin, once.
+    if (s->modifier->latencyFrames() != s->latency.load() && !s->restartAsked.exchange(true) && s->host && s->host->request_restart)
+        s->host->request_restart(s->host);
     return CLAP_PROCESS_CONTINUE;
 }
 

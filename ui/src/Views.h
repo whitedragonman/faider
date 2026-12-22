@@ -796,9 +796,10 @@ private:
 
 // Settings > Mix-minus: the main mix; per strip, Minus (an output with the main mix but that guest,
 // for their call) and a stem (Voice, Music or Game: an output each). Build makes the outputs.
-class MixMinusView : public juce::Component {
+class MixMinusView : public juce::Component, private juce::ChangeListener {
 public:
     explicit MixMinusView(Model& model);
+    ~MixMinusView() override;
     void refresh();
     void resized() override;
     void paint(juce::Graphics&) override;
@@ -824,6 +825,8 @@ private:
     std::vector<uint32_t> mains_;
     std::vector<std::unique_ptr<Row>> rows_;
     juce::TextButton build_;
+    std::string shape_;  // the strips it lists, as last listed
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
 };
 
 // Settings > Check (pre-flight): what could stop the mix working, each with a fix. Also run a few

@@ -95,10 +95,14 @@ String convert(const File& wav, const String& format, File& out) {
     return {};
 }
 
-Queue::~Queue() { pool_.removeAllJobs(false, 60000); }
+Queue::~Queue() {
+    // The one running is waited for; if it's still going (a long file), it's left to finish as the
+    // program ends (ffmpeg runs on by itself) rather than its thread killed part way.
+    if (!pool_->removeAllJobs(false, 60000)) (void)pool_.release();
+}
 
 void Queue::convert(const File& wav, const String& format, std::function<void(File, String)> done) {
-    pool_.addJob([wav, format, done = std::move(done)] {
+    pool_->addJob([wav, format, done = std::move(done)] {
         File out;
         const String error = encode::convert(wav, format, out);
         MessageManager::callAsync([done, out, error] { done(out, error); });

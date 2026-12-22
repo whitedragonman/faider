@@ -224,8 +224,14 @@ bool WindowsDevices::setFormat(const std::string& id, const devices::DeviceForma
     Com<IPolicyConfig> p;
     if (!policy(p)) return false;
     WAVEFORMATEXTENSIBLE x = waveOf(f);
+    // The second is the shared-mode mix format: Windows mixes in 32-bit float at the device's rate
+    // and channels, whatever the device's own format.
+    devices::DeviceFormat mixF = f;
+    mixF.bits = 32;
+    mixF.floating = true;
+    WAVEFORMATEXTENSIBLE mix = waveOf(mixF);
     const std::wstring wid = widen(id);
-    return SUCCEEDED(p->SetDeviceFormat(wid.c_str(), &x.Format, &x.Format));
+    return SUCCEEDED(p->SetDeviceFormat(wid.c_str(), &x.Format, &mix.Format));
 }
 
 namespace {

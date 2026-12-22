@@ -57,13 +57,13 @@ void markChecked() { settings::set("updateCheckedAt", String(Time::currentTimeMi
 
 Checker::~Checker() {
     *alive_ = false;
-    pool_.removeAllJobs(false, 12000);
+    if (!pool_->removeAllJobs(false, 12000)) (void)pool_.release();  // (still waiting on the network: left, not killed)
 }
 
 void Checker::check(std::function<void(Release, String)> done) {
     if (busy_) return;
     busy_ = true;
-    pool_.addJob([this, alive = alive_, done = std::move(done)] {
+    pool_->addJob([this, alive = alive_, done = std::move(done)] {
         String error;
         const Release r = fetch(error);
         MessageManager::callAsync([this, alive, done, r, error] {

@@ -99,7 +99,7 @@ std::vector<PluginInfo> runScanTool(const std::string& kind, Format format, cons
     }
     // Read while it runs (a full pipe would stall it), up to the time limit.
     std::string text;
-    const DWORD deadline = GetTickCount() + timeoutMs;
+    const ULONGLONG deadline = GetTickCount64() + timeoutMs;
     bool timedOut = false;
     for (;;) {
         DWORD available = 0;
@@ -110,7 +110,7 @@ std::vector<PluginInfo> runScanTool(const std::string& kind, Format format, cons
             text.append(buffer, got);
         }
         if (WaitForSingleObject(pi.hProcess, 20) == WAIT_OBJECT_0) break;
-        if (GetTickCount() > deadline) {
+        if (GetTickCount64() > deadline) {
             TerminateProcess(pi.hProcess, 1);
             timedOut = true;
             break;

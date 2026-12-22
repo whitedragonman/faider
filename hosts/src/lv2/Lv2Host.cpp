@@ -21,6 +21,7 @@
 #include <atomic>
 #include <cstdarg>
 #include <cmath>
+#include <deque>
 #include <set>
 #include <cstdio>
 #include <cstring>
@@ -146,6 +147,12 @@ std::vector<Description> describe(const std::string& bundle, std::string& error)
             error = d.name + ": a port has no usable lv2:index";
             continue;
         }
+        // A port Faider can't connect (an event port, a type it doesn't know) that isn't optional:
+        // the plugin would read through it; it isn't offered.
+        if (std::any_of(d.ports.begin(), d.ports.end(), [](const Port& p) { return !p.audio && !p.control && !p.cv && !p.atom && !p.optional; })) {
+            error = d.name + ": a port of a kind Faider can't connect";
+            continue;
+        }
         std::sort(d.ports.begin(), d.ports.end(), [](const Port& a, const Port& b) { return a.index < b.index; });
         out.push_back(std::move(d));
     }
@@ -157,7 +164,7 @@ std::vector<Description> describe(const std::string& bundle, std::string& error)
 struct Urids {
     std::mutex mutex;
     std::map<std::string, LV2_URID> ids;
-    std::vector<std::string> uris{""};
+    std::deque<std::string> uris{""};  // (a deque: unmap's pointers stay valid as it grows)
 };
 Urids g_urids;
 
@@ -217,6 +224,7 @@ const LV2_Descriptor* findDescriptor(Library& lib, const std::string& uri) {
 
 // ---- one instance ----
 struct Instance {
+    std::atomic<int> restart{0};  // a reset asked for: 1 asked, 2 the audio thread has let go
     std::shared_ptr<Library> library;
     const LV2_Descriptor* descriptor = nullptr;
     LV2_Handle handle = nullptr;
@@ -341,14 +349,27 @@ void* create(const faider_modifier_descriptor* d, double rate, uint32_t maxFrame
 
 void destroy(void* self) { delete static_cast<Instance*>(self); }
 
+// Reset: deactivate and activate (LV2's instantiation class: not for the audio thread). Asked for
+// here, the audio thread stops running it at its next block, and idle does it on the control thread.
 void reset(void* self) {
+    int none = 0;
+    static_cast<Instance*>(self)->restart.compare_exchange_strong(none, 1, std::memory_order_acq_rel);
+}
+
+void idle(void* self) {
     auto* inst = static_cast<Instance*>(self);
+    if (inst->restart.load(std::memory_order_acquire) != 2) return;
     if (inst->descriptor->deactivate) inst->descriptor->deactivate(inst->handle);
     if (inst->descriptor->activate) inst->descriptor->activate(inst->handle);
+    inst->restart.store(0, std::memory_order_release);
 }
 
 void process(void* self, float* const* ch, uint32_t channels, uint32_t frames) {
     auto* inst = static_cast<Instance*>(self);
+    if (const int r = inst->restart.load(std::memory_order_acquire); r != 0) {
+        if (r == 1) inst->restart.store(2, std::memory_order_release);
+        return;  // (the sound passes untouched while it's reset)
+    }
     frames = std::min(frames, inst->maxFrames);
     const auto ins = static_cast<uint32_t>(inst->audioIn.size()), outs = static_cast<uint32_t>(inst->audioOut.size());
     std::array<float*, 64> to{};
@@ -475,7 +496,7 @@ int paramText(const void* self, uint32_t id, float value, char* out, uint32_t si
 
 const faider_modifier_vtable kVtable = {sizeof(faider_modifier_vtable), create, destroy, reset, process, latency,
                                         paramCount, paramInfo, getParam, setParam, nullptr,
-                                        saveState, loadState, paramText, nullptr, nullptr};
+                                        saveState, loadState, paramText, nullptr, nullptr, idle};
 
 }  // namespace
 

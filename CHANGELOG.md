@@ -18,6 +18,36 @@ control protocol; the protocol's own number (`"protocol"`) says when it has chan
 - A section kept twice in one stack edit shared its tag with the other copy.
 - The Devices page read the whole day's log file every 2 s; the log's latest lines are kept in
   memory, and the page reads them only while it's on screen.
+- From a full review:
+  - A strip removed and another given its id kept the old one's meter, delay and source state; a
+    channel-count change with that could crash the audio.
+  - Saves (the mix, settings) are written whole and swapped in, so a crash part way can't leave a
+    half file; a mix left only as `session.json.new` is picked up.
+  - Restarting Faider could leave two running; the new copy waits for the old to close.
+  - LV2 plugins with a bad port index are refused (they could write past Faider's buffers).
+  - Device pages: a button that rebuilt its own row could crash.
+  - A device that came back in a format Faider can't use is reopened, not left silent; a playback
+    device removed is noticed at once.
+  - A removed strip takes its ducks (the music comes back up), recordings (finished), MIDI
+    mappings, combinator entries and glides with it; undoing the removal brings back its hotkeys,
+    ducks, MIDI mappings and strip order.
+  - Talk, cut and pad hotkeys held while their strip or the hotkey list changes are let go (a talk
+    key could leave the mic live).
+  - A mix with a malformed part loads without it and says which; history is cleared at once.
+  - A master device that came back unusable is no longer retried every 2 s (each retry stopped
+    the audio); an ASIO retry no longer stops the audio while it tries.
+  - Plugin parameters are checked off the audio thread; CLAP and VST3 plugins that ask to restart
+    (a latency change) are restarted; LV2 and VST3 resets are done off the audio thread.
+  - Startup: the audio-failure message stays until read; the crash handler is in place before the
+    mix loads, and a mix that crashed Faider while loading is set aside at the next start.
+  - Denormal numbers are flushed while the engine runs (CPU spikes in silence).
+  - Pad samples replaced by a reload are freed; echo cancel's auto-key is one undo step.
+  - SteamVR closing by crashing is noticed, and the overlay connects again when it's back; a
+    damaged `openvr_api.dll` no longer crashes Faider.
+  - ASIO drivers with 32-bit containers of 16 to 24 bits; Windows' mix format when setting a
+    device's format; audio files whose format changes part way.
+  - Faider's own CLAP and VST3 plugins tell the host when their latency changes, and handle mono
+    and empty ports.
 
 ## [0.1.1] - 2026-12-20
 

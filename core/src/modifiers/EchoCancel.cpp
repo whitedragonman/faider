@@ -45,6 +45,12 @@ public:
         config.echo_canceller.enabled = true;
         config.echo_canceller.mobile_mode = false;
         apm_ = webrtc::AudioProcessingBuilder().SetConfig(config).Create();
+        // Set up here for this strip's channels and a stereo key (the usual), so the first frames
+        // on the audio thread don't make it allocate (a key of another width still reconfigures it once).
+        if (apm_) {
+            const webrtc::StreamConfig capture(rate_, channels_), render(rate_, std::min<uint32_t>(2, kMaxChannels));
+            apm_->Initialize(webrtc::ProcessingConfig{{capture, capture, render, render}});
+        }
     }
 
     uint32_t latency() const { return frame_; }
@@ -61,8 +67,7 @@ public:
             std::fill(out_[c].begin(), out_[c].end(), 0.0f);
         }
         for (auto& r : ref_) std::fill(r.begin(), r.end(), 0.0f);
-        pos_ = 0;
-        if (apm_) apm_->Initialize();
+        pos_ = 0;  // (the canceller itself isn't reinitialised here, on the audio thread: it adapts)
     }
 
     void process(float* const* ch, uint32_t numChannels, uint32_t frames) {

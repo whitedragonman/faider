@@ -74,6 +74,7 @@ public:
     explicit Effect(const Kind& kind) : kind_(kind), values_(kind.params.size()) {
         for (size_t i = 0; i < kind.params.size(); ++i) values_[i] = toNormal(kind.params[i], kind.params[i].default_value);
     }
+    virtual ~Effect() { setComponentHandler(nullptr); }
 
     // ---- FUnknown ----
     tresult PLUGIN_API queryInterface(const TUID queried, void** obj) override {
@@ -96,6 +97,7 @@ public:
     tresult PLUGIN_API initialize(FUnknown*) override { return kResultOk; }
     tresult PLUGIN_API terminate() override {
         modifier_.reset();
+        setComponentHandler(nullptr);
         return kResultOk;
     }
 
@@ -119,6 +121,7 @@ public:
         if (state) {
             modifier_ = Modifier::create(kind_.modifier, rate_, maxFrames_, channels_);
             if (!modifier_) return kResultFalse;
+            spare_.assign(maxFrames_, 0.0f);
             for (size_t i = 0; i < kind_.params.size(); ++i)
                 modifier_->setParam(kind_.params[i].id, toPlain(kind_.params[i], values_[i].load()));
         } else {
@@ -155,7 +158,10 @@ public:
         return kResultOk;
     }
     tresult PLUGIN_API canProcessSampleSize(int32 size) override { return size == Vst::kSample32 ? kResultOk : kResultFalse; }
-    uint32 PLUGIN_API getLatencySamples() override { return modifier_ ? modifier_->latencyFrames() : 0; }
+    uint32 PLUGIN_API getLatencySamples() override {
+        reported_ = modifier_ ? modifier_->latencyFrames() : 0;
+        return reported_;
+    }
     tresult PLUGIN_API setupProcessing(Vst::ProcessSetup& setup) override {
         rate_ = setup.sampleRate;
         maxFrames_ = static_cast<uint32_t>(std::max<int32>(1, setup.maxSamplesPerBlock));
@@ -179,16 +185,21 @@ public:
         if (!modifier_ || data.numOutputs < 1 || data.numSamples <= 0) return kResultOk;
         Vst::AudioBusBuffers& out = data.outputs[0];
         const Vst::AudioBusBuffers* in = data.numInputs > 0 ? &data.inputs[0] : nullptr;
-        const auto frames = static_cast<uint32_t>(data.numSamples);
-        const auto n = static_cast<uint32_t>(std::min<int32>(out.numChannels, static_cast<int32>(channels_)));
-        for (uint32_t c = 0; c < n; ++c) {
-            float* dst = out.channelBuffers32[c];
+        const auto frames = std::min<uint32_t>(static_cast<uint32_t>(data.numSamples), static_cast<uint32_t>(spare_.size()));
+        const auto n = static_cast<uint32_t>(std::clamp<int32>(out.numChannels, 0, static_cast<int32>(channels_)));
+        if (n == 0) return kResultOk;
+        // Always the channels it was made with: one the bus hasn't is a spare buffer.
+        float* channels[2] = {nullptr, nullptr};
+        for (uint32_t c = 0; c < channels_ && c < 2; ++c) {
+            float* dst = c < n ? out.channelBuffers32[c] : spare_.data();
             const float* src = in && static_cast<int32>(c) < in->numChannels ? in->channelBuffers32[c] : nullptr;
             if (src && src != dst) std::memcpy(dst, src, sizeof(float) * frames);
             else if (!src) std::memset(dst, 0, sizeof(float) * frames);
+            channels[c] = dst;
         }
-        modifier_->process(out.channelBuffers32, n, frames);
+        modifier_->process(channels, channels_, frames);
         out.silenceFlags = 0;
+        if (modifier_->latencyFrames() != reported_.load()) latencyMoved_ = true;  // (told from the UI thread)
         return kResultOk;
     }
     uint32 PLUGIN_API getTailSamples() override { return 0; }
@@ -233,11 +244,13 @@ public:
         return p ? toNormal(*p, static_cast<float>(plain)) : plain;
     }
     Vst::ParamValue PLUGIN_API getParamNormalized(Vst::ParamID id) override {
+        tellLatency();
         for (size_t i = 0; i < kind_.params.size(); ++i)
             if (kind_.params[i].id == id) return values_[i].load();
         return 0.0;
     }
     tresult PLUGIN_API setParamNormalized(Vst::ParamID id, Vst::ParamValue value) override {
+        tellLatency();
         for (size_t i = 0; i < kind_.params.size(); ++i)
             if (kind_.params[i].id == id) {
                 values_[i] = static_cast<float>(std::clamp(value, 0.0, 1.0));
@@ -245,7 +258,16 @@ public:
             }
         return kInvalidArgument;
     }
-    tresult PLUGIN_API setComponentHandler(Vst::IComponentHandler*) override { return kResultOk; }
+    tresult PLUGIN_API setComponentHandler(Vst::IComponentHandler* handler) override {
+        if (handler) handler->addRef();
+        if (handler_) handler_->release();
+        handler_ = handler;
+        return kResultOk;
+    }
+    // UI thread: a latency change the audio thread saw, said to the host (it reads it again).
+    void tellLatency() {
+        if (latencyMoved_.exchange(false) && handler_) handler_->restartComponent(Vst::kLatencyChanged);
+    }
     IPlugView* PLUGIN_API createView(FIDString) override { return nullptr; }
 
 private:
@@ -284,6 +306,10 @@ private:
     const Kind& kind_;
     std::vector<std::atomic<float>> values_;  // normalised
     std::unique_ptr<Modifier> modifier_;
+    std::vector<float> spare_;
+    Vst::IComponentHandler* handler_ = nullptr;
+    std::atomic<uint32_t> reported_{0};
+    std::atomic<bool> latencyMoved_{false};
     double rate_ = 48000.0;
     uint32_t maxFrames_ = 1024, channels_ = 2;
     std::atomic<uint32> refs_{1};

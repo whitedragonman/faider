@@ -17,6 +17,7 @@
 #include "faider/modifiers/Stack.h"
 
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <new>
 
@@ -47,34 +48,32 @@ constexpr faider_param_info reading(uint32_t id, const char* name, const char* u
 template <size_t N>
 class Section {
 public:
+    // Values are read by the control thread (meters, the stack view) while the audio thread runs:
+    // atomics, relaxed (one value at a time is all either side needs).
     explicit Section(const std::array<faider_param_info, N>& params) {
-        for (size_t i = 0; i < N; ++i) values_[i] = params[i].default_value;
+        for (size_t i = 0; i < N; ++i) values_[i].store(params[i].default_value, std::memory_order_relaxed);
     }
-    float get(uint32_t id) const { return id < N ? values_[id] : 0.0f; }
+    float get(uint32_t id) const { return id < N ? values_[id].load(std::memory_order_relaxed) : 0.0f; }
     void set(uint32_t id, float value) {
         if (id < N) {
-            values_[id] = value;
-            changed_ = true;
+            values_[id].store(value, std::memory_order_relaxed);
+            changed_.store(true, std::memory_order_release);
         }
     }
     uint32_t latency() const { return 0; }
     void setKey(const float* const*, uint32_t, uint32_t) {}
 
 protected:
-    float value(uint32_t id) const { return values_[id]; }
-    bool flag(uint32_t id) const { return values_[id] >= 0.5f; }
-    int step(uint32_t id) const { return static_cast<int>(values_[id] + 0.5f); }
-    void report(uint32_t id, float v) { values_[id] = v; }
+    float value(uint32_t id) const { return values_[id].load(std::memory_order_relaxed); }
+    bool flag(uint32_t id) const { return value(id) >= 0.5f; }
+    int step(uint32_t id) const { return static_cast<int>(value(id) + 0.5f); }
+    void report(uint32_t id, float v) { values_[id].store(v, std::memory_order_relaxed); }
     // True once after any parameter changed (and the first time): recompute coefficients then.
-    bool takeChanged() {
-        const bool c = changed_;
-        changed_ = false;
-        return c;
-    }
+    bool takeChanged() { return changed_.exchange(false, std::memory_order_acq_rel); }
 
 private:
-    std::array<float, N> values_{};
-    bool changed_ = true;
+    std::array<std::atomic<float>, N> values_{};
+    std::atomic<bool> changed_{true};
 };
 
 // The sidechain detector the gate and compressor share: an external key or the modifier's own

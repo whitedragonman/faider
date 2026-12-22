@@ -452,6 +452,11 @@ void hotkeys() {
     ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", 10}}}}});
     const Json left = ok(c, {{"cmd", "hotkeys"}})["hotkeys"];
     CHECK(left.size() == 1 && left[0]["action"] == "overlay");
+    // Undone: the voice comes back with its hotkeys; redone: they go again.
+    ok(c, {{"cmd", "undo"}});
+    CHECK(ok(c, {{"cmd", "hotkeys"}})["hotkeys"].size() == 3);
+    ok(c, {{"cmd", "redo"}});
+    CHECK(ok(c, {{"cmd", "hotkeys"}})["hotkeys"].size() == 1);
     CHECK(c.handle(Json{{"cmd", "hotkeyRemove"}, {"index", 5}})["ok"] == false);
     CHECK(ok(c, {{"cmd", "hotkeyRemove"}, {"index", 0}})["ok"] == true);
 }

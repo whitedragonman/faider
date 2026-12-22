@@ -11,6 +11,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include <cmath>
+#include <map>
 #include <optional>
 #include <set>
 #include <thread>
@@ -910,8 +911,8 @@ struct MixerView::MapOverlay : Component, private Timer {
                 if (area.isEmpty()) continue;
                 Target t{Json{{"action", action}, {"node", node}}, area, {}, -1};
                 for (size_t i = 0; i < mappings_.size(); ++i)
-                    if (mappings_[i]["target"] == t.target) {
-                        const Json& s = mappings_[i]["source"];
+                    if (mappings_[i].value("target", Json()) == t.target) {
+                        const Json s = mappings_[i].value("source", Json::object());
                         t.bound = (s.value("kind", "cc") == "note" ? TRANS("Note") : String("CC")) + " " + String(s.value("number", 0));
                         t.mapping = static_cast<int>(i);
                     }
@@ -2260,8 +2261,8 @@ void StackView::rebuild() {
     const Json slots = stack.value("slots", Json::array());
 
     std::string shape = std::to_string(node) + ":";
-    for (const Json& s : slots) shape += s["modifier"].get<std::string>() + (s["bypassed"].get<bool>() ? "-" : "+");
-    if (n) shape += "/" + (*n)["name"].get<std::string>() + "/" + model_.graph()["edges"].dump();
+    for (const Json& s : slots) shape += s.value("modifier", std::string()) + (s.value("bypassed", false) ? "-" : "+");
+    if (n) shape += "/" + n->value("name", std::string()) + "/" + model_.graph().value("edges", Json::array()).dump();
     const auto mods = model_.modifiers();
     shape += "/" + std::to_string(mods.size()) + (model_.openWindow ? "w" : "");
     if (shape == shape_) return;
@@ -2997,7 +2998,7 @@ void MidiView::refresh() {
                   dontSendNotification);
     const Json list = reply.value("mappings", Json::array());
     Json shape = Json::array();
-    for (const Json& m : list) shape.push_back({m["source"], m["target"]});
+    for (const Json& m : list) shape.push_back({m.value("source", Json::object()), m.value("target", Json::object())});
     clear_.setEnabled(!list.empty());
     if (shape.dump() != shape_) {
         shape_ = shape.dump();
@@ -3005,11 +3006,11 @@ void MidiView::refresh() {
         for (size_t i = 0; i < list.size(); ++i) {
             const Json& m = list[i];
             auto row = std::make_unique<Row>();
-            const Json& t = m["target"];
+            const Json t = m.value("target", Json::object());
             String target = TRANS(str(t, "action")) + ": ";
-            if (auto n = model_.node(t["node"])) target += str(*n, "name");
-            if (t.contains("slot")) target += ", " + TRANS("section %1").replace("%1", String(t["slot"].get<int>() + 1));
-            if (t["action"] == "pad") target += ", " + TRANS("Pad %1").replace("%1", String(t.value("param", 0) + 1));
+            if (auto n = model_.node(t.value("node", 0u))) target += str(*n, "name");
+            if (t.contains("slot")) target += ", " + TRANS("section %1").replace("%1", String(t.value("slot", 0) + 1));
+            if (t.value("action", std::string()) == "pad") target += ", " + TRANS("Pad %1").replace("%1", String(t.value("param", 0) + 1));
             else if (t.contains("param")) target += ", " + TRANS("parameter %1").replace("%1", String(t["param"].get<int>()));
             row->text.setText(midiSourceText(m["source"]) + "  ->  " + target, dontSendNotification);
             row->remove.onClick = [this, i] {
@@ -3087,15 +3088,18 @@ PadsView::PadsView(Model& model, uint32_t source) : model_(model), node_(source)
                 PopupMenu menu;
                 menu.addItem(1, TRANS("Load a file..."));
                 menu.addItem(2, TRANS("Stop"));
-                menu.showMenuAsync(PopupMenu::Options(), [this, pad](int r) {
-                    if (r == 2) model_.run(Json{{"cmd", "padStop"}, {"node", node()}, {"pad", pad}});
+                menu.showMenuAsync(PopupMenu::Options().withTargetComponent(pads_[static_cast<size_t>(i)].get()),
+                                   [self = SafePointer<PadsView>(this), pad](int r) {
+                    if (!self) return;  // (closed while the menu was up)
+                    if (r == 2) self->model_.run(Json{{"cmd", "padStop"}, {"node", self->node()}, {"pad", pad}});
                     if (r != 1) return;
-                    chooser_ = std::make_unique<FileChooser>(TRANS("Pad %1 sound").replace("%1", String(pad + 1)), File(), "*.wav;*.mp3;*.m4a;*.flac;*.aac;*.wma;*.ogg");
-                    chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, pad](const FileChooser& fc) {
+                    self->chooser_ = std::make_unique<FileChooser>(TRANS("Pad %1 sound").replace("%1", String(pad + 1)), File(), "*.wav;*.mp3;*.m4a;*.flac;*.aac;*.wma;*.ogg");
+                    self->chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [self, pad](const FileChooser& fc) {
+                        if (!self) return;
                         if (fc.getResult() != File())
-                            model_.run(Json{{"cmd", "padLoad"}, {"node", node()}, {"pad", pad}, {"path", fc.getResult().getFullPathName().toStdString()}});
-                        refresh();
-                        selectPad(pad);
+                            self->model_.run(Json{{"cmd", "padLoad"}, {"node", self->node()}, {"pad", pad}, {"path", fc.getResult().getFullPathName().toStdString()}});
+                        self->refresh();
+                        self->selectPad(pad);
                     });
                 });
                 return;
@@ -3956,7 +3960,10 @@ HotkeysView::~HotkeysView() { model_.removeChangeListener(this); }
 void HotkeysView::refresh() {
     const Json list = model_.controller().handle(Json{{"cmd", "hotkeys"}}).value("hotkeys", Json::array());
     const Json scenes = model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
-    std::string shape = list.dump() + model_.graph()["nodes"].dump() + scenes.dump() + std::to_string(capturing_);
+    // What the rows show of the strips (not their faders and meters: those change all the time).
+    std::string shape = list.dump() + scenes.dump() + std::to_string(capturing_);
+    for (const Json& n : model_.graph().value("nodes", Json::array()))
+        shape += std::to_string(n.value("id", 0u)) + n.value("name", std::string()) + n.value("kind", std::string()) + n.value("device", std::string()) + ";";
     for (size_t i = 0; i < list.size() && statusOf; ++i) shape += statusOf(i).toStdString();
     if (shape == shape_) return;
     shape_ = shape;
@@ -4660,8 +4667,11 @@ MixMinusView::MixMinusView(Model& model) : model_(model) {
         result_.setText(error.empty() ? TRANS("Built") : String::fromUTF8(error.c_str()), dontSendNotification);
     };
     for (Component* c : std::initializer_list<Component*>{&mainLabel_, &main_, &build_, &result_}) addAndMakeVisible(c);
+    model_.addChangeListener(this);
     refresh();
 }
+
+MixMinusView::~MixMinusView() { model_.removeChangeListener(this); }
 
 void MixMinusView::setMain(uint32_t node) {
     for (size_t i = 0; i < mains_.size(); ++i)
@@ -4669,7 +4679,16 @@ void MixMinusView::setMain(uint32_t node) {
 }
 
 void MixMinusView::refresh() {
-    const int was = main_.getSelectedItemIndex();
+    // Rebuilt when the strips it lists change (added, removed, renamed): what's ticked is kept.
+    std::string shape;
+    for (const char* kind : {"output", "bus", "channel"})
+        for (const Json& n : model_.nodes(kind)) shape += std::string(kind) + std::to_string(n.value("id", 0u)) + n.value("name", std::string()) + ";";
+    if (shape == shape_) return;
+    shape_ = shape;
+    const int wasIndex = main_.getSelectedItemIndex();
+    const uint32_t was = wasIndex >= 0 && static_cast<size_t>(wasIndex) < mains_.size() ? mains_[static_cast<size_t>(wasIndex)] : 0;
+    std::map<uint32_t, std::pair<bool, int>> kept;
+    for (const auto& r : rows_) kept[r->node] = {r->minus.getToggleState(), r->stem.getSelectedItemIndex()};
     main_.clear(dontSendNotification);
     mains_.clear();
     for (const char* kind : {"output", "bus"})
@@ -4677,7 +4696,8 @@ void MixMinusView::refresh() {
             mains_.push_back(n["id"]);
             main_.addItem(String::fromUTF8(n.value("name", "").c_str()), static_cast<int>(mains_.size()));
         }
-    main_.setSelectedItemIndex(was >= 0 && was < main_.getNumItems() ? was : 0, dontSendNotification);
+    main_.setSelectedItemIndex(0, dontSendNotification);
+    setMain(was);
     rows_.clear();
     for (const char* kind : {"channel", "bus"})
         for (const Json& n : model_.nodes(kind)) {
@@ -4687,6 +4707,10 @@ void MixMinusView::refresh() {
             r->minus.setButtonText(TRANS("Minus"));
             r->stem.addItemList({"-", TRANS("Voice"), TRANS("Music"), TRANS("Game")}, 1);
             r->stem.setSelectedItemIndex(0, dontSendNotification);
+            if (auto k = kept.find(r->node); k != kept.end()) {
+                r->minus.setToggleState(k->second.first, dontSendNotification);
+                r->stem.setSelectedItemIndex(std::max(0, k->second.second), dontSendNotification);
+            }
             for (Component* c : std::initializer_list<Component*>{&r->name, &r->minus, &r->stem}) addAndMakeVisible(c);
             rows_.push_back(std::move(r));
         }

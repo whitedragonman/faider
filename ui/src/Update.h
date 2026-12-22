@@ -34,7 +34,8 @@ public:
     bool busy() const { return busy_; }
 
 private:
-    juce::ThreadPool pool_{juce::ThreadPoolOptions{}.withNumberOfThreads(1)};
+    // (a pointer: one still busy at exit is let go, not destroyed, as that would kill its thread mid-job)
+    std::unique_ptr<juce::ThreadPool> pool_ = std::make_unique<juce::ThreadPool>(juce::ThreadPoolOptions{}.withNumberOfThreads(1));
     bool busy_ = false;
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };

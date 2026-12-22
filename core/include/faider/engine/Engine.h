@@ -170,7 +170,13 @@ private:
         uint32_t node = 0, slot = 0, param = 0;
         float value = 0.0f;
         bool bypass = false;
+        // The stack it's for and the program it came after: the audio side sets it only on that
+        // stack (one swapped in since isn't given another's values), and waits a block when it's
+        // for a program it hasn't picked up yet.
+        const void* stack = nullptr;
+        uint64_t epoch = 0;
     };
+    uint64_t epoch_ = 0;  // the last program published
     static constexpr uint32_t kQueueSize = 1024;
 
     EngineError push(const Command& command);

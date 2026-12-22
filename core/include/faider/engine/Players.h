@@ -89,7 +89,14 @@ private:
 
     AudioOpener opener_;
     double rate_;
-    std::vector<std::unique_ptr<Sample>> library_;  // everything ever loaded (control side)
+    // What's loaded, and what a reload replaced (control side): a replaced sample is freed once the
+    // audio side has read past the Load that replaced it (that Load also stops its voices).
+    std::array<std::unique_ptr<Sample>, kPads> library_{};
+    struct Retired {
+        std::unique_ptr<Sample> sample;
+        uint32_t after = 0;  // the queue position past the Load
+    };
+    std::vector<Retired> retired_;
     std::array<std::string, kPads> paths_{};
     std::array<const Sample*, kPads> loaded_{};      // (control side's view)
     std::array<PadOptions, kPads> options_{};        // (control side's view)

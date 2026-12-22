@@ -57,7 +57,7 @@ public:
     }
     tresult PLUGIN_API getString(AttrID id, Vst::TChar* out, uint32 bytes) override {
         std::u16string v;
-        if (get(id, v) != kResultOk) return kResultFalse;
+        if (get(id, v) != kResultOk || !out || bytes < sizeof(Vst::TChar)) return kResultFalse;  // (no room even for the end)
         const size_t n = std::min<size_t>(v.size(), bytes / sizeof(Vst::TChar) - 1);
         for (size_t i = 0; i < n; ++i) out[i] = static_cast<Vst::TChar>(v[i]);
         out[n] = 0;
@@ -222,7 +222,17 @@ std::string hexOf(const TUID cid) {
 
 bool cidOf(const std::string& hex, TUID out) {
     if (hex.size() != 32) return false;
-    for (int i = 0; i < 16; ++i) out[i] = static_cast<char>(std::stoi(hex.substr(static_cast<size_t>(2 * i), 2), nullptr, 16));
+    auto digit = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    for (int i = 0; i < 16; ++i) {
+        const int hi = digit(hex[static_cast<size_t>(2 * i)]), lo = digit(hex[static_cast<size_t>(2 * i + 1)]);
+        if (hi < 0 || lo < 0) return false;  // (not hex: no such class, rather than an exception through C)
+        out[i] = static_cast<char>(hi * 16 + lo);
+    }
     return true;
 }
 
