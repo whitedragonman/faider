@@ -74,7 +74,7 @@
 //   pads (a source node whose device is "pads"): {"cmd":"padLoad","node","pad","path"}
 //       / {"cmd":"padTrigger","node","pad","gain"?} / {"cmd":"padStop","node","pad"?} / {"cmd":"pads","node"}
 //   tape (device "tape"): {"cmd":"tapeAdd","node","path"} / tapeClear / tapePlay / tapePause / tapeNext
-//       / {"cmd":"tape","node"} (playlist, playing, current, position)
+//       / {"cmd":"tape","node"} (playlist, playing, speed, current, position)
 //
 // Events: after each change the controller announces it ({"event":"fader","node","db"},
 // "pan", "mute", "param", "bypass", "deviceMuted", "devices", "graph") to onEvent.

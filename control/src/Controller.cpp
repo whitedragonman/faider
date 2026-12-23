@@ -1257,6 +1257,7 @@ Json Controller::handleOne(const Json& request) {
             auto* t = tapeOf(request);
             reply["playlist"] = t->playlist();
             reply["playing"] = t->playing();
+            reply["speed"] = t->speed();
             reply["current"] = t->current();
             reply["position"] = t->position();
             if (auto e = t->lastError(); !e.empty()) reply["warning"] = e;

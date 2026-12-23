@@ -10,7 +10,7 @@ the page. Built the way the earlier Faider's site was (faider-legacy, tools/manu
 A missing image or a link to nowhere is printed and makes it exit non-zero (the page is still
 written, so the difference can be seen).
 """
-import re, sys, html, json, pathlib
+import re, sys, html, json, hashlib, pathlib
 import markdown
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -31,7 +31,7 @@ LANGS = [("en", "English", "MANUAL.md")]
 # The page's own words (search, contents, captions) in each language.
 CHROME = {
     "en": ["Search the manual", "e.g. OBS, crackle, hotkey", "Contents", "{n} chapters match", "1 chapter matches",
-           "Nothing matches. Try another word.", "The channel strip. Click a part.", "Language", "Enlarge"],
+           "Nothing matches. Try another word.", "An input's strip. Press a part.", "Language", "Enlarge"],
 }
 
 # Chapters whose sections are listed under them in the contents.
@@ -74,14 +74,6 @@ def shots(m):
     return f'<div class="shots">{figs}</div>'
 
 
-def flow(mermaid):
-    """A mermaid flowchart of the desk's columns, drawn as the page's own row of blocks."""
-    labels = dict(re.findall(r"(\w)\[([^\]]+)\]", html.unescape(mermaid)))
-    order = [("S", "dev"), ("C", ""), ("B", "bus"), ("O", "out"), ("D", "dev")]
-    items = "".join(f'<li class="{cls}"><b>{html.escape(labels[k])}</b></li>' for k, cls in order if k in labels)
-    return f'<figure class="diagram flow"><ol class="flow-row">{items}</ol></figure>'
-
-
 def convert(text):
     text = text.replace("{version}", VERSION)
     head, body = text.split("\n## ", 1)
@@ -91,8 +83,6 @@ def convert(text):
     paras = [p.strip() for p in re.split(r"\n\s*\n", head) if p.strip() and not p.startswith(("#", "**", "---", "["))]
     md = markdown.Markdown(extensions=["tables", "toc", "fenced_code", "sane_lists"])
     out = md.convert(body)
-    for b in re.findall(r"<pre><code[^>]*>.*?</code></pre>", out, flags=re.S):
-        out = out.replace(b, flow(b) if "flowchart" in b else b)
     out = re.sub(r"<strong>(.*?)</strong>", strong, out)
     out = re.sub(r"<p>\s*<img [^>]+>(?:\s*<img [^>]+>)*\s*</p>", shots, out)   # (one way to match each run of images)
     out = out.replace("<table>", '<div class="table-wrap"><table>').replace("</table>", "</table></div>")
@@ -111,11 +101,10 @@ def headings(out):
 def chapters(out):
     parts = re.split(r'(<h2 id="[^"]+">.*?</h2>)', out)
     sections, toc = [], []
-    for n, i in enumerate(range(1, len(parts), 2), start=1):
+    for i in range(1, len(parts), 2):
         h2, content = parts[i], parts[i + 1]
         sid = re.search(r'id="([^"]+)"', h2).group(1)
         name = re.sub(r"<[^>]+>", "", h2)
-        num = str(n)
         subs = re.findall(r'<h3 id="([^"]+)">(.*?)</h3>', content)
         if sid == TROUBLE:   # each problem folds open
             chunks = re.split(r'(<h3 id="[^"]+">.*?</h3>)', content)
@@ -124,9 +113,9 @@ def chapters(out):
                 hid = re.search(r'id="([^"]+)"', chunks[j]).group(1)
                 htxt = re.sub(r"<[^>]+>", "", chunks[j])
                 content += f'<details class="trouble" id="{hid}"><summary>{htxt}</summary><div class="trouble-body">{chunks[j + 1]}</div></details>'
-        sections.append(f'<section class="chapter" id="{sid}"><header class="chapter-head"><span class="chapter-num">{num}</span><h2>{name}</h2></header>{content}</section>')
+        sections.append(f'<section class="chapter" id="{sid}"><header class="chapter-head"><h2>{name}</h2></header>{content}</section>')
         sub_html = "".join(f'<li><a href="#{a}">{re.sub(r"<[^>]+>", "", b)}</a></li>' for a, b in subs) if sid in LISTED else ""
-        toc.append(f'<li><a href="#{sid}"><span class="toc-num">{num}</span>{name}</a>' + (f'<ul class="toc-sub">{sub_html}</ul>' if sub_html else "") + "</li>")
+        toc.append(f'<li><a href="#{sid}"><span class="node"></span>{name}</a>' + (f'<ul class="toc-sub">{sub_html}</ul>' if sub_html else "") + "</li>")
     return "\n".join(sections), "\n".join(toc)
 
 
@@ -158,14 +147,16 @@ for code, native, rel in LANGS:
     names[code] = native
     built.append(code)
 
-# The strip map: each part of a strip, top to bottom, its share of the height, and where it's described.
-strip_parts = [("NAME", 30, "the-strip-menu", "name"), ("SOURCE", 30, "the-desk", "header"), ("PLUGINS", 64, "plugins", "fx"),
-               ("PAN", 26, "strips", "pan"), ("METER", 190, "meters", "meter"), ("FADER", 40, "strips", "fader"),
-               ("M S R", 26, "strips", "keys"), ("MIXES", 44, "routes", "route")]
-for _, _, a, _ in strip_parts:
+# The strip map: an input's strip as it is on the desk, each part a link to where it's described.
+strip = """<a class="s-name" href="#the-strip-menu">Voice</a>
+<a href="#sources"><small>Source</small>Mic</a>
+<a href="#plugins"><small>Plugins</small><span class="slot">Gate</span><span class="slot">Compressor</span><span class="slot">EQ</span></a>
+<div class="level"><a href="#the-desk"><small>Fader</small><div class="fade"></div></a><a href="#meters"><small>Meter</small><div class="meter"><i></i><i></i></div></a></div>
+<a class="keys" href="#strips"><span>M</span><span>S</span><span>R</span></a>
+<a href="#routes"><small>Mixes</small><div class="send" style="--m:#e9e4d6">Stream</div><div class="send" style="--m:#86d3c0">Headset mix</div></a>"""
+for a in re.findall(r'href="#([^"]+)"', strip):
     if a not in en_set:
         problem(f"strip map: no heading {a}")
-strip = "".join(f'<a class="strip-sec s-{c}" href="#{a}" style="flex:{h}"><span>{n}</span></a>' for n, h, a, c in strip_parts)
 options = "".join(f'<option value="{c}">{html.escape(names[c])}</option>' for c in built)
 # The credits view: CREDITS.md, its links into the repository pointed at GitHub
 REPO = "https://github.com/whitedragonman/faider/blob/main/"
@@ -177,6 +168,7 @@ here = pathlib.Path(__file__).parent
 page = ((here / "template.html").read_text(encoding="utf-8")
         .replace("{{HOME}}", (here / "home.html").read_text(encoding="utf-8")).replace("{{CREDITS}}", credits)
         .replace("{{STRIP}}", strip).replace("{{LANG_OPTIONS}}", options).replace("{{TEMPLATES}}", "\n".join(templates))
+        .replace("{{CSS}}", hashlib.sha1((DOCS / "assets/site.css").read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:8])
         .replace("{{SHOTS}}", json.dumps(shots_store)))
 for img in re.findall(r'src="(images/[^"]+)"', (here / "home.html").read_text(encoding="utf-8")):
     if not (DOCS / img).exists():

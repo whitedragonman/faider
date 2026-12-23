@@ -8,215 +8,16 @@
 <meta property="og:description" content="Audio routing and mixing for Windows. Every device, program and microphone on one console.">
 <meta property="og:image" content="https://whitedragonman.github.io/faider/images/showcase-pro.png">
 <link rel="icon" href="assets/icon.png">
-<link rel="preconnect" href="https://api.fontshare.com">
-<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=clash-display@500,600&f[]=satoshi@400,500,700&display=swap">
+<link rel="preload" href="assets/fonts/BarlowSemiCondensed-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <title>Faider</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&display=swap">
-<link rel="stylesheet" href="assets/site.css">
-<style>
-.v-manual {
-
-/* Layout: a hardware manual. A sticky contents rail on the left, one reading column, chapters
-     headed like console section legends; the hero shows the channel strip, each section a link. */
-  /* (the home page's charcoal desk: one look across the site) */
-  & {
-    --paper: #141517; --sheet: #1d1f22; --ink: #e6e8ea; --muted: #9aa1a8; --rule: #33373c;
-    --select: #3db4e0; --route: #62d6b4; --bus: #b59cf0; --output: #f2a03c; --cut: #ef6a5f;
-    --key-top: #45484e; --key-bot: #33363b; --key-ink: #eceef0;
-    --panel: #111214; --panel-ink: #d9dcdf; --panel-dim: #7f868d;
-    --display: "Clash Display", "Segoe UI", sans-serif;
-    --body: "Satoshi", "Segoe UI", system-ui, sans-serif;
-    --mono: "JetBrains Mono", Consolas, "Courier New", monospace;
-  }
-  & { background: var(--paper); color: var(--ink); font: 16px/1.62 var(--body); }
-  a { color: var(--select); }
-  a:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid var(--select); outline-offset: 2px; }
-
-  /* HERO: the name bar of the manual */
-  .hero { background: var(--panel); color: var(--panel-ink); }
-  .hero-inner { max-width: 1240px; margin: 0 auto; padding-inline: 16px; padding-block: 44px 40px;
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 32px; align-items: center; }
-  .eyebrow { font: 600 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--panel-dim); }
-  .hero h1 { font: 600 clamp(46px, 7vw, 80px)/1 var(--display); letter-spacing: -.01em; margin: 12px 0 14px; text-wrap: balance; }
-  .hero h1 em { font-style: normal; color: var(--panel-dim); }
-  .hero p { margin: 0; max-width: 60ch; color: var(--panel-ink); opacity: .86; }
-  .hero-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 22px; font: 500 12.5px/1.4 var(--mono); color: var(--panel-dim); }
-  .hero-meta b { color: var(--panel-ink); font-weight: 500; }
-
-  .strip { display: flex; flex-direction: column; width: 132px; height: 330px; border-radius: 3px; overflow: hidden;
-    box-shadow: 0 0 0 1px #0a0a0b, 0 14px 34px rgba(0,0,0,.45); background: #0a0a0b; gap: 1.5px; }
-  .strip-sec { display: flex; align-items: flex-start; padding: 5px 8px; text-decoration: none; min-height: 12px;
-    font: 600 10px/1 var(--body); letter-spacing: .1em; color: #dcdde0; background: #77787e; transition: filter .15s; }
-  .strip-sec.s-header { background: #222021; }
-  .strip-sec.s-name { background: #f08a65; color: #17181a; align-items: center; padding-block: 0; }
-  .strip-sec.s-route { background: #e9e4d6; color: #17181a; }
-  .strip-sec:hover { filter: brightness(1.18); }
-  .strip-sec span { pointer-events: none; }
-  .strip-cap { margin-top: 8px; font: 500 11px/1.3 var(--mono); color: var(--panel-dim); text-align: center; width: 132px; }
-
-  /* LAYOUT */
-  .layout { max-width: 1240px; margin: 0 auto; padding-inline: 16px; padding-block: 32px 80px;
-    display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 40px; align-items: start; }
-  .rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 72px); max-height: calc(100vh - 88px); overflow: auto;
-    display: grid; gap: 14px; padding-right: 4px; }
-  .search { display: grid; gap: 6px; }
-  .search label { font: 600 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-  .search select { width: 100%; font: 15px var(--body); color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; padding: 8px 10px; }
-  .hero #hero-intro p { margin: 0; max-width: 60ch; color: var(--panel-ink); opacity: .86; }
-  .search input { width: 100%; font: 15px var(--body); color: var(--ink); background: var(--sheet); border: 1px solid var(--rule);
-    border-radius: 3px; padding: 9px 11px; }
-  .search[hidden] { display: none !important; }
-  .search-status { font: 500 12px/1.3 var(--mono); color: var(--muted); min-height: 1.3em; }
-  .toc { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
-  .toc a { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-left: 3px solid transparent;
-    color: var(--ink); text-decoration: none; font-size: 14.5px; line-height: 1.3; border-radius: 0 3px 3px 0; }
-  .toc a:hover { background: var(--sheet); }
-  .toc a.active { border-left-color: var(--select); background: var(--sheet); font-weight: 600; }
-  .toc-num { font: 600 12px/1 var(--mono); color: var(--muted); min-width: 1.6em; font-variant-numeric: tabular-nums; }
-  .toc-sub { list-style: none; margin: 2px 0 6px; padding: 0 0 0 30px; display: grid; }
-  .toc-sub a { font-size: 13px; padding: 3px 10px; color: var(--muted); }
-  .toc li.hidden-by-search { display: none; }
-  details.toc-mobile { display: none; }
-
-  /* CHAPTERS */
-  main { min-width: 0; display: grid; gap: 22px; }
-  .chapter { background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; padding-inline: clamp(18px, 4vw, 44px);
-    padding-block: 30px 34px; min-width: 0; }
-  .chapter[hidden] { display: none !important; }
-  .chapter-head { display: flex; align-items: baseline; gap: 14px; padding-bottom: 14px; margin-bottom: 18px; border-bottom: 2px solid var(--ink); }
-  .chapter-num { font: 700 15px/1 var(--mono); color: var(--select); font-variant-numeric: tabular-nums; }
-  .chapter h2 { font: 700 30px/1.15 var(--body); letter-spacing: -.01em; margin: 0; text-wrap: balance; }
-  .chapter h3 { font: 700 19px/1.3 var(--body); letter-spacing: -.005em; margin: 30px 0 10px; color: var(--ink); text-wrap: balance; }
-  .chapter h3::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 10px; background: var(--select);
-    border-radius: 1px; transform: translateY(-2px); }
-  .chapter p, .chapter li { max-width: 70ch; }
-  .chapter p { margin: 0 0 12px; }
-  .chapter ul, .chapter ol { margin: 0 0 14px; padding-left: 1.3em; display: grid; gap: 5px; }
-  .chapter code { font: 500 .86em var(--mono); background: var(--paper); border: 1px solid var(--rule); padding: 1px 5px; border-radius: 3px;
-    overflow-wrap: anywhere; }
-
-  .table-wrap { overflow-x: auto; margin: 4px 0 18px; border: 1px solid var(--rule); border-radius: 3px; }
-  table { border-collapse: collapse; width: 100%; font-size: 14.5px; min-width: 520px; }
-  th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--rule); }
-  tr:last-child td { border-bottom: 0; }
-  th { font: 600 11.5px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); background: var(--paper); }
-  thead tr th:empty { padding: 0; }
-  td:first-child { white-space: nowrap; }
-
-  /* KEYS: on-screen legends as console keys; keyboard keys as keycaps */
-  .key { display: inline-block; font: 700 .72em/1.35 var(--body); letter-spacing: .06em; color: var(--key-ink);
-    background: linear-gradient(var(--key-top), var(--key-bot)); border: 1px solid var(--rule); border-bottom-width: 2px;
-    border-radius: 3px; padding: 1px 6px 0; white-space: nowrap; vertical-align: 1px; }
-  .combo { white-space: nowrap; }
-  kbd { font: 500 .8em/1.3 var(--mono); color: var(--key-ink); background: var(--key-top); border: 1px solid var(--rule);
-    border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; margin: 0 1px; }
-
-  .note { margin: 6px 0 18px; padding: 12px 16px; border-left: 4px solid var(--output); background: var(--paper); border-radius: 0 3px 3px 0; }
-  .note p { margin: 0; }
-
-  /* TROUBLESHOOTING */
-  details.trouble { border: 1px solid var(--rule); border-radius: 3px; margin: 10px 0; background: var(--sheet); }
-  details.trouble > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 12px; padding: 12px 16px;
-    font: 600 16.5px/1.3 var(--body); }
-  details.trouble > summary::-webkit-details-marker { display: none; }
-  details.trouble > summary::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--cut); }
-  details.trouble[open] > summary::before { background: var(--route); }
-  details.trouble > summary::after { content: "+"; margin-left: auto; font: 500 18px var(--mono); color: var(--muted); }
-  details.trouble[open] > summary::after { content: "−"; }
-  .trouble-body { padding: 0 16px 6px; }
-
-  /* DIAGRAMS */
-  .diagram { margin: 8px 0 22px; }
-  .diagram figcaption { margin-top: 10px; font-size: 13.5px; color: var(--muted); max-width: 70ch; }
-  .window { display: grid; grid-template-columns: 150px minmax(0, 1fr); grid-template-rows: auto auto; border-radius: 4px;
-    overflow: hidden; background: #0a0a0b; gap: 1px; font: 600 10px/1.2 var(--body); letter-spacing: .08em; color: #c9cbce; }
-  .window figcaption { grid-column: 1 / -1; background: var(--sheet); padding-top: 10px; letter-spacing: 0; font: 13.5px/1.5 var(--body); margin: 0; }
-  .w-side { background: #2b2d30; padding: 10px 8px; display: flex; flex-direction: column; gap: 5px; min-height: 270px; }
-  .w-brand { color: #9aa0a6; padding: 2px 4px 6px; }
-  .w-card { background: #313337; border-radius: 2px; padding: 6px 8px; }
-  .w-card.on { background: #4a4d52; box-shadow: inset 3px 0 0 #3db4e0; color: #fff; }
-  .w-group { color: #9aa0a6; padding: 10px 4px 2px; font-size: 9.5px; }
-  .w-bottom { margin-top: auto; }
-  .w-main { display: grid; grid-template-rows: auto auto 1fr; gap: 1px; min-width: 0; }
-  .w-top, .w-transport { background: #222326; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
-  .w-scenes { display: flex; gap: 4px; } .w-scenes i { width: 34px; height: 12px; background: #3a3c40; border-radius: 2px; }
-  .w-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
-  .lamp { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #4fd07a; }
-  .w-clock { font: 600 13px var(--mono); color: #62d6b4; background: #0d1110; padding: 3px 8px; border-radius: 2px; }
-  .w-track { color: #62d6b4; } .w-keys { margin-left: auto; letter-spacing: .3em; color: #9aa0a6; }
-  .w-page { background: #16171a; position: relative; display: grid; place-items: center; min-height: 160px; overflow: hidden; }
-  .w-page span { position: relative; color: #8e959c; letter-spacing: .2em; }
-  .w-strips { position: absolute; inset: 10px; display: flex; gap: 4px; opacity: .55; }
-  .w-strips i { flex: 1; background: linear-gradient(#222021 0 14%, #77787e 14% 86%, #2f6f86 86% 89%, #77787e 89%); border-radius: 1px; }
-  .w-strips i:nth-child(n+6) { background: linear-gradient(#222021 0 14%, #77787e 14% 86%, #3a2d4c 86% 89%, #77787e 89%); }
-  .w-strips i:nth-child(n+8) { background: linear-gradient(#222021 0 14%, #16181a 14% 86%, #4a3816 86% 89%, #16181a 89%); }
-
-  .flow-row { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; counter-reset: none; }
-  .flow-row li { position: relative; flex: 1 1 140px; min-width: 0; padding: 10px 12px; background: var(--paper); border: 1px solid var(--rule);
-    border-top: 3px solid var(--route); border-radius: 3px; display: grid; gap: 3px; }
-  .flow-row li.bus { border-top-color: var(--bus); } .flow-row li.out { border-top-color: var(--output); } .flow-row li.dev { border-top-color: var(--muted); }
-  .flow-row li b { font: 600 12.5px/1.2 var(--body); letter-spacing: .07em; }
-  .flow-row li span { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
-  .flow-row li:not(:last-child)::after { content: "→"; position: absolute; right: -17px; top: 50%; transform: translateY(-50%);
-    color: var(--muted); font: 600 14px var(--mono); }
-
-  /* SCREENSHOTS: framed like a display, click to enlarge */
-  .shots { display: grid; gap: 14px; margin: 6px 0 22px; }
-  .shots.row { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
-  .shots.row .shot { width: min-content; }   /* (each frame its image's size; the caption wraps to it) */
-  .shot { margin: 0; display: grid; gap: 7px; min-width: 0; }
-  .shot-open { display: block; padding: 0; border: 1px solid var(--rule); border-radius: 4px; background: #0a0a0b; cursor: zoom-in;
-    overflow: hidden; box-shadow: 0 6px 18px rgba(0,0,0,.18); max-width: 100%; width: fit-content; justify-self: start; }
-  .shot-open img { display: block; max-width: 100%; height: auto; }
-  .shots.row .shot-open img { height: 620px; width: auto; max-width: none; }
-  @media (max-width: 640px) { .shots.row .shot { width: auto; } .shots.row .shot-open img { height: auto; max-width: 100%; } }
-  .shot figcaption { font-size: 13px; color: var(--muted); max-width: 70ch; }
-  .lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(8,9,10,.92); display: grid; place-items: center; padding: 24px 16px; cursor: zoom-out; }
-  .lightbox[hidden] { display: none !important; }
-  .lightbox img { max-width: 100%; max-height: calc(100vh - 80px); width: auto; height: auto; border-radius: 3px; }
-  .lightbox p { margin: 10px 0 0; color: #c9cbce; font-size: 14px; text-align: center; }
-
-
-  /* SETUP GUIDES: each step ticks off (kept in this browser) */
-  .chapter ol.steps { list-style: none; padding-left: 0; gap: 4px; }
-  .chapter ol.steps > li { position: relative; padding: 7px 10px 7px 40px; border-radius: 3px; max-width: none; }
-  .chapter ol.steps > li:hover { background: var(--paper); }
-  .chapter ol.steps > li > input { position: absolute; left: 10px; top: 10px; width: 18px; height: 18px; margin: 0; accent-color: var(--route); cursor: pointer; }
-  .chapter ol.steps > li.done { color: var(--muted); }
-  .steps-count { font: 500 12px/1.4 var(--mono); color: var(--muted); margin: -4px 0 8px; }
-
-
-  .strip-sec.s-fx { background: #3a3d42; }
-  .strip-sec.s-meter { background: linear-gradient(90deg, #2c8a4f 0 34%, #77787e 34%); }
-  .strip-sec.s-keys { background: #222021; }
-  @media (max-width: 920px) {
-    .layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-    .rail { position: static; max-height: none; overflow: visible; }
-    .rail .toc-desktop { display: none; }
-    details.toc-mobile { display: block; background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; }
-    details.toc-mobile > summary { cursor: pointer; padding: 10px 12px; font: 600 14px var(--body); letter-spacing: .06em; text-transform: uppercase; }
-    details.toc-mobile .toc { padding: 0 6px 8px; }
-  }
-  @media (max-width: 640px) {
-    .hero-inner { grid-template-columns: minmax(0, 1fr); }
-    .strip-wrap { display: none; }
-    .chapter h2 { font-size: 25px; }
-    .window { grid-template-columns: minmax(0, 1fr); }
-    .w-side { min-height: 0; flex-direction: row; flex-wrap: wrap; }
-    .w-group, .w-bottom { display: none; }
-    .flow-row li:not(:last-child)::after { display: none; }
-  }
-}
-</style>
+<link rel="stylesheet" href="assets/site.css?v=ac0e8e1d">
 
 <header class="bar">
-  <a class="brand" href="#"><img src="assets/icon.png" alt=""><span>FAIDER</span></a>
+  <a class="brand" href="#"><img src="assets/icon.png" alt=""><span>Faider</span></a>
   <nav>
-    <a href="#features" data-for="home">FEATURES</a>
-    <a href="#manual" data-for="manual">MANUAL</a>
-    <a href="https://github.com/whitedragonman/faider">GITHUB</a>
-    <a class="key lit" data-download href="https://github.com/whitedragonman/faider/releases">DOWNLOAD</a>
+    <div class="switch"><a href="#" data-for="home" aria-current>Home</a><a href="#manual" data-for="manual">Manual</a></div>
+    <a href="https://github.com/whitedragonman/faider">GitHub</a>
+    <a class="button lit" data-download href="https://github.com/whitedragonman/faider/releases">Download</a>
   </nav>
 </header>
 
@@ -227,21 +28,21 @@
       <h1>Faider</h1>
       <p class="tag">Audio routing and mixing for Windows. Every microphone, app and device on one desk, with a line to every mix and every control within reach of OBS, MIDI and hotkeys.</p>
       <div class="cta">
-        <a class="key lit big" data-download href="https://github.com/whitedragonman/faider/releases">DOWNLOAD FOR WINDOWS</a>
-        <a class="key big" href="#manual">READ THE MANUAL</a>
+        <a class="button lit big" data-download href="https://github.com/whitedragonman/faider/releases">Download for Windows</a>
+        <a class="button big" href="#manual">Read the manual</a>
       </div>
-      <p class="small"><span class="led green"></span><span data-version>Free and open source</span> · Windows 10 and 11 · 64-bit</p>
+      <p class="small"><span data-version>Free and open source</span> · Windows 10 and 11 · 64-bit</p>
     </div>
     <figure class="hero-shot reveal">
       <img src="images/showcase-pro.png" alt="The desk: a microphone, Discord, Spotify and a game, with a line each to the Stream and Headset mixes">
     </figure>
   </section>
 
-  <section class="strip-band reveal">
-    <div><span class="led green"></span><b>One clock</b><span>Every device and app kept in time, no drift</span></div>
-    <div><span class="led amber"></span><b>Per-app capture</b><span>Any program as its own channel, no virtual driver</span></div>
-    <div><span class="led blue"></span><b>CLAP · VST3 · LV2</b><span>On any strip, each checked in its own process</span></div>
-    <div><span class="led red"></span><b>Nothing lost</b><span>Saved within a second, 60 versions to go back to</span></div>
+  <section class="band reveal">
+    <div><b>One clock</b><span>Every device and app kept in time, no drift</span></div>
+    <div><b>Per-app capture</b><span>Any program as its own channel, no virtual driver</span></div>
+    <div><b>CLAP · VST3 · LV2</b><span>On any strip, each checked in its own process</span></div>
+    <div><b>Nothing lost</b><span>Saved within a second, 60 versions to go back to</span></div>
   </section>
 
   <main id="features">
@@ -297,7 +98,6 @@
       <li>Control of the devices themselves: volume, default, format, on or off</li>
       <li>ASIO®, a built-in clock, and the health of every stream</li>
       <li>Faider's own plugins as CLAP, VST3 and LV2 for your DAW</li>
-      <li>A windowless version for a streaming PC</li>
       <li>Extensions in plain C, under an MIT-licensed interface</li>
       <li>The interface in 13 languages</li>
     </ul>
@@ -306,7 +106,7 @@
   <section class="get reveal">
     <h2>Get Faider</h2>
     <p>Windows 10 or 11, 64-bit. An audio interface is optional: with an ASIO driver it can set the clock. To send your mix to OBS or another app, add <a href="https://vb-audio.com/Cable/">VB-CABLE</a>.</p>
-    <a class="key lit big" data-download href="https://github.com/whitedragonman/faider/releases">DOWNLOAD</a>
+    <a class="button lit big" data-download href="https://github.com/whitedragonman/faider/releases">Download</a>
     <p class="small"><img src="images/asio-compatible.png" alt="ASIO Compatible" width="120" style="margin: 0 auto"></p>
     <p class="small">The installer isn't code-signed yet, so Windows may ask first: More info, then Run anyway.</p>
   </section>
@@ -316,13 +116,17 @@
 <div class="hero">
   <div class="hero-inner">
     <div>
-      <div class="eyebrow" id="hero-eyebrow">User manual</div>
       <h1>Faider <em id="hero-em">Manual</em></h1>
       <div id="hero-intro"></div>
       <div class="hero-meta"><span id="hero-version"></span></div>
     </div>
-    <div class="strip-wrap" aria-label="The channel strip: click a section to read about it">
-      <nav class="strip"><a class="strip-sec s-name" href="#the-strip-menu" style="flex:30"><span>NAME</span></a><a class="strip-sec s-header" href="#the-desk" style="flex:30"><span>SOURCE</span></a><a class="strip-sec s-fx" href="#plugins" style="flex:64"><span>PLUGINS</span></a><a class="strip-sec s-pan" href="#strips" style="flex:26"><span>PAN</span></a><a class="strip-sec s-meter" href="#meters" style="flex:190"><span>METER</span></a><a class="strip-sec s-fader" href="#strips" style="flex:40"><span>FADER</span></a><a class="strip-sec s-keys" href="#strips" style="flex:26"><span>M S R</span></a><a class="strip-sec s-route" href="#routes" style="flex:44"><span>MIXES</span></a></nav>
+    <div class="strip-wrap" aria-label="An input's strip: press a part to read about it">
+      <nav class="strip"><a class="s-name" href="#the-strip-menu">Voice</a>
+<a href="#sources"><small>Source</small>Mic</a>
+<a href="#plugins"><small>Plugins</small><span class="slot">Gate</span><span class="slot">Compressor</span><span class="slot">EQ</span></a>
+<div class="level"><a href="#the-desk"><small>Fader</small><div class="fade"></div></a><a href="#meters"><small>Meter</small><div class="meter"><i></i><i></i></div></a></div>
+<a class="keys" href="#strips"><span>M</span><span>S</span><span>R</span></a>
+<a href="#routes"><small>Mixes</small><div class="send" style="--m:#e9e4d6">Stream</div><div class="send" style="--m:#86d3c0">Headset mix</div></a></nav>
       <div class="strip-cap" id="strip-cap"></div>
     </div>
   </div>
@@ -386,21 +190,21 @@
 </footer>
 
 <script id="shots-data" type="application/json">{"images/showcase-pro.png": "images/showcase-pro.png", "images/showcase-simple.png": "images/showcase-simple.png", "images/showcase-fx.png": "images/showcase-fx.png", "images/mini-mixer.png": "images/mini-mixer.png", "images/overlay.png": "images/overlay.png", "images/settings.png": "images/settings.png"}</script>
-<template id="lang-en" data-hero="{&quot;title&quot;: &quot;Manual&quot;, &quot;version&quot;: &quot;Version 0.2.0 · Windows 10 and 11, 64-bit&quot;, &quot;chrome&quot;: [&quot;Search the manual&quot;, &quot;e.g. OBS, crackle, hotkey&quot;, &quot;Contents&quot;, &quot;{n} chapters match&quot;, &quot;1 chapter matches&quot;, &quot;Nothing matches. Try another word.&quot;, &quot;The channel strip. Click a part.&quot;, &quot;Language&quot;, &quot;Enlarge&quot;]}"><div data-part="intro"><p>Faider routes and mixes the sound on a Windows PC: microphones, apps, files and pads in; headsets, speakers, streams and recordings out. Everything in between is one routing graph you can see on the desk, change while it plays, and control with MIDI and hotkeys.</p></div><nav data-part="toc"><li><a href="#getting-started"><span class="toc-num">1</span>Getting started</a></li>
-<li><a href="#whats-new-in-02"><span class="toc-num">2</span>What's new in 0.2</a></li>
-<li><a href="#whats-new-since-the-earlier-faider"><span class="toc-num">3</span>What's new since the earlier Faider</a></li>
-<li><a href="#the-desk"><span class="toc-num">4</span>The desk</a><ul class="toc-sub"><li><a href="#routes">Routes</a></li><li><a href="#strips">Strips</a></li><li><a href="#meters">Meters</a></li><li><a href="#the-strip-menu">The strip menu</a></li><li><a href="#undo">Undo</a></li><li><a href="#find">Find</a></li></ul></li>
-<li><a href="#simple-and-pro"><span class="toc-num">5</span>Simple and Pro</a></li>
-<li><a href="#sources"><span class="toc-num">6</span>Sources</a></li>
-<li><a href="#plugins"><span class="toc-num">7</span>Plugins</a></li>
-<li><a href="#your-own-plugins"><span class="toc-num">8</span>Your own plugins</a></li>
-<li><a href="#scenes-and-recording"><span class="toc-num">9</span>Scenes and recording</a></li>
-<li><a href="#hotkeys-tray-and-overlay"><span class="toc-num">10</span>Hotkeys, tray and overlay</a></li>
-<li><a href="#settings"><span class="toc-num">11</span>Settings</a></li>
-<li><a href="#setup-guides"><span class="toc-num">12</span>Setup guides</a><ul class="toc-sub"><li><a href="#obs-your-mix-into-obs">OBS: your mix into OBS</a></li><li><a href="#discord">Discord</a></li><li><a href="#a-midi-controller">A MIDI controller</a></li><li><a href="#faider-in-a-daw">Faider in a DAW</a></li></ul></li>
-<li><a href="#extensions"><span class="toc-num">13</span>Extensions</a></li>
-<li><a href="#files"><span class="toc-num">14</span>Files</a></li>
-<li><a href="#problems"><span class="toc-num">15</span>Problems</a><ul class="toc-sub"><li><a href="#no-sound-reaches-obs">No sound reaches OBS</a></li><li><a href="#sound-plays-twice-on-the-stream">Sound plays twice on the stream</a></li><li><a href="#crackles">Crackles</a></li><li><a href="#the-audio-started-on-the-built-in-clock">The audio started on the built-in clock</a></li><li><a href="#a-plugin-is-missing">A plugin is missing</a></li><li><a href="#a-hotkey-shows-in-use">A hotkey shows In use</a></li><li><a href="#a-strip-disappeared">A strip disappeared</a></li><li><a href="#something-went-wrong-earlier">Something went wrong earlier</a></li></ul></li></nav><div data-part="main"><section class="chapter" id="getting-started"><header class="chapter-head"><span class="chapter-num">1</span><h2>Getting started</h2></header>
+<template id="lang-en" data-hero="{&quot;title&quot;: &quot;Manual&quot;, &quot;version&quot;: &quot;Version 0.2.1 · Windows 10 and 11, 64-bit&quot;, &quot;chrome&quot;: [&quot;Search the manual&quot;, &quot;e.g. OBS, crackle, hotkey&quot;, &quot;Contents&quot;, &quot;{n} chapters match&quot;, &quot;1 chapter matches&quot;, &quot;Nothing matches. Try another word.&quot;, &quot;An input&#x27;s strip. Press a part.&quot;, &quot;Language&quot;, &quot;Enlarge&quot;]}"><div data-part="intro"><p>Faider routes and mixes the sound on a Windows PC: microphones, apps, files and pads in; headsets, speakers, streams and recordings out. Everything in between is one routing graph you can see on the desk, change while it plays, and control with MIDI and hotkeys.</p></div><nav data-part="toc"><li><a href="#getting-started"><span class="node"></span>Getting started</a></li>
+<li><a href="#whats-new-in-02"><span class="node"></span>What's new in 0.2</a></li>
+<li><a href="#whats-new-since-the-earlier-faider"><span class="node"></span>What's new since the earlier Faider</a></li>
+<li><a href="#the-desk"><span class="node"></span>The desk</a><ul class="toc-sub"><li><a href="#routes">Routes</a></li><li><a href="#strips">Strips</a></li><li><a href="#meters">Meters</a></li><li><a href="#the-strip-menu">The strip menu</a></li><li><a href="#undo">Undo</a></li><li><a href="#find">Find</a></li></ul></li>
+<li><a href="#simple-and-pro"><span class="node"></span>Simple and Pro</a></li>
+<li><a href="#sources"><span class="node"></span>Sources</a></li>
+<li><a href="#plugins"><span class="node"></span>Plugins</a></li>
+<li><a href="#your-own-plugins"><span class="node"></span>Your own plugins</a></li>
+<li><a href="#scenes-and-recording"><span class="node"></span>Scenes and recording</a></li>
+<li><a href="#hotkeys-tray-and-overlay"><span class="node"></span>Hotkeys, tray and overlay</a></li>
+<li><a href="#settings"><span class="node"></span>Settings</a></li>
+<li><a href="#setup-guides"><span class="node"></span>Setup guides</a><ul class="toc-sub"><li><a href="#obs-your-mix-into-obs">OBS: your mix into OBS</a></li><li><a href="#discord">Discord</a></li><li><a href="#a-midi-controller">A MIDI controller</a></li><li><a href="#faider-in-a-daw">Faider in a DAW</a></li></ul></li>
+<li><a href="#extensions"><span class="node"></span>Extensions</a></li>
+<li><a href="#files"><span class="node"></span>Files</a></li>
+<li><a href="#problems"><span class="node"></span>Problems</a><ul class="toc-sub"><li><a href="#no-sound-reaches-obs">No sound reaches OBS</a></li><li><a href="#sound-plays-twice-on-the-stream">Sound plays twice on the stream</a></li><li><a href="#crackles">Crackles</a></li><li><a href="#the-audio-started-on-the-built-in-clock">The audio started on the built-in clock</a></li><li><a href="#a-plugin-is-missing">A plugin is missing</a></li><li><a href="#a-hotkey-shows-in-use">A hotkey shows In use</a></li><li><a href="#a-strip-disappeared">A strip disappeared</a></li><li><a href="#something-went-wrong-earlier">Something went wrong earlier</a></li></ul></li></nav><div data-part="main"><section class="chapter" id="getting-started"><header class="chapter-head"><h2>Getting started</h2></header>
 <ol>
 <li>Download <code>Faider-next-&lt;version&gt;-Setup.exe</code> from <a href="https://github.com/whitedragonman/faider/releases">Releases</a> and run it. It installs Faider Console and, if ticked, Faider's built-in plugins as CLAP, VST3 and LV2 for other programs. Install for all users (Program Files) if you want <strong>Boost</strong> (Settings &gt; General).</li>
 <li>Start <strong>Faider Console</strong>. The audio runs on Windows' default playback device; change it in Settings &gt; Audio.</li>
@@ -423,7 +227,7 @@
 <p><strong>Something not working?</strong> Settings &gt; Check lists what's wrong (no cable, nothing playing into it, something muted on the way) with a fix for each.</p>
 <p>Faider saves the mix within a second of each change and opens it at the next start.</p>
 </section>
-<section class="chapter" id="whats-new-in-02"><header class="chapter-head"><span class="chapter-num">2</span><h2>What's new in 0.2</h2></header>
+<section class="chapter" id="whats-new-in-02"><header class="chapter-head"><h2>What's new in 0.2</h2></header>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -465,7 +269,7 @@
 <p>A mix from 0.1 opens as it was: its channels are now under Inputs, its buses and outputs under Mixes, and a bus with the only output it plays to is one strip.</p>
 <p>Gone: the activation light, the SteamVR overlay, the Mix-minus page, the Robot, Echo, Radio and Pitch effects, and the Test tone. A mix that used one of those effects opens without it.</p>
 </section>
-<section class="chapter" id="whats-new-since-the-earlier-faider"><header class="chapter-head"><span class="chapter-num">3</span><h2>What's new since the earlier Faider</h2></header>
+<section class="chapter" id="whats-new-since-the-earlier-faider"><header class="chapter-head"><h2>What's new since the earlier Faider</h2></header>
 <p>Faider was rebuilt from scratch. The earlier version is <a href="https://github.com/whitedragonman/faider-legacy">faider-legacy</a>.</p>
 <div class="table-wrap"><table>
 <thead>
@@ -524,7 +328,7 @@
 </tbody>
 </table></div>
 </section>
-<section class="chapter" id="the-desk"><header class="chapter-head"><span class="chapter-num">4</span><h2>The desk</h2></header>
+<section class="chapter" id="the-desk"><header class="chapter-head"><h2>The desk</h2></header>
 <p>One page, two groups: <strong>Inputs</strong> on the left, <strong>Mixes</strong> on the right. The sound goes down each input, then along the lines into the mixes.</p>
 <div class="shots"><figure class="shot"><button type="button" class="shot-open" aria-label="The desk: a microphone and three apps as inputs, and the Stream and Headset mixes"><img data-shot="images/showcase-pro.png" alt="The desk: a microphone and three apps as inputs, and the Stream and Headset mixes" loading="lazy"></button><figcaption>The desk: a microphone and three apps as inputs, and the Stream and Headset mixes</figcaption></figure></div>
 <div class="table-wrap"><table>
@@ -700,7 +504,7 @@
 <h3 id="find">Find</h3>
 <p><span class="combo"><kbd>Ctrl</kbd>+<kbd>K</kbd></span> (or the magnifier at the top right) opens a box at the top of the desk. Type a few words and press <strong>Enter</strong>: a settings page by what's on it ("sample rate", "push to talk", "midi"), a scene by name, muting, soloing or switching off a strip by its name, Simple or Pro, undo and redo. <strong>Up</strong> and <strong>Down</strong> choose; <span class="combo"><kbd>Esc</kbd></span> closes it.</p>
 </section>
-<section class="chapter" id="simple-and-pro"><header class="chapter-head"><span class="chapter-num">5</span><h2>Simple and Pro</h2></header>
+<section class="chapter" id="simple-and-pro"><header class="chapter-head"><h2>Simple and Pro</h2></header>
 <p>The switch at the top left. <strong>Pro</strong> is the whole desk. <strong>Simple</strong> keeps the same strips with less on each. Faider remembers the mode.</p>
 <div class="shots"><figure class="shot"><button type="button" class="shot-open" aria-label="Simple: each strip On or Off, its volume, and the mixes it goes to"><img data-shot="images/showcase-simple.png" alt="Simple: each strip On or Off, its volume, and the mixes it goes to" loading="lazy"></button><figcaption>Simple: each strip On or Off, its volume, and the mixes it goes to</figcaption></figure></div>
 <div class="table-wrap"><table>
@@ -728,7 +532,7 @@
 <p>Plugins, pan, solo, recording and adding are in Pro.</p>
 <p><strong>Mic live / Mic off</strong>, at the top right in both, says whether any microphone can be heard: unmuted, and on all the way to an output. Press it to mute every microphone channel, and again to unmute them.</p>
 </section>
-<section class="chapter" id="sources"><header class="chapter-head"><span class="chapter-num">6</span><h2>Sources</h2></header>
+<section class="chapter" id="sources"><header class="chapter-head"><h2>Sources</h2></header>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -759,7 +563,7 @@
 </tr>
 </tbody>
 </table></div>
-<p><strong>Tape</strong> looks like a cassette deck: the track playing is on the cassette's label, the reels turn while it plays, the counter shows how far into the track it is, and the playlist is on the card below. The keys are <strong>Add files</strong> (eject), <strong>Play</strong>, <strong>Pause</strong>, <strong>Next</strong> and <strong>Clear</strong>.</p>
+<p><strong>Tape</strong> looks like a cassette deck: the track playing is on the cassette's label, the reels turn as fast as it plays, the counter shows how far into the track it is, and the playlist is on the card below. The keys are <strong>Add files</strong> (eject), <strong>Play</strong>, <strong>Pause</strong>, <strong>Next</strong> and <strong>Clear</strong>. <strong>Play</strong> runs the tape up to speed and <strong>Pause</strong> slows it to a stop, the pitch rising and falling with it.</p>
 <p>Pads and Tape open their controls with <strong>Open...</strong> in their strip's <strong>Source</strong>, each in a window of its own: it stays open beside a game or OBS, opens where it was last, and closes when the source is removed.</p>
 <h3 id="pads">Pads</h3>
 <p>Click a pad to play it; right-click to load a file or stop it. The pad last clicked shows beside the grid:</p>
@@ -804,7 +608,7 @@
 <h3 id="combinators">Combinators</h3>
 <p><strong>+ Mix</strong> &gt; <strong>Combinator</strong> makes a mix split into parallel paths (two to start): each path is a bus of its own with its own plugins, and the paths are summed at the combinator's fader. Route a strip into one path or several. <strong>Add path</strong> on the combinator's menu adds another. Paths with different latency are lined up where they meet.</p>
 </section>
-<section class="chapter" id="plugins"><header class="chapter-head"><span class="chapter-num">7</span><h2>Plugins</h2></header>
+<section class="chapter" id="plugins"><header class="chapter-head"><h2>Plugins</h2></header>
 <p>One strip's plugins are always shown along the bottom, a card each, in the order the sound goes through them. Press another strip to show its own. Nothing else on the desk moves.</p>
 <p>The strips list their plugins too, when the window is tall enough.</p>
 <p>Each card has a switch, a menu (<strong>Preset</strong>, <strong>Reset</strong>, <strong>Move left</strong>, <strong>Move right</strong>, <strong>Remove</strong>), its controls, its level, and a graph: an EQ's or filter's curve, a gate's or compressor's input against output, or for the others the level over the last few seconds. The arrow at a card's right edge shows the rest of its controls.</p>
@@ -888,7 +692,7 @@
 <p><strong>Keys.</strong> A gate or compressor can listen to another node through its key (strip menu &gt; Sidechain). For music that simply dips while you talk, use strip menu &gt; Duck under instead.</p>
 <p><strong>Latency.</strong> Plugins that delay the sound, such as a look-ahead limiter or a plugin, are compensated on every path, so routes that meet again stay in time.</p>
 </section>
-<section class="chapter" id="your-own-plugins"><header class="chapter-head"><span class="chapter-num">8</span><h2>Your own plugins</h2></header>
+<section class="chapter" id="your-own-plugins"><header class="chapter-head"><h2>Your own plugins</h2></header>
 <p>Besides its built-in ones, Faider hosts CLAP, VST3 and LV2 plugins.</p>
 <ul>
 <li><strong>Scan:</strong> Settings &gt; Plugins scans the standard folders and any you add. Each plugin is checked in a separate process, so one that crashes is listed as failed and doesn't take Faider with it.</li>
@@ -900,13 +704,13 @@
 <li><strong>Kept tidy:</strong> a plugin whose file has gone, or that won't load, is left out at start. A mix that used it still opens without it, and says which it left out.</li>
 </ul>
 </section>
-<section class="chapter" id="scenes-and-recording"><header class="chapter-head"><span class="chapter-num">9</span><h2>Scenes and recording</h2></header>
+<section class="chapter" id="scenes-and-recording"><header class="chapter-head"><h2>Scenes and recording</h2></header>
 <p><strong>Scenes</strong> keep faders, mutes, plugins in or out, and parameters. Each is a key at the top of the desk: press it to bring the scene back. The outlined key is the scene last recalled or saved. <strong>+</strong> after them saves a new one. Right-click a key to save over it, to delete it, or to choose how scenes come back: <strong>At once</strong>, or a glide of 1, 3 or 5 seconds. Switches change at once; the rest glides. Scenes that don't fit are behind the arrow.</p>
 <p><strong>Recording.</strong> A strip's <span class="key">R</span> writes its sound, after the fader, to a 32-bit float WAV in <code>Music\Faider</code>, named after the strip and the time. Settings &gt; Recording has another folder or another way to name them, such as a folder for each day. Any number of strips can record at once; <strong>Record all</strong> in Tools or Find (Ctrl+K) records every channel, bus and output, and <strong>Stop all recordings</strong> stops them.</p>
 <p><strong>Recording format</strong> in Settings &gt; Recording: WAV, FLAC, AIFF or OGG Vorbis, or with ffmpeg MP3, AAC (M4A), Opus or ALAC (M4A). Faider records WAV, then converts the file when the recording stops and removes the WAV. If that fails, the WAV is kept and a notice says why. ffmpeg isn't included: install it (for example <code>winget install ffmpeg</code>), then Faider finds it on the PATH, or use <strong>Pick...</strong> to choose <code>ffmpeg.exe</code>.</p>
 <p><strong>Instant replay.</strong> On a strip's menu, <strong>Instant replay</strong> keeps the last 30 s, 1, 2, 5 or 10 minutes of that strip (one strip at a time), without writing anything until you ask. <strong>Save instant replay</strong> (on the same menu, in Find, or a hotkey) writes it to the recording folder in the recording format. A recording can run on the same strip at the same time.</p>
 </section>
-<section class="chapter" id="hotkeys-tray-and-overlay"><header class="chapter-head"><span class="chapter-num">10</span><h2>Hotkeys, tray and overlay</h2></header>
+<section class="chapter" id="hotkeys-tray-and-overlay"><header class="chapter-head"><h2>Hotkeys, tray and overlay</h2></header>
 <h3 id="hotkeys">Hotkeys</h3>
 <p>Settings &gt; Hotkeys. They work system-wide, even while a game has focus. <strong>Add hotkey</strong>, press the combination (it needs Ctrl or Alt, or must be F1 to F24), then choose what it does. To change a key, click it and press the new one. <span class="combo"><kbd>Esc</kbd></span>, clicking it again or leaving the page cancels; <strong>Delete</strong> or <strong>Backspace</strong> leaves the row with no key.</p>
 <div class="table-wrap"><table>
@@ -955,7 +759,7 @@
 <p>If a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in <strong>Settings &gt; General</strong>.</p>
 <p>A mix that won't load is set aside as <code>session.bad-&lt;time&gt;.json</code>, never written over.</p>
 </section>
-<section class="chapter" id="settings"><header class="chapter-head"><span class="chapter-num">11</span><h2>Settings</h2></header>
+<section class="chapter" id="settings"><header class="chapter-head"><h2>Settings</h2></header>
 <p><strong>Tools</strong> (the sliders at the top right) &gt; Settings: one window, a page each, in groups. <strong>Find</strong> above them finds a page by what's on it. Tools also opens Audio, Recording, Devices, Plugins, Hotkeys, MIDI and Appearance directly, the mini mixer, the overlay, MIDI map and this manual, and has <strong>Record all</strong> and <strong>Stop all recordings</strong>.</p>
 <div class="shots"><figure class="shot"><button type="button" class="shot-open" aria-label="Settings: the pages in groups, and the Appearance page"><img data-shot="images/settings.png" alt="Settings: the pages in groups, and the Appearance page" loading="lazy"></button><figcaption>Settings: the pages in groups, and the Appearance page</figcaption></figure></div>
 <div class="table-wrap"><table>
@@ -1012,7 +816,7 @@
 <p><strong>Sync</strong> keeps a device at the clock's sample rate (shown at the top of the page), so Windows doesn't convert its rate on the way in or out. <strong>Sync all</strong> does it for every device. Faider sets the rate when you switch it on, and sets it again whenever the device reconnects or something else changes it. It keeps the device's bit depth and channels where it can. A device that doesn't offer the clock's rate shows its Sync in red, with the reason when you point at it, and the event log says so once. The choice is saved with the mix. Changing a device's rate restarts its sound for a moment, and Faider reopens its stream at the new rate.</p>
 <p><strong>The event log</strong> writes every device change, as the original Faider did: <code>added: USB Mic</code>, <code>removed: USB Mic</code>, <code>Speakers: active -&gt; unplugged</code> (states: active, disabled, unplugged), <code>Windows default playback: Speakers</code>. A device connected or gone also shows a notice. Each strip says which device it opened, by name, and adding or removing a plugin is written too (<code>Voice: inserted Gate</code>). The log's latest lines show live along the bottom of this page.</p>
 </section>
-<section class="chapter" id="setup-guides"><header class="chapter-head"><span class="chapter-num">12</span><h2>Setup guides</h2></header>
+<section class="chapter" id="setup-guides"><header class="chapter-head"><h2>Setup guides</h2></header>
 <p>Step by step, for the tools Faider works with. Tick steps as you go; your progress stays in this browser.</p>
 <h3 id="obs-your-mix-into-obs">OBS: your mix into OBS</h3>
 <ol>
@@ -1043,10 +847,10 @@
 <h3 id="faider-in-a-daw">Faider in a DAW</h3>
 <p>Each built-in plugin also works in other programs, in stereo: <code>Faider.clap</code>, <code>Faider.vst3</code> and <code>Faider.lv2</code>, installed in each format's standard folder. Rescan plugins in your DAW and look for <em>Faider</em>. Parameters, latency and state work as in Faider.</p>
 </section>
-<section class="chapter" id="extensions"><header class="chapter-head"><span class="chapter-num">13</span><h2>Extensions</h2></header>
+<section class="chapter" id="extensions"><header class="chapter-head"><h2>Extensions</h2></header>
 <p>An extension is a plugin written for Faider by someone else: a plain C library built against <code>sdk/include/faider/modifier.h</code>, which is MIT-licensed, so an extension can use any licence. Put it in <code>%APPDATA%\Faider-next\Extensions</code>; Faider checks it in a separate process before loading it, then it appears in the Plugins list. How to write one: <a href="https://github.com/whitedragonman/faider/blob/main/docs/SDK.md">SDK.md</a>.</p>
 </section>
-<section class="chapter" id="files"><header class="chapter-head"><span class="chapter-num">14</span><h2>Files</h2></header>
+<section class="chapter" id="files"><header class="chapter-head"><h2>Files</h2></header>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -1094,7 +898,7 @@
 </tbody>
 </table></div>
 </section>
-<section class="chapter" id="problems"><header class="chapter-head"><span class="chapter-num">15</span><h2>Problems</h2></header>
+<section class="chapter" id="problems"><header class="chapter-head"><h2>Problems</h2></header>
 <details class="trouble" id="no-sound-reaches-obs"><summary>No sound reaches OBS</summary><div class="trouble-body">
 <p>Check a mix in Faider has <em>CABLE Input</em> as its <strong>Device</strong> and its meter moves, OBS's source is <em>CABLE Output</em>, and both run at 48 kHz.</p>
 </div></details><details class="trouble" id="sound-plays-twice-on-the-stream"><summary>Sound plays twice on the stream</summary><div class="trouble-body">
@@ -1125,7 +929,6 @@
     // (a part of the language's template, copied node for node: nothing is read back in as HTML)
     const part = name => tpl.content.querySelector('[data-part="' + name + '"]').cloneNode(true).childNodes;
     chrome = hero.chrome;
-    $('hero-eyebrow').textContent = hero.title;
     $('hero-em').textContent = hero.title;
     $('hero-intro').replaceChildren (...part ('intro'));
     $('hero-version').textContent = hero.version;
@@ -1261,7 +1064,7 @@
     const el = target(), name = viewFor(el);
     const swap = () => {
       views.forEach(v => { v.hidden = v.dataset.view !== name; });
-      document.querySelectorAll('.bar [data-for]').forEach(a => a.toggleAttribute('aria-current', a.dataset.for === name && name !== 'home'));
+      document.querySelectorAll('.bar [data-for]').forEach(a => a.toggleAttribute('aria-current', a.dataset.for === name));
       document.title = titles[name];
       document.documentElement.lang = name === 'manual' ? (document.getElementById('lang').value || 'en') : 'en';
       if (el && el.id !== 'manual' && el.id !== 'credits') { if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView({ behavior: 'instant', block: 'start' }); }

@@ -3,6 +3,7 @@
 #include "Check.h"
 #include "faider/engine/Players.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <map>
@@ -26,9 +27,23 @@ struct Fake : AudioReader {
     double seconds() const override { return 0.0; }
 };
 
+// "saw:<frames>": each sample is its own place in the file, so what's heard says where the tape is
+// and how fast it moves.
+struct Saw : AudioReader {
+    uint32_t at = 0, size;
+    explicit Saw(uint32_t frames) : size(frames) {}
+    uint32_t read(float* l, float* r, uint32_t frames) override {
+        const uint32_t n = std::min(frames, size - at);
+        for (uint32_t i = 0; i < n; ++i) l[i] = r[i] = static_cast<float>(at++) / 65536.0f;
+        return n;
+    }
+    double seconds() const override { return 0.0; }
+};
+
 std::unique_ptr<AudioReader> open(const std::string& path, double, std::string& error) {
     float v = 0;
     unsigned frames = 0;
+    if (sscanf_s(path.c_str(), "saw:%u", &frames) == 1) return std::make_unique<Saw>(frames);
     if (sscanf_s(path.c_str(), "file:%f:%u", &v, &frames) != 2) {
         error = "not found";
         return nullptr;
@@ -174,6 +189,7 @@ void padOptions() {
 
 void tape() {
     TapePlayer t(open, 48000.0);
+    t.setSpin(0.0, 0.0);  // (at once: what's checked here is what plays; the spin is below)
     t.add("file:0.1:1000");
     t.add("missing");
     t.add("file:0.2:1000");
@@ -226,11 +242,67 @@ void tape() {
     CHECK(b.l[0] == 0.0f);
 }
 
+// Play runs the tape up to speed, pause slows it to a stop.
+void tapeSpin() {
+    TapePlayer t(open, 48000.0);
+    t.add("saw:300000");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::vector<float> heard;
+    auto listen = [&](double seconds) {
+        heard.clear();
+        for (int i = 0; i < static_cast<int>(seconds * 48000.0) / 64; ++i) {
+            Block b(64);
+            t.read(b.ch, 2, 64);
+            heard.insert(heard.end(), b.l.begin(), b.l.end());
+        }
+    };
+    auto speedAt = [&](double seconds) {  // (over the 480 frames from there)
+        const size_t i = static_cast<size_t>(seconds * 48000.0);
+        return (heard[i + 480] - heard[i]) * 65536.0f / 480.0f;
+    };
+    t.play(true);
+    CHECK(t.speed() == 0.0f);
+    listen(0.7);
+    CHECK(std::fabs(speedAt(0.3) - 0.5f) < 0.03f && std::fabs(speedAt(0.45) - 0.75f) < 0.03f);
+    CHECK(t.speed() == 1.0f && std::fabs(t.position() - 0.4) < 0.01);
+    bool exact = true;  // (at speed: each sample as it was decoded)
+    for (size_t i = heard.size() - 1000; i < heard.size(); ++i) exact = exact && (heard[i] - heard[i - 1]) * 65536.0f == 1.0f;
+    CHECK(exact);
+
+    t.play(false);
+    CHECK(!t.playing() && t.speed() == 1.0f);
+    listen(1.0);
+    CHECK(std::fabs(speedAt(0.2) - 0.75f) < 0.03f && std::fabs(speedAt(0.4) - 0.5f) < 0.03f);
+    CHECK(t.speed() == 0.0f && heard.back() == 0.0f && std::fabs(t.position() - 0.8) < 0.01);
+    float step = 0.0f;  // (no click on the way down)
+    for (size_t i = 1; i < heard.size(); ++i) step = std::max(step, std::fabs(heard[i] - heard[i - 1]));
+    CHECK(step < 0.001f);
+    const double stopped = t.position();
+    listen(0.1);
+    CHECK(t.position() == stopped && *std::max_element(heard.begin(), heard.end()) == 0.0f);
+
+    // Pressed again on the way: on from the speed it has.
+    t.play(true);
+    listen(0.3);
+    t.play(false);
+    listen(0.2);
+    const float slow = t.speed();
+    CHECK(std::fabs(slow - 0.25f) < 0.02f);
+    t.play(true);
+    listen(0.064);
+    CHECK(t.speed() > slow && t.speed() < 0.4f);
+    // Clear: stopped at once, there's no tape left to slow down.
+    t.clear();
+    listen(0.01);
+    CHECK(t.speed() == 0.0f);
+}
+
 }  // namespace
 
 int main() {
     pads();
     padOptions();
     tape();
+    tapeSpin();
     return finish("PlayersTest");
 }

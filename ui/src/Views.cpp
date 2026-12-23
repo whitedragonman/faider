@@ -1354,8 +1354,10 @@ TapeView::~TapeView() {
 void TapeView::timerCallback() {
     if (!isShowing()) return;  // (a page not on screen isn't read again: some reads are slow)
     if (++ticks_ % 8 == 0) refresh();
-    if (playing_) {
-        reel_ = std::fmod(reel_ + 0.11f, MathConstants<float>::twoPi);
+    if (speed_ > 0.0f) {
+        reel_ = std::fmod(reel_ + 0.11f * speed_, MathConstants<float>::twoPi);
+        const float tick = static_cast<float>(getTimerInterval()) / 1000.0f;
+        speed_ = jlimit(0.0f, 1.0f, speed_ + (playing_ ? tick / static_cast<float>(engine::TapePlayer::kSpinUp) : -tick / static_cast<float>(engine::TapePlayer::kSpinDown)));
         repaint(window_);
     }
 }
@@ -1373,6 +1375,7 @@ void TapeView::refresh() {
 void TapeView::show(const Json& t) {
     const Json list = t.value("playlist", Json::array());
     playing_ = t.value("playing", false);
+    speed_ = t.value("speed", playing_ ? 1.0f : 0.0f);
     current_ = t.value("current", -1);
     count_ = list.size();
     position_ = t.value("position", 0.0);

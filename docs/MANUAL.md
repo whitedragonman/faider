@@ -177,7 +177,7 @@ Plugins, pan, solo, recording and adding are in Pro.
 | Pads | 64 pads, each with a sound file, played from the desk, a hotkey or MIDI |
 | Tape | A gapless playlist of any files Windows can play |
 
-**Tape** looks like a cassette deck: the track playing is on the cassette's label, the reels turn while it plays, the counter shows how far into the track it is, and the playlist is on the card below. The keys are **Add files** (eject), **Play**, **Pause**, **Next** and **Clear**.
+**Tape** looks like a cassette deck: the track playing is on the cassette's label, the reels turn as fast as it plays, the counter shows how far into the track it is, and the playlist is on the card below. The keys are **Add files** (eject), **Play**, **Pause**, **Next** and **Clear**. **Play** runs the tape up to speed and **Pause** slows it to a stop, the pitch rising and falling with it.
 
 Pads and Tape open their controls with **Open...** in their strip's **Source**, each in a window of its own: it stays open beside a game or OBS, opens where it was last, and closes when the source is removed.
 

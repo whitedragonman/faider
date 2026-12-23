@@ -9,7 +9,8 @@
 //
 // Tape: a playlist, streamed by a decoder thread into a ring (about 2 s), one file straight after
 // the other (gapless). The audio thread plays from the ring; if the decoder falls behind it plays
-// silence rather than wait.
+// silence rather than wait. Play runs it up to speed and pause slows it to a stop, the pitch going
+// with it, as a tape machine does; at speed it plays what was decoded, sample for sample.
 
 #include "faider/engine/Engine.h"
 
@@ -111,6 +112,8 @@ private:
 };
 class TapePlayer : public SourcePort {
 public:
+    static constexpr double kSpinUp = 0.6, kSpinDown = 0.8;  // seconds, stopped to full speed and back
+
     TapePlayer(AudioOpener opener, double sampleRate);
     ~TapePlayer() override;
 
@@ -120,6 +123,8 @@ public:
     void play(bool playing) { playing_ = playing; }
     void next() { skip_ = true; }
     bool playing() const { return playing_.load(); }
+    float speed() const { return speed_.load(); }       // now: 0 stopped, 1 full speed
+    void setSpin(double up, double down) { spinUp_ = up, spinDown_ = down; }  // seconds (0: at once)
     std::vector<std::string> playlist() const;
     int current() const { return current_.load(); }     // the item being heard (-1: none)
     double position() const;                            // seconds into it
@@ -150,6 +155,10 @@ private:
     std::atomic<int> current_{-1};
     std::atomic<uint64_t> itemStart_{0};
     std::atomic<bool> playing_{false}, skip_{false}, stop_{false}, flush_{false};
+    std::atomic<double> spinUp_{kSpinUp}, spinDown_{kSpinDown};
+    std::atomic<float> speed_{0.0f};  // (written by the audio thread)
+    double between_ = 0.0;            // audio side: how far past the frame at tail_ it is (0 to 1)
+    uint64_t first_ = 0;              // audio side: the oldest frame that belongs to what's playing
     std::thread thread_;
 };
 

@@ -259,7 +259,7 @@ void TapePlayer::decoder() {
         }
         const uint64_t head = head_.load(std::memory_order_relaxed), tail = tail_.load(std::memory_order_acquire);
         const size_t room = capacity_ - static_cast<size_t>(head - tail);
-        if (room < 4096) {
+        if (room < 4096 + 1) {  // (the frame before the one heard is kept: read() draws its curve through it)
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
             continue;
         }
@@ -281,29 +281,72 @@ void TapePlayer::decoder() {
 void TapePlayer::read(float* const* ch, uint32_t numChannels, uint32_t frames) noexcept {
     if (flush_.load(std::memory_order_acquire)) {  // the decoder starts over: drop what's buffered
         tail_.store(head_.load(std::memory_order_acquire), std::memory_order_release);
+        first_ = tail_.load(std::memory_order_relaxed);
+        between_ = 0.0;
+        if (!playing_.load(std::memory_order_relaxed)) speed_.store(0.0f, std::memory_order_relaxed);
         marksWritten_.store(0);
         current_ = -1;
         flush_.store(false, std::memory_order_release);
         return;
     }
-    if (!playing_.load(std::memory_order_relaxed)) return;
-    const uint64_t tail = tail_.load(std::memory_order_relaxed), head = head_.load(std::memory_order_acquire);
-    const uint32_t n = static_cast<uint32_t>(std::min<uint64_t>(frames, head - tail));
-    for (uint32_t i = 0; i < n; ++i) {
-        const float* frame = ring_.data() + ((tail + i) % capacity_) * 2;
-        if (numChannels == 1) ch[0][i] = 0.5f * (frame[0] + frame[1]);
-        else {
-            ch[0][i] = frame[0];
-            ch[1][i] = frame[1];
+    const bool on = playing_.load(std::memory_order_relaxed);
+    float speed = speed_.load(std::memory_order_relaxed);
+    if (!on && speed <= 0.0f) return;
+    uint64_t tail = tail_.load(std::memory_order_relaxed);
+    const uint64_t head = head_.load(std::memory_order_acquire);
+    auto perFrame = [this](double seconds) { return seconds > 0.0 ? static_cast<float>(1.0 / (seconds * rate_)) : 1.0f; };
+    const float up = perFrame(spinUp_.load(std::memory_order_relaxed)), down = perFrame(spinDown_.load(std::memory_order_relaxed));
+    auto put = [&](uint32_t i, float l, float r) {
+        if (numChannels == 1) ch[0][i] = 0.5f * (l + r);
+        else ch[0][i] = l, ch[1][i] = r;
+    };
+    for (uint32_t i = 0; i < frames && tail < head;) {
+        if (on && speed >= 1.0f && between_ == 0.0) {  // at speed: the frames as they are
+            const uint32_t n = static_cast<uint32_t>(std::min<uint64_t>(frames - i, head - tail));
+            for (uint32_t k = 0; k < n; ++k) {
+                const float* frame = ring_.data() + ((tail + k) % capacity_) * 2;
+                put(i + k, frame[0], frame[1]);
+            }
+            i += n;
+            tail += n;
+            continue;
         }
+        speed = on ? std::min(1.0f, speed + up) : speed - down;
+        if (speed <= 0.0f) break;
+        // Between two frames: a curve through the four around it. Quieter as it nears a stop, as a
+        // tape's own level falls, so it ends in silence and not a click.
+        auto at = [&](int64_t offset, int side) {
+            const int64_t want = static_cast<int64_t>(tail) + offset;
+            const uint64_t k = static_cast<uint64_t>(std::clamp(want, static_cast<int64_t>(first_), static_cast<int64_t>(head) - 1));
+            return ring_[(k % capacity_) * 2 + static_cast<size_t>(side)];
+        };
+        const float t = static_cast<float>(between_), gain = std::min(1.0f, speed * 4.0f);
+        float out[2];
+        for (int side = 0; side < 2; ++side) {
+            const float a = at(-1, side), b = at(0, side), c = at(1, side), d = at(2, side);
+            out[side] = gain * (b + 0.5f * t * (c - a + t * (2.0f * a - 5.0f * b + 4.0f * c - d + t * (3.0f * (b - c) + d - a))));
+        }
+        put(i++, out[0], out[1]);
+        // At full speed but between frames: a hair faster until it's on one, then the frames as they are.
+        double step = speed;
+        if (on && speed >= 1.0f && between_ > 0.0) step += std::min(1.0 - between_, 1.0 / 512.0);
+        between_ += step;
+        while (between_ >= 1.0 - 1e-9) {
+            between_ -= 1.0;
+            ++tail;
+        }
+        if (between_ < 1e-9) between_ = 0.0;
+        tail = std::min(tail, head);
     }
-    tail_.store(tail + n, std::memory_order_release);
+    if (speed < 0.0f || (!on && tail >= head)) speed = 0.0f;
+    speed_.store(speed, std::memory_order_relaxed);
+    tail_.store(tail, std::memory_order_release);
     // Which item is being heard: the last mark at or before what's been played.
     const uint32_t marks = marksWritten_.load(std::memory_order_acquire);
     for (uint32_t k = marks > marks_.size() ? marks - static_cast<uint32_t>(marks_.size()) : 0; k < marks; ++k) {
         const Mark& m = marks_[k % marks_.size()];
-        if (m.at.load() <= tail + n && m.item.load() != current_.load()) {
-            if (k + 1 == marks || marks_[(k + 1) % marks_.size()].at.load() > tail + n) {
+        if (m.at.load() <= tail && m.item.load() != current_.load()) {
+            if (k + 1 == marks || marks_[(k + 1) % marks_.size()].at.load() > tail) {
                 current_ = m.item.load();
                 itemStart_ = m.at.load();
             }

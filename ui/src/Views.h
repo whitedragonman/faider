@@ -568,7 +568,7 @@ private:
 };
 
 // Tape: one Tape source's playlist and its transport (it opens from the source on the desk), drawn
-// as a cassette deck: the cassette behind its window (reels turning while it plays, the tape moving
+// as a cassette deck: the cassette behind its window (reels turning at the speed it plays, the tape moving
 // from one reel to the other along the playlist, the track on its label), a counter and a lamp, piano
 // keys (eject adds files, play, pause, next, clear), and the playlist on the cassette's card.
 class TapeView : public juce::Component, private juce::ChangeListener, private juce::Timer {
@@ -581,7 +581,7 @@ public:
     juce::Button& playButton() { return play_; }
     size_t items() const { return items_.size(); }
     uint32_t node() const { return node_; }
-    // For checks and pictures: shown as if the tape said this ({"playlist","playing","current","position"}).
+    // For checks and pictures: shown as if the tape said this ({"playlist","playing","speed","current","position"}).
     void show(const Json& tape);
 
 private:
@@ -606,6 +606,7 @@ private:
     size_t count_ = 0;
     double position_ = 0.0;
     float reel_ = 0.0f;  // the reels' turn (radians)
+    float speed_ = 0.0f;  // the tape's, 0 to 1 (between two readings, run on as the player does)
     juce::String label_;  // on the cassette: the track heard
     juce::Rectangle<int> window_, counter_, lamp_, card_;
 };

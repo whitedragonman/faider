@@ -101,13 +101,13 @@ void players(const std::string& path) {
     CHECK(c.handle(Json{{"cmd", "tapePlay"}, {"node", 2}})["ok"] == true);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));  // (the decoder fills its ring)
     peak = 0.0f;
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < 60; ++i) {  // (0.64 s: it runs up to speed first)
         e.process(512);
         peak = std::max(peak, e.level(graph::NodeId{11}));
     }
     Json status = c.handle(Json{{"cmd", "tape"}, {"node", 2}});
     std::printf("tape level %.3f, item %d at %.2f s\n", peak, status["current"].get<int>(), status["position"].get<double>());
-    CHECK(peak > 0.4f && status["current"] == 0 && status["position"].get<double>() > 0.1);
+    CHECK(peak > 0.4f && status["current"] == 0 && status["position"].get<double>() > 0.1 && status["speed"] == 1.0);
 
     // Instant replay of the tape channel, as pad 8's sound.
     char temp[MAX_PATH];

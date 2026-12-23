@@ -10,6 +10,15 @@ control protocol; the protocol's own number (`"protocol"`) says when it has chan
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+### Added
+- Tape: **Play** runs it up to speed and **Pause** slows it to a stop, the pitch and the reels going
+  with it.
+
+### Changed
+- The website and manual have the application's look: its colours, typeface, strips and lines.
+
 ## [0.2.0] - 2026-12-23
 
 ### Changed
