@@ -5,6 +5,7 @@
 #include "Hotkeys.h"
 #include "Language.h"
 #include "Settings.h"
+#include "Tuning.h"
 #include "faider/Version.h"
 #include "faider/windows/AudioBoost.h"
 
@@ -89,7 +90,7 @@ const std::vector<std::pair<const char*, const char*>>& colours::palette() {
 
 namespace {
 const std::pair<const char*, const char*> kTips[] = {
-    {"mixer", NEEDS_TRANS("Ctrl+K finds any setting, scene or macro. Ctrl+Z undoes, Ctrl+L maps MIDI.")},
+    {"mixer", NEEDS_TRANS("%1 finds any setting, scene or strip. %2 undoes, %3 maps MIDI.")},
     {"general", NEEDS_TRANS("Boost helps Windows devices that crackle. It needs Faider installed for all users.")},
     {"preflight", NEEDS_TRANS("Each problem found has a button that fixes it.")},
     {"audio", NEEDS_TRANS("The clock runs the audio. ASIO gives the lowest latency.")},
@@ -102,7 +103,8 @@ const std::pair<const char*, const char*> kTips[] = {
 
 String tips::text(const String& page) {
     for (const auto& [id, text] : kTips)
-        if (page == id) return TRANS(text);
+        if (page == id)
+            return TRANS(text).replace("%1", ownkeys::text(ownkeys::Find)).replace("%2", ownkeys::text(ownkeys::Undo)).replace("%3", ownkeys::text(ownkeys::Map));
     return {};
 }
 
@@ -167,6 +169,17 @@ void TipBar::paint(Graphics& g) {
     g.fillRoundedRectangle(box, 5.0f);
     g.setColour(colours::accent);
     g.fillRoundedRectangle(box.withWidth(4.0f), 2.0f);
+}
+
+void askText(const String& title, const String& now, std::function<void(const String&)> then) {
+    auto* w = new AlertWindow(title, {}, MessageBoxIconType::NoIcon);
+    w->addTextEditor("text", now);
+    w->addButton(TRANS("OK"), 1, KeyPress(KeyPress::returnKey));
+    w->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey));
+    w->enterModalState(true, ModalCallbackFunction::create([w, then = std::move(then)](int ok) {
+        const String said = w->getTextEditorContents("text").trim();
+        if (ok && said.isNotEmpty()) then(said);
+    }), true);
 }
 
 void ask(Component* owner, const String& question, const String& yes, std::function<void()> then) {
@@ -271,6 +284,13 @@ void Look::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float pos, 
     g.fillRect(r.withSizeKeepingCentre(r.getWidth(), 3.0f));
 }
 
+void Look::drawCallOutBoxBackground(CallOutBox&, Graphics& g, const Path& outline, Image&) {
+    g.setColour(colours::panel);
+    g.fillPath(outline);
+    g.setColour(colours::line);
+    g.strokePath(outline, PathStrokeType(1.0f));
+}
+
 // ---------------------------------------------------------------- LedMeter
 
 void LedMeter::setLevel(float gain) {
@@ -281,13 +301,14 @@ void LedMeter::setLevel(float gain) {
 
 void LedMeter::paint(Graphics& g) {
     constexpr int kLeds = 16;
+    const float yellow = static_cast<float>(tuning::get(Tune::MeterYellow)), red = static_cast<float>(tuning::get(Tune::MeterRed));
     const float db = toDb(level_);
     const auto b = getLocalBounds().toFloat().reduced(1.0f);
     const float step = b.getHeight() / kLeds, d = std::min(b.getWidth(), step) * 0.8f;
     for (int i = 0; i < kLeds; ++i) {
         // LED i (from the bottom) stands for -48 dB .. 0 dB.
         const float at = -48.0f + 48.0f * static_cast<float>(i + 1) / kLeds;
-        const Colour c = at > -6.0f ? colours::hot : at > -18.0f ? colours::warn : colours::good;
+        const Colour c = at > red ? colours::hot : at > yellow ? colours::warn : colours::good;
         const bool lit = db >= at - 48.0f / kLeds;
         g.setColour(lit ? c : c.withAlpha(0.13f));
         g.fillEllipse(b.getCentreX() - d * 0.5f, b.getBottom() - step * static_cast<float>(i + 1) + (step - d) * 0.5f, d, d);
@@ -313,11 +334,12 @@ void StripMeter::setLevels(float left, float right, bool stereo) {
     bool changed = stereo != stereo_;
     stereo_ = stereo;
     const float in[2] = {left, right};
+    const auto hold = static_cast<uint32>(tuning::get(Tune::MeterHold) * 1000.0);
     for (int i = 0; i < 2; ++i) {
         const float db = toDb(in[i]);
         changed |= std::fabs(in[i] - level_[i]) >= 1.0e-4f;
         level_[i] = in[i];
-        if (db >= holdDb_[i] || now - holdAt_[i] > 1500) {  // (a new peak, or the old one held long enough)
+        if (db >= holdDb_[i] || now - holdAt_[i] > hold) {  // (a new peak, or the old one held long enough)
             changed |= holdDb_[i] != db;
             holdDb_[i] = db;
             holdAt_[i] = now;
@@ -345,10 +367,11 @@ void StripMeter::paint(Graphics& g) {
     const auto scale = b;
     const int sides = stereo_ ? 2 : 1;
     const int barWidth = stereo_ ? 9 : 21;
+    const float red = static_cast<float>(tuning::get(Tune::MeterRed)), yellow = std::min(red, static_cast<float>(tuning::get(Tune::MeterYellow)));
     const struct {
         float from, to;
         Colour colour;
-    } zones[] = {{-60.0f, -18.0f, colours::good}, {-18.0f, -6.0f, colours::warn}, {-6.0f, 0.0f, colours::hot}};
+    } zones[] = {{-60.0f, yellow, colours::good}, {yellow, red, colours::warn}, {red, 0.0f, colours::hot}};
     for (int i = 0; i < sides; ++i) {
         const auto bar = bars.withX(bars.getX() + i * (barWidth + 3)).withWidth(barWidth).toFloat();
         const auto light = lights.withX(bars.getX() + i * (barWidth + 3)).withWidth(barWidth).toFloat().reduced(0.0f, 1.0f);
@@ -367,7 +390,7 @@ void StripMeter::paint(Graphics& g) {
         }
         // The peak held.
         if (holdDb_[i] > -60.0f) {
-            const Colour c = holdDb_[i] > -6.0f ? colours::hot : holdDb_[i] > -18.0f ? colours::warn : colours::good;
+            const Colour c = holdDb_[i] > red ? colours::hot : holdDb_[i] > yellow ? colours::warn : colours::good;
             g.setColour(c.brighter(0.3f));
             g.fillRect(bar.getX(), y(holdDb_[i]) - 1.0f, bar.getWidth(), 2.0f);
         }
@@ -751,8 +774,17 @@ struct MidiView::Row : Component {
 };
 
 namespace {
-const char* const kMidiActions[] = {"fader", "pan", "mute", "bypass", "param", "pad"};
-enum { kFader, kPan, kMute, kBypass, kParam, kPad };
+const char* const kMidiActions[] = {"fader", "pan", "mute", "bypass", "param", "pad", "solo", "record", "send", "scene", "tape", "tapeNext"};
+enum { kFader, kPan, kMute, kBypass, kParam, kPad, kSolo, kRecord, kSend, kScene, kTapePlay, kTapeNext };
+bool midiOnTape(int a) { return a == kTapePlay || a == kTapeNext; }
+// What a MIDI action works on: a strip, a Pads or a Tape source (a scene isn't a node).
+bool midiFits(int a, const Json& n) {
+    const bool source = n["kind"] == "source";
+    if (a == kPad) return source && n.value("device", "") == "pads";
+    if (midiOnTape(a)) return source && n.value("device", "") == "tape";
+    if (a == kSend) return n["kind"] == "channel" || n["kind"] == "bus";
+    return !source && !(a == kSolo && n["kind"] == "output");
+}
 
 String midiSourceText(const Json& s) {
     return (s.value("kind", "cc") == "note" ? TRANS("Note") : String("CC")) + " " + String(s.value("number", 0)) +
@@ -762,7 +794,8 @@ String midiSourceText(const Json& s) {
 }  // namespace
 
 MidiView::MidiView(Model& model) : model_(model) {
-    action_.addItemList({TRANS("Fader"), TRANS("Pan"), TRANS("Mute"), TRANS("Plugin in/out"), TRANS("Parameter"), TRANS("Pad")}, 1);
+    action_.addItemList({TRANS("Fader"), TRANS("Pan"), TRANS("Mute"), TRANS("Plugin in/out"), TRANS("Parameter"), TRANS("Pad"), TRANS("Solo"), TRANS("Record"),
+                         TRANS("Mix level"), TRANS("Scene"), TRANS("Tape: play, pause"), TRANS("Tape: next")}, 1);
     action_.setSelectedId(1, dontSendNotification);
     node_.setTextWhenNothingSelected(TRANS("Strip..."));
     slot_.setTextWhenNothingSelected(TRANS("Plugin..."));
@@ -773,11 +806,15 @@ MidiView::MidiView(Model& model) : model_(model) {
     learn_.onClick = [this] {
         if (learning_) return cancelLearn();  // (Learn again: cancelled)
         const int n = node_.getSelectedItemIndex(), a = std::max(0, action_.getSelectedItemIndex());
-        if (n < 0) return model_.report((a == kPad ? TRANS("choose a Pads source") : TRANS("choose a strip")).toStdString());
-        Json target = {{"action", kMidiActions[a]}, {"node", nodeIds_[static_cast<size_t>(n)]}};
+        if (n < 0)
+            return model_.report((a == kPad ? TRANS("choose a Pads source") : midiOnTape(a) ? TRANS("choose a Tape source") : a == kScene ? TRANS("choose a scene") : TRANS("choose a strip")).toStdString());
+        Json target = {{"action", kMidiActions[a]}};
+        if (a == kScene) target["scene"] = sceneNames_[static_cast<size_t>(n)];
+        else target["node"] = nodeIds_[static_cast<size_t>(n)];
         if (a == kBypass || a == kParam) target["slot"] = std::max(0, slot_.getSelectedItemIndex());
-        if (a == kParam || a == kPad) {
-            if (param_.getSelectedItemIndex() < 0) return model_.report((a == kPad ? TRANS("choose a pad") : TRANS("choose a parameter")).toStdString());
+        if (a == kParam || a == kPad || a == kSend) {
+            if (param_.getSelectedItemIndex() < 0)
+                return model_.report((a == kPad ? TRANS("choose a pad") : a == kSend ? TRANS("choose a mix") : TRANS("choose a parameter")).toStdString());
             target["param"] = paramIds_[static_cast<size_t>(param_.getSelectedItemIndex())];
         }
         model_.run(Json{{"cmd", "midiLearn"}, {"target", target}});
@@ -785,7 +822,7 @@ MidiView::MidiView(Model& model) : model_(model) {
         refresh();
     };
     clear_.onClick = [this] { clearAll(); };
-    map_.setTooltip("Ctrl+L");
+    map_.setTooltip(ownkeys::text(ownkeys::Map));
     map_.onClick = [this] {
         if (onMap) onMap();
     };
@@ -838,24 +875,33 @@ void MidiView::clearAll(bool ask) {
 
 void MidiView::fillTargets() {
     const int was = node_.getSelectedItemIndex();
-    const bool pads = action_.getSelectedItemIndex() == kPad;
+    const int a = std::max(0, action_.getSelectedItemIndex());
     const auto before = nodeIds_;
+    const auto scenesBefore = sceneNames_;
     node_.clear(dontSendNotification);
     nodeIds_.clear();
-    for (const Json& n : model_.graph()["nodes"])
-        if (pads ? n["kind"] == "source" && n.value("device", "") == "pads" : n["kind"] != "source") {
-            nodeIds_.push_back(n["id"]);
-            node_.addItem(str(n, "name"), static_cast<int>(nodeIds_.size()));
+    sceneNames_.clear();
+    if (a == kScene) {
+        for (const Json& s : model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array())) {
+            sceneNames_.push_back(s);
+            node_.addItem(String::fromUTF8(sceneNames_.back().c_str()), static_cast<int>(sceneNames_.size()));
         }
-    node_.setTextWhenNothingSelected(pads ? TRANS("Pads...") : TRANS("Strip..."));
-    if (was >= 0 && nodeIds_ == before && was < static_cast<int>(nodeIds_.size())) node_.setSelectedItemIndex(was, dontSendNotification);
-    else if (pads && nodeIds_.size() == 1) node_.setSelectedItemIndex(0, dontSendNotification);
+    } else {
+        for (const Json& n : model_.graph()["nodes"])
+            if (midiFits(a, n)) {
+                nodeIds_.push_back(n["id"]);
+                node_.addItem(str(n, "name"), static_cast<int>(nodeIds_.size()));
+            }
+    }
+    node_.setTextWhenNothingSelected(a == kPad ? TRANS("Pads...") : midiOnTape(a) ? TRANS("Tape...") : a == kScene ? TRANS("Scene...") : TRANS("Strip..."));
+    if (was >= 0 && nodeIds_ == before && sceneNames_ == scenesBefore && was < node_.getNumItems()) node_.setSelectedItemIndex(was, dontSendNotification);
+    else if ((a == kPad || midiOnTape(a)) && nodeIds_.size() == 1) node_.setSelectedItemIndex(0, dontSendNotification);
     fillSlots();
 }
 
 void MidiView::fillSlots() {
     const int a = action_.getSelectedItemIndex();
-    const bool needsSlot = a == kBypass || a == kParam, needsParam = a == kParam || a == kPad;
+    const bool needsSlot = a == kBypass || a == kParam, needsParam = a == kParam || a == kPad || a == kSend;
     slot_.setVisible(needsSlot);
     param_.setVisible(needsParam);
     const int n = node_.getSelectedItemIndex(), wasSlot = slot_.getSelectedItemIndex(), wasParam = param_.getSelectedItemIndex();
@@ -871,8 +917,19 @@ void MidiView::fillSlots() {
         if (wasParam >= 0 && wasParam < 64) param_.setSelectedItemIndex(wasParam, dontSendNotification);
         return;
     }
+    if (a == kSend) {  // (the mixes it can go to)
+        param_.setTextWhenNothingSelected(TRANS("Mix..."));
+        for (const char* kind : {"bus", "output"})
+            for (const Json& m : model_.nodes(kind))
+                if (n < 0 || m["id"].get<uint32_t>() != nodeIds_[static_cast<size_t>(n)]) {
+                    paramIds_.push_back(m["id"]);
+                    param_.addItem(str(m, "name"), static_cast<int>(paramIds_.size()));
+                }
+        if (wasParam >= 0 && wasParam < param_.getNumItems()) param_.setSelectedItemIndex(wasParam, dontSendNotification);
+        return;
+    }
     param_.setTextWhenNothingSelected(TRANS("Parameter..."));
-    if (n < 0) return;
+    if (n < 0 || a == kScene) return;
     const Json slots = model_.stack(nodeIds_[static_cast<size_t>(n)]).value("slots", Json::array());
     int item = 1;
     for (const Json& s : slots) slot_.addItem(str(s, "name"), item++);
@@ -947,11 +1004,14 @@ void MidiView::refresh() {
             const Json& m = list[i];
             auto row = std::make_unique<Row>();
             const Json t = m.value("target", Json::object());
-            String target = TRANS(str(t, "action")) + ": ";
+            const auto which = std::find(std::begin(kMidiActions), std::end(kMidiActions), t.value("action", std::string()));
+            String target = action_.getItemText(static_cast<int>(which - std::begin(kMidiActions))) + ": " + str(t, "scene");
             if (auto n = model_.node(t.value("node", 0u))) target += str(*n, "name");
             if (t.contains("slot")) target += ", " + TRANS("plugin %1").replace("%1", String(t.value("slot", 0) + 1));
             if (t.value("action", std::string()) == "pad") target += ", " + TRANS("Pad %1").replace("%1", String(t.value("param", 0) + 1));
-            else if (t.contains("param")) target += ", " + TRANS("parameter %1").replace("%1", String(t["param"].get<int>()));
+            else if (t.value("action", std::string()) == "send") {
+                if (auto mix = model_.node(t.value("param", 0u))) target += ", " + str(*mix, "name");
+            } else if (t.contains("param")) target += ", " + TRANS("parameter %1").replace("%1", String(t["param"].get<int>()));
             row->text.setText(midiSourceText(m["source"]) + "  ->  " + target, dontSendNotification);
             row->remove.onClick = [this, i] {
                 model_.run(Json{{"cmd", "midiUnmap"}, {"index", i}});
@@ -1307,6 +1367,30 @@ void screw(Graphics& g, float x, float y, float r) {
 }
 }  // namespace
 
+// A line of the playlist.
+struct TapeView::Item : Component {
+    TapeView& tape;
+    size_t place;
+    String text;
+    bool now = false;
+    Item(TapeView& t, size_t i) : tape(t), place(i) {}
+    void paint(Graphics& g) override {
+        if (isMouseOver()) g.fillAll(kInk.withAlpha(0.07f));
+        g.setColour(now ? kRed : kInk);
+        g.setFont(FontOptions(14.0f, now ? Font::bold : Font::plain));
+        g.drawText(text, getLocalBounds().reduced(4, 0), Justification::centredLeft);
+    }
+    void mouseEnter(const MouseEvent&) override { repaint(); }
+    void mouseExit(const MouseEvent&) override { repaint(); }
+    void mouseDown(const MouseEvent& e) override {
+        if (e.mods.isPopupMenu()) tape.showItemMenu(place);
+    }
+    void mouseDoubleClick(const MouseEvent& e) override {
+        // (this line may be gone by the time it's played)
+        if (!e.mods.isPopupMenu()) MessageManager::callAsync([t = SafePointer<TapeView>(&tape), i = place] { if (t) t->playItem(i); });
+    }
+};
+
 TapeView::TapeView(Model& model, uint32_t source) : model_(model), node_(source), keys_(std::make_unique<DeckKeys>()) {
     titleOf(model_, node_, title_);
     title_.setColour(Label::textColourId, Colour(0xffcfd2d7));
@@ -1341,6 +1425,27 @@ TapeView::TapeView(Model& model, uint32_t source) : model_(model), node_(source)
     warning_.setJustificationType(Justification::topLeft);
     addAndMakeVisible(title_);
     addAndMakeVisible(warning_);
+    upLabel_.setText(TRANS("Start time"), dontSendNotification);
+    downLabel_.setText(TRANS("Stop time"), dontSendNotification);
+    for (Label* l : {&upLabel_, &downLabel_}) {
+        l->setColour(Label::textColourId, Colour(0xffcfd2d7));
+        addAndMakeVisible(l);
+    }
+    for (Slider* s : {&up_, &down_}) {
+        s->setSliderStyle(Slider::LinearHorizontal);
+        s->setTextBoxStyle(Slider::TextBoxRight, false, 56, 22);
+        s->setRange(0.0, engine::TapePlayer::kSpinMax, 0.1);
+        s->setSkewFactorFromMidPoint(2.0);
+        s->setTextValueSuffix(" s");
+        s->onValueChange = [this] { sendOptions(); };
+        addAndMakeVisible(s);
+    }
+    up_.setDoubleClickReturnValue(true, engine::TapePlayer::kSpinUp);
+    down_.setDoubleClickReturnValue(true, engine::TapePlayer::kSpinDown);
+    loop_.setButtonText(TRANS("Loop"));
+    loop_.setColour(ToggleButton::textColourId, Colour(0xffcfd2d7));
+    loop_.onClick = [this] { sendOptions(); };
+    addAndMakeVisible(loop_);
     model_.addChangeListener(this);
     refresh();
     startTimer(33);
@@ -1351,20 +1456,61 @@ TapeView::~TapeView() {
     for (Button* b : {&add_, &play_, &pause_, &next_, &clear_}) b->setLookAndFeel(nullptr);
 }
 
+void TapeView::sendOptions() {
+    model_.run(Json{{"cmd", "tapeOptions"}, {"node", node()}, {"up", up_.getValue()}, {"down", down_.getValue()}, {"loop", loop_.getToggleState()}});
+}
+
+void TapeView::playItem(size_t i) {
+    model_.run(Json{{"cmd", "tapeGo"}, {"node", node()}, {"item", i}});
+    refresh();
+}
+
+void TapeView::moveItem(size_t i, int by) {
+    model_.run(Json{{"cmd", "tapeMove"}, {"node", node()}, {"item", i}, {"to", static_cast<size_t>(std::max(0, static_cast<int>(i) + by))}});
+    refresh();
+}
+
+void TapeView::removeItem(size_t i) {
+    model_.run(Json{{"cmd", "tapeRemove"}, {"node", node()}, {"item", i}});
+    refresh();
+}
+
+void TapeView::showItemMenu(size_t i) {
+    PopupMenu m;
+    m.addItem(1, TRANS("Play"));
+    m.addItem(2, TRANS("Move up"), i > 0);
+    m.addItem(3, TRANS("Move down"), i + 1 < items_.size());
+    m.addSeparator();
+    m.addItem(4, TRANS("Remove"));
+    m.showMenuAsync(PopupMenu::Options(), [self = SafePointer<TapeView>(this), i](int r) {
+        if (!self) return;
+        if (r == 1) self->playItem(i);
+        if (r == 2 || r == 3) self->moveItem(i, r == 2 ? -1 : 1);
+        if (r == 4) self->removeItem(i);
+    });
+}
+
+void TapeView::mouseWheelMove(const MouseEvent&, const MouseWheelDetails& w) {
+    first_ += w.deltaY > 0.0f ? -1 : w.deltaY < 0.0f ? 1 : 0;
+    layOutItems();
+}
+
 void TapeView::timerCallback() {
     if (!isShowing()) return;  // (a page not on screen isn't read again: some reads are slow)
     if (++ticks_ % 8 == 0) refresh();
     if (speed_ > 0.0f) {
         reel_ = std::fmod(reel_ + 0.11f * speed_, MathConstants<float>::twoPi);
         const float tick = static_cast<float>(getTimerInterval()) / 1000.0f;
-        speed_ = jlimit(0.0f, 1.0f, speed_ + (playing_ ? tick / static_cast<float>(engine::TapePlayer::kSpinUp) : -tick / static_cast<float>(engine::TapePlayer::kSpinDown)));
+        const double takes = playing_ ? up_.getValue() : down_.getValue();
+        const float by = takes > 0.0 ? tick / static_cast<float>(takes) : 1.0f;
+        speed_ = jlimit(0.0f, 1.0f, speed_ + (playing_ ? by : -by));
         repaint(window_);
     }
 }
 
 void TapeView::refresh() {
     const bool there = model_.node(node_).has_value();
-    for (Button* b : {&add_, &play_, &pause_, &next_, &clear_}) b->setEnabled(there);
+    for (Component* c : std::initializer_list<Component*>{&add_, &play_, &pause_, &next_, &clear_, &up_, &down_, &loop_}) c->setEnabled(there);
     if (!there) {
         show(Json{{"playlist", Json::array()}});
         return;
@@ -1376,8 +1522,13 @@ void TapeView::show(const Json& t) {
     const Json list = t.value("playlist", Json::array());
     playing_ = t.value("playing", false);
     speed_ = t.value("speed", playing_ ? 1.0f : 0.0f);
+    const int before = current_;
     current_ = t.value("current", -1);
     count_ = list.size();
+    const Json options = t.value("options", Json::object());
+    if (!up_.isMouseButtonDown()) up_.setValue(options.value("up", engine::TapePlayer::kSpinUp), dontSendNotification);
+    if (!down_.isMouseButtonDown()) down_.setValue(options.value("down", engine::TapePlayer::kSpinDown), dontSendNotification);
+    loop_.setToggleState(options.value("loop", false), dontSendNotification);
     position_ = t.value("position", 0.0);
     play_.setToggleState(playing_, dontSendNotification);
     pause_.setToggleState(!playing_ && current_ >= 0, dontSendNotification);
@@ -1390,14 +1541,15 @@ void TapeView::show(const Json& t) {
         shape_ = shape;
         items_.clear();
         for (size_t i = 0; i < list.size(); ++i) {
-            auto label = std::make_unique<Label>();
-            const bool now = static_cast<int>(i) == current_;
-            label->setText(String(static_cast<int>(i) + 1) + ".  " + File(String::fromUTF8(list[i].get<std::string>().c_str())).getFileName(),
-                           dontSendNotification);
-            label->setFont(FontOptions(14.0f, now ? Font::bold : Font::plain));
-            label->setColour(Label::textColourId, now ? kRed : kInk);
-            addAndMakeVisible(*label);
-            items_.push_back(std::move(label));
+            auto item = std::make_unique<Item>(*this, i);
+            item->now = static_cast<int>(i) == current_;
+            item->text = String(static_cast<int>(i) + 1) + ".  " + File(String::fromUTF8(list[i].get<std::string>().c_str())).getFileName();
+            addAndMakeVisible(*item);
+            items_.push_back(std::move(item));
+        }
+        if (current_ != before && current_ >= 0) {  // (another one playing: in sight)
+            if (current_ < first_) first_ = current_;
+            else if (current_ >= first_ + fit_) first_ = current_ - fit_ + 1;
         }
         resized();
     }
@@ -1422,13 +1574,31 @@ void TapeView::resized() {
     for (Button* x : {&add_, &play_, &pause_, &next_}) x->setBounds(keys.removeFromLeft(w));
     keys.removeFromLeft(24);  // (clear, apart from the transport)
     clear_.setBounds(keys);
-    b.removeFromTop(14);
-    card_ = b;
-    auto rows = card_.reduced(18, 10).withTrimmedLeft(16);
-    for (auto& l : items_) {
-        l->setVisible(rows.getHeight() >= 22);
-        l->setBounds(rows.removeFromTop(22));
+    b.removeFromTop(12);
+    auto options = b.removeFromTop(26);
+    loop_.setBounds(options.removeFromRight(90));
+    options.removeFromRight(12);
+    const int half = options.getWidth() / 2;
+    for (const auto& [label, slider] : {std::pair<Label*, Slider*>{&upLabel_, &up_}, {&downLabel_, &down_}}) {
+        auto side = options.removeFromLeft(half).withTrimmedRight(12);
+        label->setBounds(side.removeFromLeft(78));
+        slider->setBounds(side);
     }
+    b.removeFromTop(12);
+    card_ = b;
+    layOutItems();
+}
+
+void TapeView::layOutItems() {
+    auto rows = card_.reduced(18, 10).withTrimmedLeft(16);
+    fit_ = std::max(1, rows.getHeight() / 22);
+    first_ = jlimit(0, std::max(0, static_cast<int>(items_.size()) - fit_), first_);
+    for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
+        const bool shown = i >= first_ && i < first_ + fit_;
+        items_[static_cast<size_t>(i)]->setVisible(shown);
+        if (shown) items_[static_cast<size_t>(i)]->setBounds(rows.removeFromTop(22));
+    }
+    repaint(card_);
 }
 
 void TapeView::paintCassette(Graphics& g, Rectangle<float> w) const {
@@ -1578,6 +1748,11 @@ void TapeView::paint(Graphics& g) {
     for (float y = card.getY() + 10.0f + 22.0f; y < card.getBottom() - 4.0f; y += 22.0f) g.drawHorizontalLine(static_cast<int>(y), card.getX() + 10.0f, card.getRight() - 10.0f);
     g.setColour(kRed.withAlpha(0.5f));
     g.drawVerticalLine(roundToInt(card.getX() + 30.0f), card.getY() + 4.0f, card.getBottom() - 4.0f);
+    if (const auto all = static_cast<float>(items_.size()); all > static_cast<float>(fit_)) {  // (more than fits: where it is)
+        const auto track = card.reduced(5.0f, 10.0f).removeFromRight(4.0f);
+        g.setColour(kInk.withAlpha(0.35f));
+        g.fillRoundedRectangle(track.withHeight(track.getHeight() * static_cast<float>(fit_) / all).translated(0.0f, track.getHeight() * static_cast<float>(first_) / all), 2.0f);
+    }
 }
 
 // ---------------------------------------------------------------- AudioView
@@ -1901,11 +2076,27 @@ void AudioView::paint(Graphics& g) {
 // ---------------------------------------------------------------- HotkeysView
 
 namespace {
-const char* const kHotkeyActions[] = {"mute", "talk", "cut", "scene", "pad", "overlay", "mini", "replay"};
+const char* const kHotkeyActions[] = {"mute", "talk",     "cut",    "solo",      "scene", "pad",  "tape",
+                                      "tapeNext", "record", "recordAll", "undo",  "redo", "replay", "mini", "overlay"};
+bool hotkeyOnStrip(const std::string& a) { return a == "mute" || a == "talk" || a == "cut" || a == "solo" || a == "record"; }
+bool hotkeyOnTape(const std::string& a) { return a == "tape" || a == "tapeNext"; }
+bool hotkeyHasNode(const std::string& a) { return hotkeyOnStrip(a) || hotkeyOnTape(a) || a == "pad"; }
+bool hotkeyFits(const std::string& a, const Json& n) {
+    if (a == "pad") return n.value("device", "") == "pads";
+    if (hotkeyOnTape(a)) return n.value("device", "") == "tape";
+    return n["kind"] != "source" && !(a == "solo" && n["kind"] == "output");
+}
 String hotkeyActionName(const std::string& a) {
     if (a == "mute") return TRANS("Mute");
     if (a == "talk") return TRANS("Hold to talk");
     if (a == "cut") return TRANS("Hold to mute");
+    if (a == "solo") return TRANS("Solo");
+    if (a == "tape") return TRANS("Tape: play, pause");
+    if (a == "tapeNext") return TRANS("Tape: next");
+    if (a == "record") return TRANS("Record");
+    if (a == "recordAll") return TRANS("Record all");
+    if (a == "undo") return TRANS("Undo");
+    if (a == "redo") return TRANS("Redo");
     if (a == "scene") return TRANS("Scene");
     if (a == "pad") return TRANS("Pad");
     if (a == "overlay") return TRANS("Overlay");
@@ -1953,6 +2144,21 @@ HotkeysView::HotkeysView(Model& model) : model_(model) {
             grabKeyboardFocus();
         }
     };
+    for (int id = 0; id < ownkeys::Count; ++id) {
+        auto* b = ownKeys_.add(new TextButton());
+        b->onClick = [this, id] {
+            const bool again = capturingOwn_ == id;
+            capturing_ = -1;
+            capturingOwn_ = again ? -1 : id;
+            ownStatus_.setText({}, dontSendNotification);
+            grabKeyboardFocus();
+            showOwnKeys();
+        };
+        addAndMakeVisible(b);
+    }
+    ownStatus_.setColour(Label::textColourId, colours::hot);
+    addAndMakeVisible(ownStatus_);
+    showOwnKeys();
     empty_.setText(TRANS("No hotkeys"), dontSendNotification);
     empty_.setColour(Label::textColourId, colours::dim);
     addAndMakeVisible(add_);
@@ -1983,6 +2189,8 @@ void HotkeysView::refresh() {
         r->key.setColour(TextButton::buttonColourId, static_cast<int>(i) == capturing_ ? colours::accent.darker(0.3f) : colours::raised);
         r->key.onClick = [this, i] {
             capturing_ = capturing_ == static_cast<int>(i) ? -1 : static_cast<int>(i);
+            capturingOwn_ = -1;
+            showOwnKeys();
             grabKeyboardFocus();
             // (the rows are rebuilt, this button with them: after its click has returned)
             MessageManager::callAsync([self = SafePointer<HotkeysView>(this)] { if (self) self->refresh(); });
@@ -1993,13 +2201,11 @@ void HotkeysView::refresh() {
             if (action == a) r->action.setSelectedId(item, dontSendNotification);
             ++item;
         }
-        // What it acts on: a strip (mute, talk, cut), a scene, or a pads source and a pad.
-        const bool onStrip = action == "mute" || action == "talk" || action == "cut";
+        // What it acts on: a strip, a tape, a scene, or a pads source and a pad.
         item = 1;
-        if (onStrip || action == "pad") {
+        if (hotkeyHasNode(action)) {
             for (const Json& n : model_.graph()["nodes"]) {
-                const bool fits = onStrip ? n["kind"] != "source" : n.value("device", "") == "pads";
-                if (!fits) continue;
+                if (!hotkeyFits(action, n)) continue;
                 r->target.addItem(str(n, "name"), item);
                 r->targets.push_back(n["id"]);
                 if (n["id"].get<uint32_t>() == h.value("node", 0u)) r->target.setSelectedId(item, dontSendNotification);
@@ -2013,7 +2219,7 @@ void HotkeysView::refresh() {
                 ++item;
             }
         }
-        r->target.setVisible(onStrip || action == "pad" || action == "scene");
+        r->target.setVisible(hotkeyHasNode(action) || action == "scene");
         for (int p = 1; p <= 64; ++p) r->pad.addItem(String(p), p);
         r->pad.setSelectedId(static_cast<int>(h.value("pad", 0u)) + 1, dontSendNotification);
         r->pad.setVisible(action == "pad");
@@ -2052,21 +2258,23 @@ void HotkeysView::set(size_t index) {
     if (a < 0) return;
     const std::string action = kHotkeyActions[a];
     Json h = {{"key", list[index].value("key", "")}, {"action", action}};
-    const bool onStrip = action == "mute" || action == "talk" || action == "cut";
-    const bool sameKind = list[index].value("action", "") == action ||
-                          (onStrip && (list[index]["action"] == "mute" || list[index]["action"] == "talk" || list[index]["action"] == "cut"));
+    // (the same choice of targets as it had: the one picked; another: its first)
+    const std::string had = list[index].value("action", "");
+    const bool sameKind = had == action || (hotkeyOnStrip(action) && hotkeyOnStrip(had)) || (hotkeyOnTape(action) && hotkeyOnTape(had));
     const int t = sameKind ? r.target.getSelectedItemIndex() : -1;
-    if (onStrip || action == "pad") {
-        // (another kind of action: its first fitting target)
-        Json node;
-        if (t >= 0 && static_cast<size_t>(t) < r.targets.size()) node = r.targets[static_cast<size_t>(t)];
-        else
-            for (const Json& n : model_.graph()["nodes"])
-                if (onStrip ? n["kind"] != "source" : n.value("device", "") == "pads") {
-                    node = n["id"];
-                    break;
-                }
-        if (node.is_null()) return model_.report((onStrip ? TRANS("No channels") : TRANS("No Pads source")).toStdString());
+    if (hotkeyHasNode(action)) {
+        Json node, first;
+        for (const Json& n : model_.graph()["nodes"])
+            if (hotkeyFits(action, n)) {
+                if (first.is_null()) first = n["id"];
+                if (t >= 0 && static_cast<size_t>(t) < r.targets.size() && r.targets[static_cast<size_t>(t)] == n["id"]) node = n["id"];
+            }
+        if (node.is_null()) node = first;
+        if (node.is_null()) {
+            model_.report((action == "pad" ? TRANS("No Pads source") : hotkeyOnTape(action) ? TRANS("No Tape source") : TRANS("No channels")).toStdString());
+            shape_.clear();  // (its action as it was)
+            return refresh();
+        }
         h["node"] = node;
         if (action == "pad") h["pad"] = std::max(0, r.pad.getSelectedId() - 1);
     } else if (action == "scene") {
@@ -2079,7 +2287,33 @@ void HotkeysView::set(size_t index) {
     refresh();
 }
 
+void HotkeysView::showOwnKeys() {
+    for (int id = 0; id < ownkeys::Count; ++id) {
+        ownKeys_[id]->setButtonText(id == capturingOwn_ ? TRANS("Press keys") : ownkeys::text(id));
+        ownKeys_[id]->setColour(TextButton::buttonColourId, id == capturingOwn_ ? colours::accent.darker(0.3f) : colours::raised);
+    }
+}
+
+void HotkeysView::takeOwnKey(const KeyPress& key) {
+    ownStatus_.setText({}, dontSendNotification);
+    if (key == KeyPress::deleteKey || key == KeyPress::backspaceKey) {
+        ownkeys::set(capturingOwn_, {});  // (the usual one)
+    } else if (key != KeyPress::escapeKey) {
+        if (!GlobalHotkeys::usable(key)) return ownStatus_.setText(TRANS("Needs Ctrl, Alt or an F key"), dontSendNotification);
+        for (int id = 0; id < ownkeys::Count; ++id)
+            if (id != capturingOwn_ && ownkeys::get(id) == key)
+                return ownStatus_.setText(TRANS("Same key as %1").replace("%1", ownkeys::name(id)), dontSendNotification);
+        ownkeys::set(capturingOwn_, key);
+    }
+    capturingOwn_ = -1;
+    showOwnKeys();
+}
+
 bool HotkeysView::keyPressed(const KeyPress& key) {
+    if (capturingOwn_ >= 0) {
+        takeOwnKey(key);
+        return true;
+    }
     if (capturing_ < 0) return false;
     const auto index = static_cast<size_t>(capturing_);
     if (key == KeyPress::escapeKey) {
@@ -2121,6 +2355,10 @@ void HotkeysView::focusLost(FocusChangeType) {
             self->capturing_ = -1;
             self->refresh();
         }
+        if (self && self->capturingOwn_ >= 0 && !self->hasKeyboardFocus(true)) {
+            self->capturingOwn_ = -1;
+            self->showOwnKeys();
+        }
     });
 }
 
@@ -2129,29 +2367,23 @@ void HotkeysView::resized() {
     add_.setBounds(b.removeFromTop(30).withWidth(150));
     b.removeFromTop(10);
     empty_.setBounds(b.removeFromTop(30));
+    b.removeFromBottom(30 + 34 * ownKeys_.size());
     for (auto& r : rows_) r->setBounds(b.removeFromTop(38));
-    fixedArea_ = b.removeFromBottom(26 + 20 * static_cast<int>(fixedKeys().size()));
-}
-
-const std::vector<std::pair<const char*, String>>& HotkeysView::fixedKeys() {
-    // Faider's own keys, in its window (not global, not changeable).
-    static const std::vector<std::pair<const char*, String>> keys = {
-        {"Ctrl+K", TRANS("Find")}, {"Ctrl+L", TRANS("MIDI map")}, {"Ctrl+Z", TRANS("Undo")}, {"Ctrl+Y", TRANS("Redo")}};
-    return keys;
+    ownArea_ = getLocalBounds().reduced(12).removeFromBottom(30 + 34 * ownKeys_.size());
+    auto own = ownArea_;
+    ownStatus_.setBounds(own.removeFromTop(30).withTrimmedLeft(120));
+    for (auto* k : ownKeys_) k->setBounds(own.removeFromTop(34).withTrimmedLeft(120).withWidth(190).reduced(0, 3));
 }
 
 void HotkeysView::paint(Graphics& g) {
     g.fillAll(colours::background);
-    auto b = fixedArea_;
+    auto b = ownArea_;
     g.setColour(colours::dim);
     g.setFont(FontOptions(13.0f, Font::bold));
-    g.drawText(TRANS("In Faider"), b.removeFromTop(26), Justification::centredLeft);
-    g.setFont(FontOptions(13.0f));
-    for (const auto& [key, what] : fixedKeys()) {
-        auto row = b.removeFromTop(20);
-        g.drawText(key, row.removeFromLeft(110), Justification::centredLeft);
-        g.drawText(what, row, Justification::centredLeft);
-    }
+    g.drawText(TRANS("In Faider"), b.removeFromTop(30).withWidth(120), Justification::centredLeft);
+    g.setColour(colours::text);
+    g.setFont(FontOptions(15.0f));
+    for (int id = 0; id < ownkeys::Count; ++id) g.drawText(ownkeys::name(id), b.removeFromTop(34).withWidth(112), Justification::centredLeft);
 }
 
 Button* HotkeysView::keyButton(size_t row) { return row < rows_.size() ? &rows_[row]->key : nullptr; }
@@ -2267,9 +2499,10 @@ void MiniMixer::refresh() {
             addAndMakeVisible(*c);
             columns_.push_back(std::move(c));
         }
-        setSize(std::max(200, 12 + static_cast<int>(columns_.size()) * 78), 320);
         resized();
     }
+    const int width = std::max(200, 12 + static_cast<int>(columns_.size()) * (tuning::whole(Tune::MiniWidth) + 6)), height = tuning::whole(Tune::MiniHeight);
+    if (width != getWidth() || height != getHeight()) setSize(width, height);
     for (auto& c : columns_)
         if (auto n = model_.node(c->id)) {
             if (!c->fader.isMouseButtonDown()) c->fader.setValue(n->value("fader", 0.0), dontSendNotification);
@@ -2294,7 +2527,7 @@ void MiniMixer::resized() {
     open_.setBounds(top.removeFromRight(64));
     b.removeFromTop(6);
     for (auto& c : columns_) {
-        c->setBounds(b.removeFromLeft(72));
+        c->setBounds(b.removeFromLeft(tuning::whole(Tune::MiniWidth)));
         b.removeFromLeft(6);
     }
 }
@@ -2309,7 +2542,7 @@ void MiniMixer::paint(Graphics& g) {
 // ---------------------------------------------------------------- Overlay
 
 namespace {
-constexpr int kOverlayPad = 8, kOverlayRow = 26, kOverlayWidth = 240, kOverlayKey = 22;
+constexpr int kOverlayPad = 8, kOverlayRow = 26, kOverlayKey = 22;
 }
 
 Overlay::Overlay(Model& model) : model_(model) {
@@ -2328,7 +2561,8 @@ Button* Overlay::sceneKey(size_t i) { return i < scenes_.size() ? scenes_[i].get
 void Overlay::refresh() {
     const std::vector<uint32_t> mics = model_.micChannels();
     const Json scenes = model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
-    const std::string shape = Json(mics).dump() + scenes.dump();
+    const int most = tuning::whole(Tune::OverlayScenes), width = tuning::whole(Tune::OverlayWidth);
+    const std::string shape = Json(mics).dump() + scenes.dump() + std::to_string(most) + "," + std::to_string(width);
     if (shape == shape_ && getWidth() > 0) {
         repaint();  // (a mute or a name)
         return;
@@ -2338,7 +2572,7 @@ void Overlay::refresh() {
     levels_.assign(mics_.size(), 0.0f);
     shown_.assign(mics_.size(), -1);
     scenes_.clear();
-    for (size_t i = 0; i < scenes.size() && i < 4; ++i) {
+    for (size_t i = 0; i < scenes.size() && static_cast<int>(i) < most; ++i) {
         auto k = std::make_unique<TextButton>(String::fromUTF8(scenes[i].get<std::string>().c_str()));
         k->setWantsKeyboardFocus(false);
         k->setMouseClickGrabsKeyboardFocus(false);
@@ -2347,7 +2581,7 @@ void Overlay::refresh() {
         scenes_.push_back(std::move(k));
     }
     const int rows = static_cast<int>(std::max<size_t>(1, mics_.size()));
-    setSize(kOverlayWidth, kOverlayPad + kOverlayPad + rows * (kOverlayRow + 4) + (scenes_.empty() ? 0 : kOverlayKey + 4));
+    setSize(width, kOverlayPad + kOverlayPad + rows * (kOverlayRow + 4) + (scenes_.empty() ? 0 : kOverlayKey + 4));
     resized();
     repaint();
 }
@@ -2363,7 +2597,7 @@ void Overlay::readLevels() {
         const auto it = meters.find(std::to_string(mics_[i]));
         levels_[i] = it != meters.end() ? it->value("input", 0.0f) : 0.0f;  // (before the fader and mute: seen while muted)
         const float db = toDb(levels_[i]);
-        const int shown = roundToInt(jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f) * 200.0f) + (db > -40.0f ? 1000 : 0);
+        const int shown = roundToInt(jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f) * 200.0f) + (db > static_cast<float>(tuning::get(Tune::OverlayTalk)) ? 1000 : 0);
         if (i < shown_.size() && shown_[i] != shown) {
             shown_[i] = shown;
             changed = true;
@@ -2375,7 +2609,7 @@ void Overlay::readLevels() {
 
 void Overlay::paint(Graphics& g) {
     const auto r = getLocalBounds().toFloat();
-    g.setColour(colours::panel.withAlpha(0.88f));
+    g.setColour(colours::panel.withAlpha(static_cast<float>(tuning::get(Tune::OverlayOpacity)) / 100.0f));
     g.fillRoundedRectangle(r, 6.0f);
     g.setColour(colours::line);
     g.drawRoundedRectangle(r.reduced(0.5f), 6.0f, 1.0f);
@@ -2394,7 +2628,7 @@ void Overlay::paint(Graphics& g) {
         if (!n) continue;
         const bool live = !n->value("muted", false);
         const float db = toDb(levels_[i]);
-        const bool talking = db > -40.0f;
+        const bool talking = db > static_cast<float>(tuning::get(Tune::OverlayTalk));
         const Colour state = live ? colours::good : colours::hot;
         g.setColour(state.withAlpha(talking ? 1.0f : 0.2f));
         g.fillEllipse(static_cast<float>(row.getX()) + 1.0f, static_cast<float>(row.getCentreY()) - 5.0f, 10.0f, 10.0f);
@@ -2935,6 +3169,7 @@ MainComponent::MainComponent(Model& model, std::string scanTool, std::string inf
     settingsPanel_.addPage("Faider", "general", TRANS("General"), "language settings file warn muted talking notices tips updates boost start report", &settings_);
     settingsPanel_.addPage("Faider", "appearance", TRANS("Appearance"), "theme zoom colours strip width plugin panel height show pan solo record loudness", &appearance_);
     settingsPanel_.addPage("Faider", "plugins", TRANS("Plugins"), "scan vst3 clap lv2 folders", &plugins_);
+    settingsPanel_.addPage("Faider", "advanced", TRANS("Advanced"), "meters peak hold colour talking muted clipping notices glide removed overlay width opacity mini versions logs history close tray", &advanced_);
     settingsPanel_.show("general");
     appearance_.onDesk = [this] { mixer_.applyLook(); };
     preflight_.openPage = [this](const String& page) { openTool(page); };
@@ -2985,6 +3220,7 @@ void MainComponent::openTool(const String& tool) {
     if (page == "midi") midi_.refresh();
     if (page == "devices") devices_.refresh();
     if (page == "hotkeys") hotkeys_.refresh();
+    if (page == "advanced") advanced_.show();
     if (page == "preflight") preflight_.run();
     const String title = TRANS("Settings");
     settingsPanel_.tip().offer(page);
@@ -3048,7 +3284,7 @@ void Notices::enable(const String& kind, bool on) { settings::set("notice." + ki
 void Notices::add(const String& kind, const String& text, bool problem) {
     if (!enabled(kind)) return;
     shown_.push_back({text, problem, Time::getMillisecondCounter()});
-    if (shown_.size() > 4) shown_.erase(shown_.begin());
+    while (static_cast<int>(shown_.size()) > tuning::whole(Tune::NoticeCount)) shown_.erase(shown_.begin());
     setVisible(true);
     if (auto* p = getParentComponent()) p->resized();
     repaint();
@@ -3058,7 +3294,8 @@ void Notices::add(const String& kind, const String& text, bool problem) {
 void Notices::timerCallback() {
     const uint32 now = Time::getMillisecondCounter();
     const size_t before = shown_.size();
-    std::erase_if(shown_, [&](const Shown& s) { return now - s.at > 4000; });
+    const auto keep = static_cast<uint32>(tuning::get(Tune::NoticeTime) * 1000.0);
+    std::erase_if(shown_, [&](const Shown& s) { return now - s.at > keep; });
     if (shown_.size() == before) return;
     if (shown_.empty()) {
         stopTimer();
@@ -3172,7 +3409,7 @@ void MainComponent::openPalette() {
     add(TRANS("Mini mixer"), "tray window", [this] { if (onWindow) onWindow("mini"); });
     add(TRANS("Overlay"), "game window", [this] { if (onWindow) onWindow("overlay"); });
     add(TRANS("Manual"), "help guide", [] { URL(kManualUrl).launchInDefaultBrowser(); });
-    add(TRANS("MIDI map"), "midi learn controller ctrl+l", [this] { mixer_.setMapping(!mixer_.mapping()); });
+    add(TRANS("MIDI map"), "midi learn controller", [this] { mixer_.setMapping(!mixer_.mapping()); });
     add(TRANS("Simple"), "mode", [this] { mixer_.setSimple(true); });
     add(TRANS("Pro"), "mode", [this] { mixer_.setSimple(false); });
     add(TRANS("Undo"), "", [this] { model_.undo(); });
@@ -3200,26 +3437,12 @@ void MainComponent::openPalette() {
 }
 
 bool MainComponent::keyPressed(const KeyPress& key) {
-    const auto mods = key.getModifiers();
-    if (!mods.isCommandDown()) return false;
-    const int code = key.getKeyCode();
-    if (code == 'K' || code == 'k' || ((code == 'P' || code == 'p') && mods.isShiftDown())) {
-        openPalette();
-        return true;
-    }
-    if (code == 'L' || code == 'l') {
-        mixer_.setMapping(!mixer_.mapping());
-        return true;
-    }
-    if ((code == 'Z' || code == 'z') && !mods.isShiftDown()) {
-        model_.undo();
-        return true;
-    }
-    if (code == 'Y' || code == 'y' || ((code == 'Z' || code == 'z') && mods.isShiftDown())) {
-        model_.redo();
-        return true;
-    }
-    return false;
+    if (ownkeys::pressed(ownkeys::Find, key)) openPalette();
+    else if (ownkeys::pressed(ownkeys::Map, key)) mixer_.setMapping(!mixer_.mapping());
+    else if (ownkeys::pressed(ownkeys::Undo, key)) model_.undo();
+    else if (ownkeys::pressed(ownkeys::Redo, key)) model_.redo();
+    else return false;
+    return true;
 }
 
 }  // namespace faider::ui

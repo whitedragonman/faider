@@ -115,8 +115,8 @@ A stereo strip has two bars, left and right, measured after its pan, so panning 
 
 | Part | What it tells you |
 |---|---|
-| Bar colour | Green below −18 dB, yellow to −6, red above |
-| Peak line | The latest peak, held for 1.5 seconds |
+| Bar colour | Green below −18 dB, yellow to −6, red above (or from where Settings > Advanced says) |
+| Peak line | The latest peak, held for 1.5 seconds (Settings > Advanced) |
 | Light on top | Reached 0 dBFS. Stays on until cleared |
 | Number below | The highest peak since it was cleared |
 
@@ -133,7 +133,7 @@ Right-click a strip. Right-click an input's **Source** for the menu of its sourc
 | Move left / right | Its place among its kind (or drag it) |
 | Send to | Where its sound goes |
 | Sidechain | Another node's sound drives this strip's gate or compressor; **No key** clears it |
-| Duck under | This strip goes down while the chosen one sounds, and comes back when it stops; its fader doesn't move. Under the list, how far: −6, −12, −18 or −24 dB |
+| Duck under | This strip goes down while the chosen one sounds, and comes back when it stops; its fader doesn't move. Under the list, how far: −6, −12, −18 or −24 dB. **Settings...** has any **Amount** (to −60 dB), the **Threshold** the other must pass, and the **Attack**, **Hold** and **Release** |
 | Preset | The strip's plugins from a preset, or saved as one |
 | Headphone EQ | Outputs: a correction file for your headphones (see Built in) |
 | Instant replay | Keeps the last while of this strip (see Scenes and recording) |
@@ -145,7 +145,7 @@ Right-click a strip. Right-click an input's **Source** for the menu of its sourc
 
 ### Undo
 
-**Ctrl+Z** undoes; **Ctrl+Y** or **Ctrl+Shift+Z** redoes. Quick moves of one control count as one step. Not undone: scene recalls, recordings, players, device changes, and MIDI settings.
+**Ctrl+Z** undoes; **Ctrl+Y** or **Ctrl+Shift+Z** redoes (Settings > Hotkeys has other keys for these, Find and MIDI map). Quick moves of one control count as one step. Not undone: scene recalls, recordings, players, device changes, and MIDI settings.
 
 ### Find
 
@@ -177,7 +177,9 @@ Plugins, pan, solo, recording and adding are in Pro.
 | Pads | 64 pads, each with a sound file, played from the desk, a hotkey or MIDI |
 | Tape | A gapless playlist of any files Windows can play |
 
-**Tape** looks like a cassette deck: the track playing is on the cassette's label, the reels turn as fast as it plays, the counter shows how far into the track it is, and the playlist is on the card below. The keys are **Add files** (eject), **Play**, **Pause**, **Next** and **Clear**. **Play** runs the tape up to speed and **Pause** slows it to a stop, the pitch rising and falling with it.
+**Tape** looks like a cassette deck: the track playing is on the cassette's label, the reels turn as fast as it plays, the counter shows how far into the track it is, and the playlist is on the card below. The keys are **Add files** (eject), **Play**, **Pause**, **Next** and **Clear**. **Play** runs the tape up to speed and **Pause** slows it to a stop, the pitch rising and falling with it: **Start time** and **Stop time** are how long each takes, from at once (0) to 10 seconds, and **Loop** starts the playlist again at its end. They're kept with the mix, for each tape.
+
+On the card, double-click a track to play it; right-click it for **Play**, **Move up**, **Move down** and **Remove**. The mouse wheel goes through a long playlist.
 
 Pads and Tape open their controls with **Open...** in their strip's **Source**, each in a window of its own: it stays open beside a game or OBS, opens where it was last, and closes when the source is removed.
 
@@ -257,13 +259,13 @@ Besides its built-in ones, Faider hosts CLAP, VST3 and LV2 plugins.
 
 ## Scenes and recording
 
-**Scenes** keep faders, mutes, plugins in or out, and parameters. Each is a key at the top of the desk: press it to bring the scene back. The outlined key is the scene last recalled or saved. **+** after them saves a new one. Right-click a key to save over it, to delete it, or to choose how scenes come back: **At once**, or a glide of 1, 3 or 5 seconds. Switches change at once; the rest glides. Scenes that don't fit are behind the arrow.
+**Scenes** keep faders, mutes, plugins in or out, and parameters. Each is a key at the top of the desk: press it to bring the scene back. The outlined key is the scene last recalled or saved. **+** after them saves a new one. Right-click a key to save over it, to delete it, or to choose how scenes come back: **At once**, or a glide of 1, 3 or 5 seconds, or **Other...** for up to 60. Scenes recalled by a hotkey, MIDI, Find or the overlay glide as long. Switches change at once; the rest glides. Scenes that don't fit are behind the arrow.
 
-**Recording.** A strip's **R** writes its sound, after the fader, to a 32-bit float WAV in `Music\Faider`, named after the strip and the time. Settings > Recording has another folder or another way to name them, such as a folder for each day. Any number of strips can record at once; **Record all** in Tools or Find (Ctrl+K) records every channel, bus and output, and **Stop all recordings** stops them.
+**Recording.** A strip's **R** writes its sound, after the fader, to a 32-bit float WAV in `Music\Faider`, named after the strip and the time. Settings > Recording has another folder or another way to name them, such as a folder for each day; **Other...** takes a pattern of your own from `{strip}`, `{date}`, `{time}` and `\` for a folder. A recording never replaces a file that's there: it gets a number after its name. Any number of strips can record at once; **Record all** in Tools or Find (Ctrl+K) records every channel, bus and output, and **Stop all recordings** stops them.
 
 **Recording format** in Settings > Recording: WAV, FLAC, AIFF or OGG Vorbis, or with ffmpeg MP3, AAC (M4A), Opus or ALAC (M4A). Faider records WAV, then converts the file when the recording stops and removes the WAV. If that fails, the WAV is kept and a notice says why. ffmpeg isn't included: install it (for example `winget install ffmpeg`), then Faider finds it on the PATH, or use **Pick...** to choose `ffmpeg.exe`.
 
-**Instant replay.** On a strip's menu, **Instant replay** keeps the last 30 s, 1, 2, 5 or 10 minutes of that strip (one strip at a time), without writing anything until you ask. **Save instant replay** (on the same menu, in Find, or a hotkey) writes it to the recording folder in the recording format. A recording can run on the same strip at the same time.
+**Instant replay.** On a strip's menu, **Instant replay** keeps the last 30 s, 1, 2, 5 or 10 minutes of that strip, or **Other...** for 5 to 600 seconds (one strip at a time), without writing anything until you ask. **Save instant replay** (on the same menu, in Find, or a hotkey) writes it to the recording folder in the recording format. A recording can run on the same strip at the same time.
 
 ## Hotkeys, tray and overlay
 
@@ -276,29 +278,33 @@ Settings > Hotkeys. They work system-wide, even while a game has focus. **Add ho
 | Mute | Each press switches the strip's mute |
 | Hold to talk | The strip is live while the key is held |
 | Hold to mute | The strip is muted while the key is held |
+| Solo, Record | Each press switches it, for one strip |
+| Record all | Records every strip, or stops every recording |
 | Scene, Pad | Recalls a scene, plays a pad |
+| Tape: play, pause; Tape: next | A tape's keys |
+| Undo, Redo | As on the desk |
 | Overlay, Mini mixer | Shows or hides them |
 | Save instant replay | Saves what instant replay has kept |
 
-A combination another app already owns is marked **In use**. Two hotkeys with one key are marked **Same key as**: only the first works. Under the list, **In Faider** lists the console's own keys: Ctrl+K Find, Ctrl+L MIDI map, Ctrl+Z Undo, Ctrl+Y Redo.
+A combination another app already owns is marked **In use**. Two hotkeys with one key are marked **Same key as**: only the first works. Under the list, **In Faider** has the console's own keys: Ctrl+K Find, Ctrl+L MIDI map, Ctrl+Z Undo, Ctrl+Y Redo. Click one and press another combination; **Delete** puts the usual one back.
 
 ### Tray icon and mini mixer
 
-Closing Faider's window hides it to the tray: Faider keeps running (if Windows has no tray icon for it, closing quits). **Open** in the tray's menu (or starting Faider again) brings the window back; **Quit** closes Faider. The window opens where it was left, at the same size.
+Closing Faider's window hides it to the tray: Faider keeps running (if Windows has no tray icon for it, closing quits). **Open** in the tray's menu (or starting Faider again) brings the window back; **Quit** closes Faider. Settings > Advanced can make the close button quit instead. The window opens where it was left, at the same size.
 
-Click the tray icon for the mini mixer; its menu has Open, Mini mixer, Overlay and Quit. The mini mixer has a fader, meter and mute for each strip ticked *In mini mixer* (the outputs if none). **Pin** keeps it on top.
+Click the tray icon for the mini mixer (or, in Settings > Advanced, for Faider's window or the overlay); its menu has Open, Mini mixer, Overlay and Quit. The mini mixer has a fader, meter and mute for each strip ticked *In mini mixer* (the outputs if none). **Pin** keeps it on top.
 
 ![The mini mixer with four strips](images/mini-mixer.png)
 
 ### Overlay
 
-The overlay stays on top of games without taking the keyboard. Faider runs with your ordinary user rights so the overlay can reach games: started as administrator, it starts itself again without (unless started with `--allow-admin`). Steps that need an administrator ask Windows themselves. Each mic channel shows **LIVE** or **MUTED** with a talk light and level; the first four scenes are keys. Drag it where you want it; it reopens there.
+The overlay stays on top of games without taking the keyboard. Faider runs with your ordinary user rights so the overlay can reach games: started as administrator, it starts itself again without (unless started with `--allow-admin`). Steps that need an administrator ask Windows themselves. Each mic channel shows **LIVE** or **MUTED** with a talk light and level; the first four scenes are keys. Its width, opacity, number of scenes and what counts as talking are in Settings > Advanced. Drag it where you want it; it reopens there.
 
 ![The overlay: the mic channel live, and a scene key](images/overlay.png)
 
 ### Talking while muted
 
-If a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. Switch it off in **Settings > General**.
+If a muted channel fed by a microphone hears you for half a second, the event log says so and a notice comes from the tray, so you see it even with a game in front. It says so at most once every 15 seconds. How loud, how long and how often are in Settings > Advanced. Switch it off in **Settings > General**.
 
 A mix that won't load is set aside as `session.bad-<time>.json`, never written over.
 
@@ -318,7 +324,8 @@ A mix that won't load is set aside as `session.bad-<time>.json`, never written o
 | Devices | Volume, mute, default roles, format and on/off for every device |
 | Plugins | Scan folders, the plugin list, failed plugins |
 | MIDI | Mappings and learn |
-| Hotkeys | System-wide keys |
+| Hotkeys | System-wide keys, and Faider's own |
+| Advanced | The numbers Faider works by, a slider each (type in the box for an exact one, double-click the slider for the usual one); **Defaults** puts them all back. **Window**: what the close button and the tray icon do. **Meters**: where yellow and red start, how long a peak is held. **Warnings**: the level that counts as talking, how long talking while muted goes on before it's said, and how soon it, or clipping, is said again. **Notices**: how long and how many. **Scenes**: the glide. **Devices**: how long a device is gone before **Auto** removes its strip. **Overlay** and **Mini mixer**: their sizes, and the overlay's opacity, scenes and talk light. **Files**: how many versions of the mix are kept and how often, and how many days of logs |
 
 ### Audio
 
@@ -328,7 +335,7 @@ The clock is the device whose timing everything follows: Windows' default playba
 
 For each device: volume, mute, Windows' default roles (console, multimedia, communications), format (sample rate, bit depth) and on/off. Each change is read back after it's made, so the page shows what Windows actually did.
 
-**Auto** (top right, on by default, saved with the mix) removes strips whose device has gone. A device plugged in is never given a strip or connected by itself. When a device a source or output uses has been unplugged or missing for 30 seconds, that strip is deleted, with the channel a missing source fed, and the event log and a notice say so. A device switched off on purpose isn't missing, and neither is a VR headset (Valve Index, Quest, Vive, Pimax and others, by name). A headset is there only while SteamVR or its own app runs, so its strip stays and opens again when the headset is back. **Undo** brings a deleted strip back.
+**Auto** (top right, on by default, saved with the mix) removes strips whose device has gone. A device plugged in is never given a strip or connected by itself. When a device a source or output uses has been unplugged or missing for 30 seconds (Settings > Advanced), that strip is deleted, with the channel a missing source fed, and the event log and a notice say so. A device switched off on purpose isn't missing, and neither is a VR headset (Valve Index, Quest, Vive, Pimax and others, by name). A headset is there only while SteamVR or its own app runs, so its strip stays and opens again when the headset is back. **Undo** brings a deleted strip back.
 
 **Sync** keeps a device at the clock's sample rate (shown at the top of the page), so Windows doesn't convert its rate on the way in or out. **Sync all** does it for every device. Faider sets the rate when you switch it on, and sets it again whenever the device reconnects or something else changes it. It keeps the device's bit depth and channels where it can. A device that doesn't offer the clock's rate shows its Sync in red, with the reason when you point at it, and the event log says so once. The choice is saved with the mix. Changing a device's rate restarts its sound for a moment, and Faider reopens its stream at the new rate.
 
@@ -358,7 +365,7 @@ Step by step, for the tools Faider works with. Tick steps as you go; your progre
 ### A MIDI controller
 
 1. Plug the controller in and open Settings > MIDI. Each input has a switch: Faider listens to those switched on (red: another program has it). **Refresh** looks for inputs plugged in since.
-2. Choose a strip and what to drive: Fader, Pan, Mute, Plugin in/out or Parameter. For **Pad**, choose a Pads source and a pad: a note plays it at the note's velocity, and its release lets a Hold pad go.
+2. Choose a strip and what to drive: Fader, Pan, Mute, Plugin in/out, Parameter, Solo, Record, or **Mix level** (then the mix). **Scene** recalls a scene; **Tape: play, pause** and **Tape: next** work a tape. For **Pad**, choose a Pads source and a pad: a note plays it at the note's velocity, and its release lets a Hold pad go.
 3. **Learn**, then move the knob, fader or pad. The mapping appears in the list. **Cancel** (the same button), Esc or leaving the page stops learning.
 4. Repeat for each control. A control drives one thing and a thing has one control, so learning again replaces the old mapping. Mappings are kept with the mix.
 
@@ -379,8 +386,8 @@ An extension is a plugin written for Faider by someone else: a plain C library b
 | Where | What |
 |---|---|
 | `%APPDATA%\Faider-next\session.json` | The mix, saved within a second of each change |
-| `%APPDATA%\Faider-next\history` | The last 60 versions of the mix, named by time; copy one over `session.json` (with Faider closed) to go back |
-| `%APPDATA%\Faider-next\logs` | What happened, a file a day (the last 14) |
+| `%APPDATA%\Faider-next\history` | The last 60 versions of the mix (Settings > Advanced), named by time; copy one over `session.json` (with Faider closed) to go back |
+| `%APPDATA%\Faider-next\logs` | What happened, a file a day (the last 14; Settings > Advanced) |
 | `%APPDATA%\Faider-next\crashes` | A crash report if Faider closes unexpectedly |
 | `%APPDATA%\Faider-next\settings.json` | The console's own settings |
 | `%APPDATA%\Faider-next\plugins.json` | The plugins found |

@@ -16,20 +16,22 @@
 //   {"cmd":"hotkeys"} / {"cmd":"hotkeyAdd","hotkey":H} / {"cmd":"hotkeySet","index":I,"hotkey":H}
 //       / {"cmd":"hotkeyRemove","index":I} / {"cmd":"hotkeyPress","index":I} / {"cmd":"hotkeyRelease","index":I}
 //       H = {key:"ctrl + alt + M", action, node?, scene?, pad?}; actions: "mute" (toggles), "talk" (on while
-//       held), "cut" (off while held), "scene", "pad", "overlay", "mini" (the last two: the
-//       console's), "replay"
+//       held), "cut" (off while held), "solo", "record" (each on, off), "recordAll", "scene", "pad",
+//       "tape" (play, pause), "tapeNext", "undo", "redo", "replay", "overlay", "mini" (the last two:
+//       the console's)
 //   {"cmd":"light"} -> {live, talking, recording, held}: what the desk's mic key shows (an event "light"
 //       with the same when any changes). live: a mic unmuted and on all the way to an output;
-//       talking: a live mic above -30 dBFS (held 0.25 s); held: a talk hotkey.
+//       talking: a live mic above setWarnings' level (-30 dBFS; held 0.25 s); held: a talk hotkey.
 //   {"cmd":"setSolo","node":N,"solo":B}              channels and buses: while any is soloed, the others are
 //       cut but those that feed or are fed by a soloed one (outputs never); mutes don't move; not
 //       kept in sessions, not undone
 //   {"cmd":"setActive","node":N,"active":B}          switched off: no processing, silent (undoable, kept)
 //   {"cmd":"setSpacer","node":N,"spacer":B}          a gap after the strip on the desk (undoable, kept)
-//   {"cmd":"ducks"} / {"cmd":"duckAdd","duck":D} / {"cmd":"duckRemove","index":I}
-//       D = {key, target, db (-60..0, -12), hold (0..5 s, 0.3), release (0..10 s, 1)}: while the key
-//       is over -40 dB the target is down db at once (on top of its fader, which doesn't move);
-//       once the key has been quiet for hold, it comes back over release.
+//   {"cmd":"ducks"} / {"cmd":"duckAdd","duck":D} / {"cmd":"duckSet","index":I,"duck":D} / {"cmd":"duckRemove","index":I}
+//       D = {key, target, db (-60..0, -12), threshold (-60..0 dB, -40), attack (0..2 s, 0), hold
+//       (0..5 s, 0.3), release (0..10 s, 1)}: while the key is over threshold the target goes down
+//       db over attack (on top of its fader, which doesn't move); once the key has been quiet for
+//       hold, it comes back over release. duckSet keeps the key and target.
 //   {"cmd":"autoDevices"} / {"cmd":"setAutoDevices","on":B}  strips of gone devices deleted (devicesChanged; kept)
 //   {"cmd":"undo"} / {"cmd":"redo"} / {"cmd":"history"} edits to the graph, stacks, parameters,
 //       faders, pans, mutes, names, colours and order; quick moves of one control are one step.
@@ -56,7 +58,7 @@
 //       "format":{rate,bits,channels,float}} / {"cmd":"setEnabled","device":ID,"enabled":B}
 //   {"cmd":"session"} / {"cmd":"loadSession","session":{...}}
 //   {"cmd":"midiMappings"} / {"cmd":"midiMap","mapping":{source,target}} / {"cmd":"midiUnmap","index":I}
-//       / {"cmd":"midiLearn","target":{action,node,slot?,param?}} (the next CC or note becomes its source)
+//       / {"cmd":"midiLearn","target":{action,node?,slot?,param?,scene?}} (the next CC or note becomes its source)
 //       / {"cmd":"midiCancelLearn"} / {"cmd":"midiClear"} (every mapping) / {"cmd":"midiDevices"}
 //       Learning a control that drives something already, or for something that has a control
 //       already, replaces that mapping. midiMappings also says which moved just now ("moved"), what
@@ -74,7 +76,9 @@
 //   pads (a source node whose device is "pads"): {"cmd":"padLoad","node","pad","path"}
 //       / {"cmd":"padTrigger","node","pad","gain"?} / {"cmd":"padStop","node","pad"?} / {"cmd":"pads","node"}
 //   tape (device "tape"): {"cmd":"tapeAdd","node","path"} / tapeClear / tapePlay / tapePause / tapeNext
-//       / {"cmd":"tape","node"} (playlist, playing, speed, current, position)
+//       / {"cmd":"tapeGo","node","item"} (plays it) / {"cmd":"tapeRemove","node","item"} / {"cmd":"tapeMove","node","item","to"}
+//       / {"cmd":"tapeOptions","node","up"?,"down"?,"loop"?} (seconds to full speed and to a stop; 0..10)
+//       / {"cmd":"tape","node"} (playlist, playing, speed, current, position, options)
 //
 // Events: after each change the controller announces it ({"event":"fader","node","db"},
 // "pan", "mute", "param", "bypass", "deviceMuted", "devices", "graph") to onEvent.
@@ -92,6 +96,7 @@
 #include <chrono>
 #include <functional>
 #include <map>
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <set>
@@ -157,6 +162,17 @@ public:
     // (deletions also come from tick()).
     Json devicesChanged();
     void setDeviceGrace(std::chrono::milliseconds grace) { deviceGrace_ = grace; }
+
+    // When it warns, and what counts as talking.
+    struct Warnings {
+        float talkDb = -30.0f;     // a mic at this level is talking
+        double talkAfter = 0.5;    // seconds of it, muted, before a "talkingMuted" event
+        double talkEvery = 15.0;   // and the least time between two
+        double clipEvery = 5.0;    // between two "clip" events of one strip
+    };
+    void setWarnings(const Warnings& w) { warnings_ = w; }
+    // How long a scene takes to come in (seconds, 0 to 60) when its recall doesn't say.
+    void setSceneGlide(double seconds) { sceneGlide_ = std::clamp(seconds, 0.0, 60.0); }
 
     Json session() const;
     // Replaces the whole graph and its stacks (all or nothing). Empty string: done. A plugin it
@@ -247,8 +263,8 @@ private:
     std::string recordPath(std::string strip) const;  // a new recording's, its folder made; empty: no record folder
     struct Duck {
         uint32_t key = 0, target = 0;
-        float db = -12.0f;
-        double hold = 0.3, release = 1.0;
+        float db = -12.0f, threshold = -40.0f;  // (how far down; the key's level that starts it)
+        double attack = 0.0, hold = 0.3, release = 1.0;
         float now = 0.0f;  // how far down it is now
         std::chrono::steady_clock::time_point quietSince{}, last{};
     };
@@ -259,7 +275,9 @@ private:
     static Json duckJson(const Duck& d);
     void runDucks();
     // Talking while muted: a muted channel fed by a microphone that's heard (a "talkingMuted" event,
-    // at most every 15 s). How long each has been heard, in tenths of a second.
+    // as setWarnings says). How long each has been heard, in tenths of a second.
+    Warnings warnings_;
+    double sceneGlide_ = 0.0;
     std::map<uint32_t, int> mutedTalk_;
     std::chrono::steady_clock::time_point nextMutedCheck_{}, lastMutedWarning_{};
     void watchMutedTalk();  // (and clipping)

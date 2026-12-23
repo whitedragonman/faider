@@ -10,6 +10,30 @@ control protocol; the protocol's own number (`"protocol"`) says when it has chan
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+A pre-release.
+
+### Added
+- Tape: **Start time** and **Stop time** (0 to 10 s), **Loop**, and its playlist by track: play, move
+  up or down, remove. Kept with the mix.
+- **Settings > Advanced**: the numbers that were fixed, a slider each: meter colours and peak hold, the
+  talking-while-muted and clipping warnings, notices, scene glide, how long a gone device's strip is
+  kept, the overlay's and mini mixer's sizes, versions of the mix and logs kept; what the close button
+  and the tray icon do.
+- Duck under > **Settings...**: any amount, threshold, attack, hold and release.
+- Hotkeys and MIDI: solo, record, tape play and pause, tape next; hotkeys: record all, undo, redo; MIDI: a
+  strip's level in a mix, and scenes.
+- Faider's own keys (Find, MIDI map, Undo, Redo) can be changed, in Settings > Hotkeys.
+- Any length of scene glide and instant replay, and recording names from a pattern of your own (**Other...**).
+
+### Changed
+- Scenes recalled by a hotkey, MIDI, Find or the overlay glide as those on the desk do.
+
+### Fixed
+- A recording never replaces a file of the same name.
+- Tape: **Next** goes to the track after the one heard, even near its end; **Play** after the end starts again.
+
 ## [0.2.1] - 2026-12-23
 
 ### Added

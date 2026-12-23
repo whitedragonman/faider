@@ -7,6 +7,7 @@
 
 #include "Frames.h"
 #include "Settings.h"
+#include "Tuning.h"
 
 // (the built-in sections' own filter designs, so a graph is the filter's real curve)
 #include "../../core/src/modifiers/Dsp.h"
@@ -966,7 +967,7 @@ MixerView::MixerView(Model& model)
     tools_.setButtonText(TRANS("Tools"));
     tools_.setTooltip(TRANS("Tools"));
     find_.setButtonText(TRANS("Find"));
-    find_.setTooltip(TRANS("Find") + "  Ctrl+K");
+    find_.setTooltip(TRANS("Find") + "  " + ownkeys::text(ownkeys::Find));
     saveScene_.setButtonText(TRANS("Save scene..."));
     saveScene_.setTooltip(TRANS("Save scene..."));
     moreScenes_.setButtonText(TRANS("Scenes"));
@@ -1026,7 +1027,7 @@ MixerView::MixerView(Model& model)
         menu.addItem(10, TRANS("Overlay"));
         PopupMenu::Item map(TRANS("MIDI map"));
         map.itemID = 20;
-        map.shortcutKeyDescription = "Ctrl+L";
+        map.shortcutKeyDescription = ownkeys::text(ownkeys::Map);
         menu.addItem(map);
         menu.addSeparator();
         menu.addItem(21, TRANS("Record all"));
@@ -1304,6 +1305,7 @@ void MixerView::showStripMenu(uint32_t node) {
             }
         duck.addSeparator();
         for (int a = 0; a < 4; ++a) duck.addItem(3000 + a, String(-6 * (a + 1)) + " dB", duckDb < 0.0f, duckDb == -6.0f * static_cast<float>(a + 1));
+        duck.addItem(3010, TRANS("Settings..."), duckDb < 0.0f);
         menu.addSubMenu(TRANS("Duck under"), duck, !duckKeys.empty());
         menu.addSeparator();
         PopupMenu presets;
@@ -1319,6 +1321,8 @@ void MixerView::showStripMenu(uint32_t node) {
             instant.addItem(4000, TRANS("Off"), true, !here);
             const std::pair<int, String> lengths[] = {{30, "30 s"}, {60, "1 min"}, {120, "2 min"}, {300, "5 min"}, {600, "10 min"}};
             for (const auto& [sec, label] : lengths) instant.addItem(4000 + sec, label, true, here && keeps == sec);
+            const bool other = here && std::none_of(std::begin(lengths), std::end(lengths), [&](const auto& l) { return keeps == l.first; });
+            instant.addItem(4998, other ? TRANS("Other...") + "  " + String(keeps) + " s" : TRANS("Other..."), true, other);
             instant.addSeparator();
             instant.addItem(4999, TRANS("Save instant replay"), here);
             menu.addSubMenu(TRANS("Instant replay"), instant);
@@ -1355,6 +1359,11 @@ void MixerView::showStripMenu(uint32_t node) {
             model_.clearKey(node);
         } else if (r == 4999) {
             model_.run(Json{{"cmd", "replaySave"}});
+        } else if (r == 4998) {
+            const Json now = model_.controller().handle(Json{{"cmd", "replay"}});
+            askText(TRANS("Instant replay") + " (5 - 600 s)", String(now.value("seconds", 60.0)), [self = SafePointer<MixerView>(this), node](const String& said) {
+                if (self) self->model_.run(Json{{"cmd", "replayArm"}, {"node", node}, {"seconds", jlimit(5.0, 600.0, said.getDoubleValue())}});
+            });
         } else if (r == 4000) {
             model_.run(Json{{"cmd", "replayDisarm"}});
         } else if (r > 4000 && r < 4999) {
@@ -1394,6 +1403,8 @@ void MixerView::showStripMenu(uint32_t node) {
             model_.setKey(keyIds[static_cast<size_t>(r - 1000)], node);
         } else if (r >= 2000 && r < 3000 && static_cast<size_t>(r - 2000) < duckKeys.size()) {
             toggleDuck(duckKeys[static_cast<size_t>(r - 2000)], node);
+        } else if (r == 3010) {
+            showDuckSettings(node);
         } else if (r >= 3000 && r < 3004) {
             setDuckDepth(node, -6.0f * static_cast<float>(r - 2999));
         }
@@ -1402,27 +1413,87 @@ void MixerView::showStripMenu(uint32_t node) {
 
 void MixerView::toggleDuck(uint32_t key, uint32_t target) {
     const Json ducks = model_.controller().handle(Json{{"cmd", "ducks"}}).value("ducks", Json::array());
-    float db = -12.0f;  // (as deep as its other ducks, if it has any)
+    Json made = {{"db", -12.0f}};  // (as its other ducks are, if it has any)
     for (size_t i = 0; i < ducks.size(); ++i) {
         if (ducks[i]["target"].get<uint32_t>() != target) continue;
         if (ducks[i]["key"].get<uint32_t>() == key) {
             model_.run(Json{{"cmd", "duckRemove"}, {"index", i}});
             return;
         }
-        db = ducks[i]["db"].get<float>();
+        made = ducks[i];
     }
-    model_.run(Json{{"cmd", "duckAdd"}, {"duck", {{"key", key}, {"target", target}, {"db", db}}}});
+    made["key"] = key;
+    made["target"] = target;
+    model_.run(Json{{"cmd", "duckAdd"}, {"duck", made}});
+}
+
+void MixerView::showDuckSettings(uint32_t target) {
+    auto content = std::make_unique<DuckView>(model_, target);
+    content->setSize(DuckView::size().getWidth(), DuckView::size().getHeight());
+    Rectangle<int> area;
+    if (auto* v = view(target)) area = v->getScreenBounds();
+    if (showPopout) return showPopout(std::move(content), area);
+    CallOutBox::launchAsynchronously(std::move(content), area, nullptr);
 }
 
 void MixerView::setDuckDepth(uint32_t target, float db) {
     const Json ducks = model_.controller().handle(Json{{"cmd", "ducks"}}).value("ducks", Json::array());
-    for (size_t i = ducks.size(); i-- > 0;)  // (this strip's ducks again, as deep as asked)
+    for (size_t i = 0; i < ducks.size(); ++i)
         if (ducks[i]["target"].get<uint32_t>() == target) {
             Json d = ducks[i];
             d["db"] = db;
-            model_.run(Json{{"cmd", "duckRemove"}, {"index", i}});
-            model_.run(Json{{"cmd", "duckAdd"}, {"duck", d}});
+            model_.run(Json{{"cmd", "duckSet"}, {"index", i}, {"duck", d}});
         }
+}
+
+// ---------------------------------------------------------------- DuckView
+
+namespace {
+const struct {
+    const char *key, *label, *unit;
+    double low, high, step, usual;
+} kDuck[] = {{"db", NEEDS_TRANS("Amount"), " dB", -60, 0, 0.5, -12},
+             {"threshold", NEEDS_TRANS("Threshold"), " dB", -60, 0, 1, -40},
+             {"attack", NEEDS_TRANS("Attack"), " s", 0, 2, 0.01, 0},
+             {"hold", NEEDS_TRANS("Hold"), " s", 0, 5, 0.05, 0.3},
+             {"release", NEEDS_TRANS("Release"), " s", 0, 10, 0.05, 1}};
+}  // namespace
+
+DuckView::DuckView(Model& model, uint32_t target) : model_(model), target_(target) {
+    Json now = Json::object();
+    for (const Json& d : model_.controller().handle(Json{{"cmd", "ducks"}}).value("ducks", Json::array()))
+        if (d["target"].get<uint32_t>() == target_) now = d;
+    for (const auto& k : kDuck) {
+        auto* l = labels_.add(new Label({}, TRANS(k.label)));
+        auto* s = sliders_.add(new Slider(Slider::LinearHorizontal, Slider::TextBoxRight));
+        s->setTextBoxStyle(Slider::TextBoxRight, false, 72, 22);
+        s->setRange(k.low, k.high, k.step);
+        s->setTextValueSuffix(k.unit);
+        s->setDoubleClickReturnValue(true, k.usual);
+        s->setValue(now.value(k.key, k.usual), dontSendNotification);
+        s->onValueChange = [this] { send(); };
+        addAndMakeVisible(l);
+        addAndMakeVisible(s);
+    }
+}
+
+void DuckView::send() {
+    const Json ducks = model_.controller().handle(Json{{"cmd", "ducks"}}).value("ducks", Json::array());
+    for (size_t i = 0; i < ducks.size(); ++i) {
+        if (ducks[i]["target"].get<uint32_t>() != target_) continue;
+        Json d = ducks[i];
+        for (int k = 0; k < sliders_.size(); ++k) d[kDuck[k].key] = sliders_[k]->getValue();
+        model_.run(Json{{"cmd", "duckSet"}, {"index", i}, {"duck", d}});
+    }
+}
+
+void DuckView::resized() {
+    auto b = getLocalBounds().reduced(8);
+    for (int i = 0; i < sliders_.size(); ++i) {
+        auto row = b.removeFromTop(32);
+        labels_[i]->setBounds(row.removeFromLeft(110));
+        sliders_[i]->setBounds(row.reduced(0, 3));
+    }
 }
 
 // ---- adding ----
@@ -1670,7 +1741,7 @@ void MixerView::saveScene(const std::string& name) {
 }
 
 void MixerView::recallScene(const std::string& name) {
-    if (model_.run(Json{{"cmd", "sceneRecall"}, {"name", name}, {"glide", settings::getInt("sceneGlide", 0)}}).empty()) showScene(name);
+    if (model_.run(Json{{"cmd", "sceneRecall"}, {"name", name}, {"glide", tuning::get(Tune::SceneGlide)}}).empty()) showScene(name);
 }
 
 void MixerView::deleteScene(const std::string& name) {
@@ -1691,9 +1762,11 @@ void MixerView::showSceneMenu(const std::string& name) {
     m.addItem(1, TRANS("Recall"));
     m.addItem(2, TRANS("Save"));
     m.addSeparator();
-    const int glide = settings::getInt("sceneGlide", 0);
+    const double glide = tuning::get(Tune::SceneGlide);
     const std::pair<int, String> glides[] = {{0, TRANS("At once")}, {1, TRANS("Glide 1 s")}, {3, TRANS("Glide 3 s")}, {5, TRANS("Glide 5 s")}};
     for (const auto& [seconds, label] : glides) m.addItem(10 + seconds, label, true, glide == seconds);
+    const bool other = std::none_of(std::begin(glides), std::end(glides), [&](const auto& g) { return glide == g.first; });
+    m.addItem(20, other ? TRANS("Other...") + "  " + String(glide) + " s" : TRANS("Other..."), true, other);
     m.addSeparator();
     m.addItem(3, TRANS("Delete scene"));
     m.showMenuAsync(PopupMenu::Options(), [self = SafePointer<MixerView>(this), name](int r) {
@@ -1701,7 +1774,14 @@ void MixerView::showSceneMenu(const std::string& name) {
         if (r == 1) self->recallScene(name);
         else if (r == 2) self->saveScene(name);
         else if (r == 3) self->deleteScene(name);
-        else settings::set("sceneGlide", r - 10);
+        else if (r == 20) askText(TRANS("Glide") + " (0 - 60 s)", String(tuning::get(Tune::SceneGlide)), [self](const String& said) {
+            tuning::set(Tune::SceneGlide, said.getDoubleValue());
+            if (self) AdvancedView::apply(self->model_.controller());
+        });
+        else {
+            tuning::set(Tune::SceneGlide, r - 10);
+            AdvancedView::apply(self->model_.controller());
+        }
     });
 }
 
@@ -2218,7 +2298,7 @@ void MixerView::openPlayer(uint32_t node) {
         content->setSize(840, 580);
     } else if (n->value("device", "") == "tape") {
         content = std::make_unique<TapeView>(model_, node);
-        content->setSize(640, 520);
+        content->setSize(640, 560);
     } else {
         return;
     }

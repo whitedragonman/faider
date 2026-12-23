@@ -67,6 +67,9 @@ private:
     juce::TextButton close_;
 };
 
+// A number or words asked for (then runs with what was typed; Cancel or Esc: not).
+void askText(const juce::String& title, const juce::String& now, std::function<void(const juce::String&)> then);
+
 // A yes-or-no question before something that can't be undone: then runs if the answer is the
 // button named yes (Cancel or Esc: not). Checks set answer, so nothing opens.
 void ask(juce::Component* owner, const juce::String& question, const juce::String& yes, std::function<void()> then);
@@ -80,6 +83,7 @@ public:
     juce::Font getTextButtonFont(juce::TextButton&, int height) override;
     void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
     int getSliderThumbRadius(juce::Slider&) override;
+    void drawCallOutBoxBackground(juce::CallOutBox&, juce::Graphics&, const juce::Path& outline, juce::Image&) override;
     void drawLinearSlider(juce::Graphics&, int x, int y, int w, int h, float pos, float min, float max,
                           juce::Slider::SliderStyle, juce::Slider&) override;
 
@@ -116,9 +120,9 @@ private:
     float level_ = 0.0f;
 };
 
-// A strip's meter: a bar on a dB scale (-60 to 0 dBFS; more room near the top), green to -18,
-// yellow to -6, red above; two side by side for a stereo strip (after its pan, so panning shows);
-// the scale's marks beside them; each side's peak held 1.5 s; a clip light each (0 dBFS) that
+// A strip's meter: a bar on a dB scale (-60 to 0 dBFS; more room near the top), green, yellow and
+// red from where Settings > Advanced says (-18 and -6); two side by side for a stereo strip (after its pan, so panning shows);
+// the scale's marks beside them; each side's peak held (1.5 s); a clip light each (0 dBFS) that
 // stays lit; the highest peak since, as a number. A click on it clears the lights and the number.
 class StripMeter : public juce::Component {
 public:
@@ -199,6 +203,7 @@ public:
     // Ducking from the strip menu: target down while key sounds (again: not), and how deep.
     void toggleDuck(uint32_t key, uint32_t target);
     void setDuckDepth(uint32_t target, float db);
+    void showDuckSettings(uint32_t target);  // (a DuckView, by the strip)
     // Meters and loudness read again (the view's timer does it 30 times a second).
     void updateMeters();
 
@@ -509,6 +514,7 @@ private:
     std::string inputsShape_;
     bool learning_ = false;
     std::vector<uint32_t> nodeIds_;
+    std::vector<std::string> sceneNames_;  // (choosing a scene: in place of the strips)
     std::vector<uint32_t> paramIds_;
     struct Row;
     std::vector<std::unique_ptr<Row>> rows_;
@@ -570,7 +576,8 @@ private:
 // Tape: one Tape source's playlist and its transport (it opens from the source on the desk), drawn
 // as a cassette deck: the cassette behind its window (reels turning at the speed it plays, the tape moving
 // from one reel to the other along the playlist, the track on its label), a counter and a lamp, piano
-// keys (eject adds files, play, pause, next, clear), and the playlist on the cassette's card.
+// keys (eject adds files, play, pause, next, clear), how long it takes to start and stop and whether
+// it loops, and the playlist on the cassette's card (double-click: played; right-click: its menu).
 class TapeView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
     TapeView(Model& model, uint32_t node);
@@ -581,6 +588,13 @@ public:
     juce::Button& playButton() { return play_; }
     size_t items() const { return items_.size(); }
     uint32_t node() const { return node_; }
+    juce::Slider& upSlider() { return up_; }
+    juce::Slider& downSlider() { return down_; }
+    juce::ToggleButton& loopButton() { return loop_; }
+    void playItem(size_t i);
+    void moveItem(size_t i, int by);
+    void removeItem(size_t i);
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;  // (a long playlist)
     // For checks and pictures: shown as if the tape said this ({"playlist","playing","speed","current","position"}).
     void show(const Json& tape);
 
@@ -597,8 +611,15 @@ private:
     std::unique_ptr<juce::LookAndFeel> keys_;  // (before the keys: they let go of it first)
     juce::Label title_;
     juce::TextButton add_, play_, pause_, next_, clear_;
-    juce::Label warning_;
-    std::vector<std::unique_ptr<juce::Label>> items_;
+    juce::Label warning_, upLabel_, downLabel_;
+    juce::Slider up_, down_;
+    juce::ToggleButton loop_;
+    struct Item;
+    std::vector<std::unique_ptr<Item>> items_;
+    void sendOptions();
+    void showItemMenu(size_t i);
+    void layOutItems();
+    int first_ = 0, fit_ = 1;  // the card's top item, and how many it has room for
     std::string shape_;
     std::unique_ptr<juce::FileChooser> chooser_;
     bool playing_ = false;
@@ -717,11 +738,16 @@ public:
     juce::Label* statusLabel(size_t row);
     int capturing() const { return capturing_; }
     void focusLost(FocusChangeType) override;
-    static const std::vector<std::pair<const char*, juce::String>>& fixedKeys();
+    juce::Button* ownKeyButton(int id) { return ownKeys_[id]; }  // (Faider's own keys: ownkeys::Id)
 
 private:
     struct Row;
-    juce::Rectangle<int> fixedArea_;
+    juce::Rectangle<int> ownArea_;
+    juce::OwnedArray<juce::TextButton> ownKeys_;
+    juce::Label ownStatus_;
+    int capturingOwn_ = -1;
+    void showOwnKeys();
+    void takeOwnKey(const juce::KeyPress& key);
     void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
     void set(size_t index);  // the row's choices, to the controller
     Model& model_;
@@ -873,9 +899,11 @@ public:
     juce::Label& folderLabel() { return folderState_; }
     juce::Label& ffmpegLabel() { return ffmpegState_; }
     void showFfmpeg();  // where ffmpeg is, or not found
+    void setName(const juce::String& pattern);  // ({strip}, {date}, {time}; what a file can't be called left out)
 
 private:
     Model& model_;
+    void fillNames();
     juce::Label folderLabel_, folderState_, nameLabel_, formatLabel_, ffmpegLabel_, ffmpegState_;
     juce::ComboBox name_, format_;
     juce::TextButton pickFolder_, openFolder_, pickFfmpeg_, pathFfmpeg_;
@@ -1034,6 +1062,49 @@ private:
     int selected_ = 0;
 };
 
+// How a strip ducks: how far, and from what level, how fast, how long it stays down and how it comes
+// back. For everything it ducks under.
+class DuckView : public juce::Component {
+public:
+    DuckView(Model& model, uint32_t target);
+    void resized() override;
+    void paint(juce::Graphics& g) override { g.fillAll(colours::panel); }
+    juce::Slider& slider(int i) { return *sliders_[i]; }  // db, threshold, attack, hold, release
+    static juce::Rectangle<int> size() { return {0, 0, 380, 5 * 32 + 16}; }
+
+private:
+    void send();
+    Model& model_;
+    uint32_t target_;
+    juce::OwnedArray<juce::Label> labels_;
+    juce::OwnedArray<juce::Slider> sliders_;
+};
+
+// Settings > Advanced: every number the console works by (Tuning.h), in groups, and what its window's
+// close button and tray icon do.
+class AdvancedView : public juce::Component {
+public:
+    AdvancedView();
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    juce::Slider& slider(int tune) { return *sliders_[tune]; }
+    juce::ComboBox& closeBox() { return close_; }
+    juce::ComboBox& trayBox() { return tray_; }
+    juce::Button& defaultsButton() { return defaults_; }
+    void show();  // the values as they are (one may have been changed elsewhere)
+    // What the controller goes by, handed to it (at the start, and as it changes).
+    static void apply(control::Controller& controller);
+    std::function<void()> onChange;
+
+private:
+    juce::Label closeLabel_, trayLabel_;
+    juce::ComboBox close_, tray_;
+    juce::OwnedArray<juce::Label> labels_;
+    juce::OwnedArray<juce::Slider> sliders_;
+    juce::TextButton defaults_;
+    std::vector<std::pair<juce::String, juce::Point<int>>> headings_;
+};
+
 // The console's window: the desk, and a status line. The tools open in windows of their own.
 class MainComponent : public juce::Component, private juce::ChangeListener {
 public:
@@ -1041,7 +1112,7 @@ public:
     ~MainComponent() override;
     void resized() override;
     void paint(juce::Graphics&) override;
-    // Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, Ctrl+K find.
+    // Faider's own keys (ownkeys): find, MIDI map, undo, redo.
     bool keyPressed(const juce::KeyPress&) override;
     void openPalette();
     Palette& palette() { return palette_; }
@@ -1054,6 +1125,7 @@ public:
     SettingsView& settings() { return settings_; }
     AppearanceView& appearance() { return appearance_; }
     RecordingView& recording() { return recording_; }
+    AdvancedView& advanced() { return advanced_; }
     SettingsPanel& settingsPanel() { return settingsPanel_; }
     HotkeysView& hotkeys() { return hotkeys_; }
     PreflightView& preflight() { return preflight_; }
@@ -1083,6 +1155,7 @@ private:
     MidiView midi_;
     SettingsView settings_;
     AppearanceView appearance_;
+    AdvancedView advanced_;
     RecordingView recording_;
     HotkeysView hotkeys_;
     PreflightView preflight_;

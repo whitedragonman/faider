@@ -297,6 +297,50 @@ void tapeSpin() {
     CHECK(t.speed() == 0.0f);
 }
 
+// The playlist changed as it plays: an item chosen, moved, removed; looped; played again from its end.
+void tapeList() {
+    TapePlayer t(open, 48000.0);
+    t.setSpin(0.0, 0.0);
+    for (const char* f : {"file:0.1:200000", "file:0.2:200000", "file:0.3:200000"}) t.add(f);
+    Block b(256);
+    auto settle = [&] {  // (the ring emptied, then filled again)
+        for (int i = 0; i < 3; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+            b.clear();
+            t.read(b.ch, 2, 256);
+        }
+        return b.l[255];
+    };
+    t.play(true);
+    CHECK(settle() == 0.1f);
+    CHECK(t.go(2) && settle() == 0.3f && t.current() == 2);
+    CHECK(!t.go(3) && !t.remove(3) && !t.move(0, 3));
+    CHECK(t.move(2, 0) && t.current() == 0 && settle() == 0.3f);  // (moved: it plays on)
+    CHECK(t.playlist() == (std::vector<std::string>{"file:0.3:200000", "file:0.1:200000", "file:0.2:200000"}));
+    CHECK(t.remove(2) && settle() == 0.3f && t.current() == 0);    // (another one gone: it plays on)
+    CHECK(t.remove(0) && settle() == 0.1f && t.current() == 0 && t.playlist().size() == 1);
+    t.next();  // (past the last: silence)
+    CHECK(settle() == 0.0f && t.current() == -1);
+    t.play(true);  // (played to its end: from the top)
+    CHECK(settle() == 0.1f);
+
+    // Looped: the first again straight after the last, and the counter starts again with it.
+    TapePlayer loop(open, 48000.0);
+    loop.setSpin(0.0, 0.0);
+    loop.setLoop(true);
+    loop.add("saw:4000");
+    loop.play(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    std::vector<float> heard;
+    for (int i = 0; i < 40; ++i) {
+        b.clear();
+        loop.read(b.ch, 2, 256);
+        heard.insert(heard.end(), b.l.begin(), b.l.end());
+    }
+    CHECK(heard[3999] * 65536.0f == 3999.0f && heard[4000] == 0.0f && heard[4001] * 65536.0f == 1.0f && heard[8500] * 65536.0f == 500.0f);
+    CHECK(loop.current() == 0 && std::fabs(loop.position() - 2240.0 / 48000.0) < 0.0001);
+}
+
 }  // namespace
 
 int main() {
@@ -304,5 +348,6 @@ int main() {
     padOptions();
     tape();
     tapeSpin();
+    tapeList();
     return finish("PlayersTest");
 }

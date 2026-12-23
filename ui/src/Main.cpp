@@ -8,6 +8,7 @@
 #include "Model.h"
 #include "SessionStore.h"
 #include "Settings.h"
+#include "Tuning.h"
 #include "Views.h"
 
 #include "faider/Version.h"
@@ -255,6 +256,7 @@ public:
         });
         // Recordings: where the record buttons put theirs.
         ui::RecordingView::apply(*controller_);
+        tuned();
         binder_ = std::make_unique<windows::Binder>(host_);
         binder_->deviceName = [this](const std::string& id) {
             for (const auto& d : backend_.list())
@@ -314,6 +316,7 @@ public:
         openMidi();
         model_ = std::make_unique<ui::Model>(*controller_, &catalog_);
         // The event log: what the start said, every error and note, and what happened.
+        log_.keepDays(ui::tuning::whole(ui::Tune::LogDays));  // (as set by now: a longer time asked for isn't cut short)
         log_.add("Faider " + String(FAIDER_VERSION));
         for (const auto& part : StringArray::fromTokens(String(info), "|", ""))
             if (part.trim().isNotEmpty()) log_.add(part.trim());
@@ -376,6 +379,11 @@ public:
         content->settings().restartNow = audio_.restartNow;
         content->appearance().restartNow = audio_.restartNow;
         main_ = content;
+        main_->advanced().onChange = [this] {
+            tuned();
+            if (miniView_) miniView_->refresh();
+            if (overlay_) overlay_->refresh();
+        };
         main_->settings().onNewVersion = [this](const String& version) {
             if (main_) main_->notices().add("updates", TRANS("Faider %1 is out").replace("%1", version));
             log_.add("Faider " + version + " is out");
@@ -492,7 +500,10 @@ public:
         const Image icon = ImageCache::getFromMemory(FaiderAssets::faider_png, FaiderAssets::faider_pngSize);
         tray_->setIconImage(icon, icon);
         tray_->setIconTooltip("Faider");
-        tray_->onClick = [this] { toggleMini(); };
+        tray_->onClick = [this] {
+            const String what = ui::settings::get("trayClick");
+            what == "main" ? showMain() : what == "overlay" ? toggleOverlay() : toggleMini();
+        };
         tray_->onMenu = [this] {
             PopupMenu menu;
             menu.addItem(1, TRANS("Open"));
@@ -510,9 +521,17 @@ public:
         };
     }
 
-    // Closed: to the tray, still running (said there the first time).
+    // Settings > Advanced, to what goes by it.
+    void tuned() {
+        ui::AdvancedView::apply(*controller_);
+        store_.versionsKept = static_cast<size_t>(ui::tuning::whole(ui::Tune::Versions));
+        store_.versionEvery = RelativeTime::minutes(ui::tuning::get(ui::Tune::VersionEvery));
+    }
+
+    // Closed: to the tray, still running (said there the first time), unless closing quits.
     void hideMain() {
         if (!window_) return;
+        if (ui::settings::get("closeTo") == "quit") return systemRequestedQuit();
         if (!tray_) return systemRequestedQuit();  // (no tray icon to come back from: closing quits)
         window_->keep();
         window_->setVisible(false);

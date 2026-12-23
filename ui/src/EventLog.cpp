@@ -17,9 +17,10 @@ namespace faider::ui {
 
 using namespace juce;
 
-EventLog::EventLog(File folder) : folder_(std::move(folder)) {
-    // Older than kDays: gone.
-    const Time cutoff = Time::getCurrentTime() - RelativeTime::days(kDays);
+EventLog::EventLog(File folder) : folder_(std::move(folder)) {}
+
+void EventLog::keepDays(int days) {
+    const Time cutoff = Time::getCurrentTime() - RelativeTime::days(days);
     for (const auto& f : folder_.findChildFiles(File::findFiles, false, "faider-*.log"))
         if (f.getLastModificationTime() < cutoff) f.deleteFile();
 }

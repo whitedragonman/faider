@@ -37,7 +37,8 @@ int getInt(const String& key, int fallback) {
 
 void set(const String& key, const var& value) {
     var v = load();
-    v.getDynamicObject()->setProperty(Identifier(key), value);
+    if (value.isVoid()) v.getDynamicObject()->removeProperty(Identifier(key));
+    else v.getDynamicObject()->setProperty(Identifier(key), value);
     // Written whole beside it, then moved over it: a crash part-way leaves the old one, not half a file.
     file().getParentDirectory().createDirectory();
     const File next = file().getSiblingFile(file().getFileName() + ".new");

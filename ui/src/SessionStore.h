@@ -2,7 +2,7 @@
 
 // Where the console keeps the mix (%APPDATA%\Faider-next): session.json, written within a second of
 // a change and always whole (written beside, then moved into place); earlier versions in history\
-// (the newest 60). A session.json that won't load is set aside as
+// (the newest 60, unless set). A session.json that won't load is set aside as
 // session.bad-<time>.json rather than written over.
 
 #include "faider/control/Controller.h"
@@ -39,7 +39,7 @@ public:
     std::vector<Version> versions() const;  // newest first
     std::optional<control::Json> read(const juce::File& f) const;
 
-    static constexpr int kVersions = 60;
+    size_t versionsKept = 60;
     juce::RelativeTime versionEvery = juce::RelativeTime::minutes(2);
 
 private:

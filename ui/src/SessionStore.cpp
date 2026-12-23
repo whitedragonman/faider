@@ -63,7 +63,7 @@ void SessionStore::keepVersion(const Json& session) {
     if (!writeWhole(to, text)) return;
     lastVersion_ = text;
     auto list = versions();
-    for (size_t i = kVersions; i < list.size(); ++i) list[i].file.deleteFile();
+    for (size_t i = versionsKept; i < list.size(); ++i) list[i].file.deleteFile();
 }
 
 std::vector<SessionStore::Version> SessionStore::versions() const {

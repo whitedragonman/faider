@@ -18,9 +18,11 @@ bool MidiSource::matches(const MidiMessage& m) const {
 nlohmann::json toJson(const MidiMapping& m) {
     nlohmann::json source = {{"channel", m.source.channel}, {"kind", m.source.note ? "note" : "cc"}, {"number", m.source.number}};
     if (!m.source.device.empty()) source["device"] = m.source.device;
-    nlohmann::json target = {{"action", m.target.action}, {"node", m.target.node}};
+    nlohmann::json target = {{"action", m.target.action}};
+    if (m.target.action == "scene") target["scene"] = m.target.scene;
+    else target["node"] = m.target.node;
     if (m.target.action == "param" || m.target.action == "bypass") target["slot"] = m.target.slot;
-    if (m.target.action == "param" || m.target.action == "pad") target["param"] = m.target.param;  // (pad: which pad)
+    if (m.target.action == "param" || m.target.action == "pad" || m.target.action == "send") target["param"] = m.target.param;  // (which pad, or mix)
     return {{"source", source}, {"target", target}};
 }
 
@@ -28,8 +30,14 @@ MidiTarget targetFromJson(const nlohmann::json& j) {
     if (!j.is_object()) throw std::runtime_error("the target isn't an object");
     MidiTarget t;
     t.action = j.value("action", "");
-    if (t.action != "fader" && t.action != "pan" && t.action != "param" && t.action != "mute" && t.action != "bypass" && t.action != "pad")
-        throw std::runtime_error("unknown action \"" + t.action + "\" (fader, pan, param, mute, bypass or pad)");
+    static const char* actions[] = {"fader", "pan", "param", "mute", "solo", "bypass", "send", "pad", "scene", "tape", "tapeNext", "record"};
+    if (std::none_of(std::begin(actions), std::end(actions), [&](const char* a) { return t.action == a; }))
+        throw std::runtime_error("unknown action \"" + t.action + "\" (fader, pan, param, mute, solo, bypass, send, pad, scene, tape, tapeNext or record)");
+    if (t.action == "scene") {
+        t.scene = j.value("scene", "");
+        if (t.scene.empty()) throw std::runtime_error("the target has no scene");
+        return t;
+    }
     t.node = j.value("node", 0u);
     if (t.node == 0) throw std::runtime_error("the target has no node");
     t.slot = j.value("slot", 0u);

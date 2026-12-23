@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Faider VERSION 0.2.1 LANGUAGES C CXX)
+project(Faider VERSION 0.3.0 LANGUAGES C CXX)
 # (the version is written here only: core/include/faider/Version.h.in carries it into the code,
 # the console, the plugins, the installer)
 configure_file(core/include/faider/Version.h.in "${CMAKE_BINARY_DIR}/generated/faider/Version.h" @ONLY)
@@ -226,7 +226,7 @@ faider_warnings(faider_control)
 # ---- The console (milestone 7): JUCE 8 (AGPLv3, as Faider) for the window only ----
 FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.12 GIT_SHALLOW ON)
 FetchContent_MakeAvailable(juce)
-set(FAIDER_UI_SOURCES ui/src/Model.cpp ui/src/Views.cpp ui/src/Pages.cpp ui/src/Desk.cpp ui/src/Frames.cpp ui/src/Language.cpp ui/src/Settings.cpp ui/src/Hotkeys.cpp ui/src/SessionStore.cpp ui/src/EventLog.cpp
+set(FAIDER_UI_SOURCES ui/src/Model.cpp ui/src/Views.cpp ui/src/Pages.cpp ui/src/Desk.cpp ui/src/Frames.cpp ui/src/Language.cpp ui/src/Settings.cpp ui/src/Tuning.cpp ui/src/Hotkeys.cpp ui/src/SessionStore.cpp ui/src/EventLog.cpp
     ui/src/Encode.cpp ui/src/Update.cpp)
 # The interface's translations (ui/i18n/<code>.txt), built in.
 file(GLOB FAIDER_TRANSLATIONS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/*.txt")

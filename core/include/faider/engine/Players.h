@@ -10,7 +10,8 @@
 // Tape: a playlist, streamed by a decoder thread into a ring (about 2 s), one file straight after
 // the other (gapless). The audio thread plays from the ring; if the decoder falls behind it plays
 // silence rather than wait. Play runs it up to speed and pause slows it to a stop, the pitch going
-// with it, as a tape machine does; at speed it plays what was decoded, sample for sample.
+// with it, as a tape machine does; at speed it plays what was decoded, sample for sample. How long
+// each takes is the tape's own setting, as is whether the playlist starts again at its end.
 
 #include "faider/engine/Engine.h"
 
@@ -112,7 +113,8 @@ private:
 };
 class TapePlayer : public SourcePort {
 public:
-    static constexpr double kSpinUp = 0.6, kSpinDown = 0.8;  // seconds, stopped to full speed and back
+    static constexpr double kSpinUp = 0.6, kSpinDown = 0.8;  // seconds, stopped to full speed and back (unless set)
+    static constexpr double kSpinMax = 10.0;
 
     TapePlayer(AudioOpener opener, double sampleRate);
     ~TapePlayer() override;
@@ -120,13 +122,21 @@ public:
     // Control thread.
     void add(const std::string& path);
     void clear();
-    void play(bool playing) { playing_ = playing; }
-    void next() { skip_ = true; }
+    void play(bool playing);  // (played to its end: from the top)
+    void next();
+    // The playlist's items by place (false: there's no such item).
+    bool go(size_t item);                    // that one next, at once
+    bool remove(size_t item);                // (the one playing: on to the one after it)
+    bool move(size_t item, size_t to);
+    void setLoop(bool loop) { loop_ = loop; }  // at the end, the first again
+    bool loop() const { return loop_.load(); }
     bool playing() const { return playing_.load(); }
     float speed() const { return speed_.load(); }       // now: 0 stopped, 1 full speed
     void setSpin(double up, double down) { spinUp_ = up, spinDown_ = down; }  // seconds (0: at once)
+    double spinUp() const { return spinUp_.load(); }
+    double spinDown() const { return spinDown_.load(); }
     std::vector<std::string> playlist() const;
-    int current() const { return current_.load(); }     // the item being heard (-1: none)
+    int current() const;                                // the item being heard (-1: none)
     double position() const;                            // seconds into it
     std::string lastError() const;
 
@@ -134,13 +144,20 @@ public:
 
 private:
     void decoder();
+    int placeOf(int id) const;  // (under mutex_) -1: not there
 
     AudioOpener opener_;
     double rate_;
-    mutable std::mutex mutex_;  // the playlist and errors (control and decoder threads)
-    std::vector<std::string> playlist_;
+    mutable std::mutex mutex_;  // the playlist, what's decoded and errors (control and decoder threads)
+    struct Item {
+        int id = 0;  // its own for good (places change as items are moved and removed)
+        std::string path;
+    };
+    std::vector<Item> playlist_;
+    int nextId_ = 0;
+    size_t item_ = 0;       // the place being decoded (the playlist's size: all of it has been)
+    bool restart_ = false;  // item_ was chosen: what's buffered goes, and it's decoded from its start
     std::string error_;
-    uint64_t generation_ = 0;   // bumped by clear(): the decoder starts over
 
     std::vector<float> ring_;   // interleaved stereo
     size_t capacity_ = 0;       // frames
@@ -148,13 +165,13 @@ private:
     // Where each item starts in the stream (so what's heard is known, not what's decoded).
     struct Mark {
         std::atomic<uint64_t> at{0};
-        std::atomic<int> item{-1};
+        std::atomic<int> item{-1};  // (its id)
     };
     std::array<Mark, 64> marks_;
     std::atomic<uint32_t> marksWritten_{0};
-    std::atomic<int> current_{-1};
+    std::atomic<int> current_{-1};  // (its id)
     std::atomic<uint64_t> itemStart_{0};
-    std::atomic<bool> playing_{false}, skip_{false}, stop_{false}, flush_{false};
+    std::atomic<bool> playing_{false}, loop_{false}, stop_{false}, flush_{false};
     std::atomic<double> spinUp_{kSpinUp}, spinDown_{kSpinDown};
     std::atomic<float> speed_{0.0f};  // (written by the audio thread)
     double between_ = 0.0;            // audio side: how far past the frame at tail_ it is (0 to 1)

@@ -188,20 +188,86 @@ TapePlayer::~TapePlayer() {
 
 void TapePlayer::add(const std::string& path) {
     std::lock_guard<std::mutex> lock(mutex_);
-    playlist_.push_back(path);
+    playlist_.push_back({nextId_++, path});
 }
 
 void TapePlayer::clear() {
     std::lock_guard<std::mutex> lock(mutex_);
     playlist_.clear();
-    ++generation_;
+    item_ = 0;
+    restart_ = true;
     playing_ = false;
     flush_ = true;
 }
 
+void TapePlayer::play(bool playing) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    // All of it decoded and heard: from the top.
+    if (playing && !playlist_.empty() && item_ >= playlist_.size() && !restart_ && !flush_.load() && tail_.load() >= head_.load()) {
+        item_ = 0;
+        restart_ = true;
+    }
+    playing_ = playing;
+}
+
+void TapePlayer::next() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    // After the one heard, not the one being decoded (that can be further on); pressed again before
+    // it has moved, one further.
+    const int heard = restart_ || flush_.load() ? -1 : placeOf(current_.load());
+    item_ = std::min(playlist_.size(), (heard >= 0 ? static_cast<size_t>(heard) : item_) + 1);
+    restart_ = true;
+}
+
+bool TapePlayer::go(size_t item) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (item >= playlist_.size()) return false;
+    item_ = item;
+    restart_ = true;
+    return true;
+}
+
+bool TapePlayer::remove(size_t item) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (item >= playlist_.size()) return false;
+    const bool inUse = item == item_ || playlist_[item].id == current_.load();
+    playlist_.erase(playlist_.begin() + static_cast<std::ptrdiff_t>(item));
+    if (inUse) {
+        item_ = item;
+        restart_ = true;
+    } else if (item < item_) {
+        --item_;
+    }
+    return true;
+}
+
+bool TapePlayer::move(size_t item, size_t to) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (item >= playlist_.size() || to >= playlist_.size()) return false;
+    const int decoding = item_ < playlist_.size() ? playlist_[item_].id : -1;
+    const Item moved = playlist_[item];
+    playlist_.erase(playlist_.begin() + static_cast<std::ptrdiff_t>(item));
+    playlist_.insert(playlist_.begin() + static_cast<std::ptrdiff_t>(to), moved);
+    if (decoding >= 0) item_ = static_cast<size_t>(placeOf(decoding));
+    return true;
+}
+
+int TapePlayer::placeOf(int id) const {
+    for (size_t i = 0; i < playlist_.size(); ++i)
+        if (playlist_[i].id == id) return static_cast<int>(i);
+    return -1;
+}
+
+int TapePlayer::current() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return placeOf(current_.load());
+}
+
 std::vector<std::string> TapePlayer::playlist() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return playlist_;
+    std::vector<std::string> out;
+    for (const Item& i : playlist_) out.push_back(i.path);
+    return out;
 }
 
 std::string TapePlayer::lastError() const {
@@ -217,15 +283,12 @@ double TapePlayer::position() const {
 void TapePlayer::decoder() {
     std::vector<float> l(4096), r(4096);
     std::unique_ptr<AudioReader> reader;
-    size_t item = 0;
-    uint64_t generation = 0;
+    bool any = false;  // (this file has had something in it)
     while (!stop_.load()) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (generation != generation_ || skip_.exchange(false)) {
-                if (generation != generation_) item = 0;
-                else ++item;
-                generation = generation_;
+            if (restart_) {
+                restart_ = false;
                 reader.reset();
                 flush_ = true;  // what's buffered isn't what comes next
             }
@@ -235,26 +298,31 @@ void TapePlayer::decoder() {
             continue;
         }
         if (!reader) {
-            std::string path;
+            Item item;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
-                if (item < playlist_.size()) path = playlist_[item];
+                if (item_ >= playlist_.size() && loop_.load()) item_ = 0;
+                if (item_ < playlist_.size()) item = playlist_[item_];
             }
-            if (path.empty()) {
+            if (item.path.empty()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
                 continue;
             }
             std::string error;
-            reader = opener_ ? opener_(path, rate_, error) : nullptr;
+            reader = opener_ ? opener_(item.path, rate_, error) : nullptr;
+            any = false;
             if (!reader) {
-                std::lock_guard<std::mutex> lock(mutex_);
-                error_ = path + ": " + error;
-                ++item;  // a file that won't open is skipped
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    error_ = item.path + ": " + error;
+                    if (!restart_) ++item_;  // a file that won't open is skipped
+                }
+                if (loop_.load()) std::this_thread::sleep_for(std::chrono::milliseconds(50));  // (none may open)
                 continue;
             }
             const uint32_t m = marksWritten_.load();
             marks_[m % marks_.size()].at = head_.load();
-            marks_[m % marks_.size()].item = static_cast<int>(item);
+            marks_[m % marks_.size()].item = item.id;
             marksWritten_.store(m + 1, std::memory_order_release);
         }
         const uint64_t head = head_.load(std::memory_order_relaxed), tail = tail_.load(std::memory_order_acquire);
@@ -266,9 +334,14 @@ void TapePlayer::decoder() {
         const uint32_t n = reader->read(l.data(), r.data(), 4096);
         if (n == 0) {  // the end of this file: straight on to the next
             reader.reset();
-            ++item;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if (!restart_) ++item_;
+            }
+            if (!any) std::this_thread::sleep_for(std::chrono::milliseconds(20));  // (an empty one, perhaps looped)
             continue;
         }
+        any = true;
         for (uint32_t i = 0; i < n; ++i) {
             float* frame = ring_.data() + ((head + i) % capacity_) * 2;
             frame[0] = l[i];
@@ -345,7 +418,7 @@ void TapePlayer::read(float* const* ch, uint32_t numChannels, uint32_t frames) n
     const uint32_t marks = marksWritten_.load(std::memory_order_acquire);
     for (uint32_t k = marks > marks_.size() ? marks - static_cast<uint32_t>(marks_.size()) : 0; k < marks; ++k) {
         const Mark& m = marks_[k % marks_.size()];
-        if (m.at.load() <= tail && m.item.load() != current_.load()) {
+        if (m.at.load() <= tail && (m.item.load() != current_.load() || m.at.load() != itemStart_.load())) {
             if (k + 1 == marks || marks_[(k + 1) % marks_.size()].at.load() > tail) {
                 current_ = m.item.load();
                 itemStart_ = m.at.load();

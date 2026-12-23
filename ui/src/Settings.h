@@ -9,7 +9,7 @@ namespace faider::ui::settings {
 
 juce::String get(const juce::String& key, const juce::String& fallback = {});
 int getInt(const juce::String& key, int fallback);
-void set(const juce::String& key, const juce::var& value);
+void set(const juce::String& key, const juce::var& value);  // (var(): forgotten)
 // Where it's kept (checks point it elsewhere, so a real one isn't touched).
 void setFile(const juce::File& file);
 juce::File where();

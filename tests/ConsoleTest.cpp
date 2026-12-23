@@ -6,6 +6,7 @@
 
 #include "../ui/src/Encode.h"
 #include "../ui/src/EventLog.h"
+#include "../ui/src/Tuning.h"
 #include "../ui/src/Frames.h"
 #include "../ui/src/Language.h"
 #include "../ui/src/Model.h"
@@ -754,7 +755,20 @@ void console() {
         CHECK(controller.handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"][1]["key"] == "");
         CHECK(keys.rows() == 2 && keys.statusLabel(1)->getText().isEmpty());
         model.run(control::Json{{"cmd", "hotkeyRemove"}, {"index", 1}});
-        CHECK(ui::HotkeysView::fixedKeys().size() == 4);
+        // Faider's own keys: another for Find (one of the others: refused), then the usual one again.
+        CHECK(keys.ownKeyButton(ui::ownkeys::Find)->getButtonText() == "Ctrl+K");
+        keys.ownKeyButton(ui::ownkeys::Find)->onClick();
+        CHECK(keys.keyPressed(KeyPress('z', ModifierKeys::ctrlModifier, 0)) && ui::ownkeys::text(ui::ownkeys::Find) == "Ctrl+K");
+        CHECK(keys.keyPressed(KeyPress('f', ModifierKeys::ctrlModifier, 0)) && keys.ownKeyButton(ui::ownkeys::Find)->getButtonText() == "Ctrl+F");
+        CHECK(!main.keyPressed(KeyPress('k', ModifierKeys::ctrlModifier, 0)) && main.keyPressed(KeyPress('f', ModifierKeys::ctrlModifier, 0)));
+        main.palette().close();
+        keys.ownKeyButton(ui::ownkeys::Find)->onClick();
+        CHECK(keys.keyPressed(KeyPress(KeyPress::deleteKey)) && ui::ownkeys::text(ui::ownkeys::Find) == "Ctrl+K");
+        // An action with nothing to work on here: refused, the row as it was.
+        keys.refresh();
+        for (int i = 0; i < keys.actionBox(0)->getNumItems(); ++i)
+            if (keys.actionBox(0)->getItemText(i) == "Solo") keys.actionBox(0)->setSelectedItemIndex(i, sendNotificationSync);
+        CHECK(controller.handle(control::Json{{"cmd", "hotkeys"}})["hotkeys"][0]["action"] == "solo" && keys.targetBox(0)->getNumItems() == 1);  // (not the output)
         // (the remove button)
         model.run(control::Json{{"cmd", "hotkeyRemove"}, {"index", 0}});
         keys.refresh();
@@ -931,6 +945,11 @@ void console() {
         const File made(String::fromUTF8(off.value("path", std::string()).c_str()));
         CHECK(made.existsAsFile() && made.getParentDirectory().getParentDirectory() == was && made.getParentDirectory().getFileName().length() == 10);
         was.deleteRecursively();
+        // A name of one's own: what a file can't be called left out.
+        main.recording().setName("Show/{strip}: {time}?");
+        CHECK(ui::settings::get("recordName") == "Show\\{strip} {time}" && main.recording().nameBox().getText() == "Show\\Voice 20-15-00");
+        main.recording().nameBox().setSelectedId(1, sendNotificationSync);
+        CHECK(ui::settings::get("recordName") == "{strip} {date} {time}");
         CHECK(main.recording().folderLabel().getText() == was.getFullPathName());
     }
 
@@ -966,8 +985,65 @@ void console() {
         desk.setDuckDepth(speakers, -18.0f);
         ducks = controller.handle(control::Json{{"cmd", "ducks"}})["ducks"];
         CHECK(ducks.size() == 1 && ducks[0]["db"] == -18.0f);
+        // Its settings, beside the strip.
+        desk.showDuckSettings(speakers);
+        auto* duck = dynamic_cast<ui::DuckView*>(popout.get());
+        CHECK(duck && duck->slider(0).getValue() == -18.0);
+        if (duck) {
+            duck->slider(1).setValue(-25.0, sendNotificationSync);
+            duck->slider(4).setValue(3.0, sendNotificationSync);
+            ducks = controller.handle(control::Json{{"cmd", "ducks"}})["ducks"];
+            CHECK(ducks[0]["db"] == -18.0f && ducks[0]["threshold"] == -25.0f && ducks[0]["release"] == 3.0);
+            if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+                FileOutputStream out(File(folder).getChildFile("duck.png"));
+                out.setPosition(0);
+                out.truncate();
+                PNGImageFormat().writeImageToStream(duck->createComponentSnapshot(duck->getLocalBounds(), true, 2.0f), out);
+            }
+        }
+        popout.reset();
         desk.toggleDuck(voice, speakers);
         CHECK(controller.handle(control::Json{{"cmd", "ducks"}})["ducks"].empty());
+    }
+
+    // Advanced: each number kept, used at once, and put back.
+    {
+        auto& page = main.advanced();
+        int told = 0;
+        page.onChange = [&] { ++told; };
+        auto at = [&](ui::Tune t) -> Slider& { return page.slider(static_cast<int>(t)); };
+        for (const auto& i : ui::tuning::items()) CHECK(ui::tuning::item(i.id).key == std::string(i.key) && at(i.id).getValue() == i.usual);
+        main.openTool("advanced");
+        if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+            for (const char* name : {"advanced", "hotkeys"}) {
+                main.settingsPanel().show(name);
+                FileOutputStream out(File(folder).getChildFile("settings-" + String(name) + ".png"));
+                out.setPosition(0);
+                out.truncate();
+                PNGImageFormat().writeImageToStream(main.settingsPanel().createComponentSnapshot(main.settingsPanel().getLocalBounds()), out);
+            }
+        }
+        at(ui::Tune::OverlayWidth).setValue(400, sendNotificationSync);
+        at(ui::Tune::OverlayScenes).setValue(0, sendNotificationSync);
+        at(ui::Tune::MiniHeight).setValue(500, sendNotificationSync);
+        at(ui::Tune::NoticeCount).setValue(2, sendNotificationSync);
+        page.closeBox().setSelectedId(2, sendNotificationSync);
+        page.trayBox().setSelectedId(3, sendNotificationSync);
+        CHECK(told == 6 && ui::settings::get("overlayWidth").getIntValue() == 400 && ui::settings::get("closeTo") == "quit" && ui::settings::get("trayClick") == "overlay");
+        ui::tuning::reload();  // (as the next start reads them)
+        CHECK(ui::tuning::get(ui::Tune::MiniHeight) == 500.0);
+        {
+            ui::Overlay overlay(model);
+            ui::MiniMixer mini(model);
+            CHECK(overlay.getWidth() == 400 && overlay.sceneKeys() == 0 && mini.getHeight() == 500);
+            ui::Notices notices;
+            for (int i = 0; i < 5; ++i) notices.add("scenes", String(i));
+            CHECK(notices.count() == 2 && notices.text(1) == "4");
+        }
+        page.defaultsButton().onClick();
+        CHECK(at(ui::Tune::OverlayWidth).getValue() == 240.0 && ui::settings::get("overlayWidth").isEmpty() && ui::settings::get("closeTo").isEmpty());
+        CHECK(page.closeBox().getSelectedId() == 1 && page.trayBox().getSelectedId() == 1);
+        page.onChange = nullptr;
     }
 
     // The mix kept: written only when it's changed, the newest 60 versions, a damaged file set aside
@@ -984,6 +1060,9 @@ void console() {
         CHECK(store.versions().size() == 1);
         for (int i = 0; i < 65; ++i) store.keepVersion(control::Json{{"n", i}});
         CHECK(store.versions().size() == 60 && store.read(store.versions().front().file).value()["n"] == 64);
+        store.versionsKept = 10;
+        store.keepVersion(control::Json{{"n", 65}});
+        CHECK(store.versions().size() == 10);
         store.file().replaceWithText("{ broken");
         ui::SessionStore again(folder);
         CHECK(!again.load(why) && why.find("session.bad-") != std::string::npos && !again.file().existsAsFile());
@@ -1007,6 +1086,9 @@ void console() {
         old.replaceWithText("old");
         old.setLastModificationTime(Time::getCurrentTime() - RelativeTime::days(30));
         ui::EventLog log(folder);
+        log.keepDays(60);
+        CHECK(old.existsAsFile());
+        log.keepDays(14);
         CHECK(!old.existsAsFile());
         log.add("Started");
         log.add("Devices changed");
@@ -1298,6 +1380,19 @@ void console() {
     CHECK(!main.mixer().mapping() && !controller.learning());
     main.midi().clearAll(false);
     main.midi().inputs = nullptr;
+    // A scene as a target: the scenes in place of the strips.
+    controller.handle(control::Json{{"cmd", "sceneSave"}, {"name", "Midi"}});
+    for (int i = 0; i < main.midi().actionBox().getNumItems(); ++i)
+        if (main.midi().actionBox().getItemText(i) == "Scene") main.midi().actionBox().setSelectedItemIndex(i, sendNotificationSync);
+    CHECK(main.midi().nodeBox().getNumItems() >= 1);
+    main.midi().nodeBox().setSelectedItemIndex(0, sendNotificationSync);
+    main.midi().learnButton().onClick();
+    CHECK(controller.learning());
+    controller.midi(control::MidiMessage{"Pad", 0x90, 50, 100});
+    CHECK(controller.handle(control::Json{{"cmd", "midiMappings"}})["mappings"][0]["target"].contains("scene"));
+    main.midi().clearAll(false);
+    controller.handle(control::Json{{"cmd", "sceneDelete"}, {"name", "Midi"}});
+    main.midi().actionBox().setSelectedItemIndex(0, sendNotificationSync);
     main.midi().setInput = nullptr;
 
     // Adding an app as a source: the apps using audio are offered by name (not typed).
@@ -1345,6 +1440,21 @@ void console() {
         tape->playButton().onClick();
         CHECK(model.lastError().empty());
         CHECK(drawn(tape->createComponentSnapshot(tape->getLocalBounds())) > 0.05f);
+        // Its times and loop, the tape's; its playlist, by item.
+        tape->upSlider().setValue(2.0, sendNotificationSync);
+        tape->downSlider().setValue(0.0, sendNotificationSync);
+        tape->loopButton().setToggleState(true, dontSendNotification);
+        tape->loopButton().onClick();
+        const auto of = [&](const char* what) { return controller.handle(control::Json{{"cmd", "tape"}, {"node", tapeNode}})[what]; };
+        CHECK(of("options") == (control::Json{{"up", 2.0}, {"down", 0.0}, {"loop", true}}));
+        controller.setAudioOpener([](const std::string&, double, std::string& why) { why = "no"; return std::unique_ptr<engine::AudioReader>(); });
+        for (const char* f : {"a.wav", "b.wav", "c.wav"}) controller.handle(control::Json{{"cmd", "tapeAdd"}, {"node", tapeNode}, {"path", f}});
+        tape->refresh();
+        tape->moveItem(2, -1);
+        tape->removeItem(0);
+        CHECK(tape->items() == 2 && of("playlist") == (control::Json{"c.wav", "b.wav"}));
+        tape->playItem(1);
+        CHECK(model.lastError().empty() && of("playing") == true);
         if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
             auto save = [&](const char* name) {
                 PNGImageFormat png;
@@ -1358,6 +1468,7 @@ void console() {
                                      {"playing", true}, {"current", 1}, {"position", 83.0}});
             CHECK(tape->items() == 3);
             save("tape.png");
+            tape->refresh();
         }
     }
     popout.reset();

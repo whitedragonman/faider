@@ -1,7 +1,7 @@
 #pragma once
 
 // What happened, for when something goes wrong: %APPDATA%\Faider-next\logs\faider-<date>.log, a line
-// each ("14:02:11  text", a problem marked "!"), the newest 14 days kept. And crashes: a minidump
+// each ("14:02:11  text", a problem marked "!"), the newest 14 days kept (unless set). And crashes: a minidump
 // in crashes\ (Windows' own format, for a debugger), said at the next start.
 
 #include <juce_core/juce_core.h>
@@ -13,10 +13,10 @@ namespace faider::ui {
 class EventLog {
 public:
     explicit EventLog(juce::File folder);
+    void keepDays(int days);  // older ones deleted
     void add(const juce::String& text, bool problem = false);
     juce::File today() const;
     juce::StringArray tail(int lines) const;
-    static constexpr int kDays = 14;
 
 private:
     juce::File folder_;

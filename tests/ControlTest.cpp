@@ -460,6 +460,102 @@ void hotkeys() {
     CHECK(c.handle(Json{{"cmd", "hotkeyRemove"}, {"index", 5}})["ok"] == false);
     CHECK(ok(c, {{"cmd", "hotkeyRemove"}, {"index", 0}})["ok"] == true);
 }
+// Hotkeys and MIDI on solo, recording, tapes, scenes, mix levels and undo; a tape's settings kept.
+void moreActions() {
+    engine::Engine e(48000.0, 256);
+    control::Controller c(e);
+    ok(c, kGraph);
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "addNode"}, {"id", 2}, {"kind", "source"}, {"name", "Tape"}, {"device", "tape"}}}}});
+    auto add = [&](const Json& h) { return ok(c, {{"cmd", "hotkeyAdd"}, {"hotkey", h}})["index"].get<int>(); };
+    auto press = [&](int i) {
+        CHECK(ok(c, {{"cmd", "hotkeyPress"}, {"index", i}})["ok"] == true);
+        ok(c, {{"cmd", "hotkeyRelease"}, {"index", i}});
+    };
+    auto solo = [&] {
+        const Json graph = ok(c, {{"cmd", "graph"}});
+        for (const Json& n : graph["nodes"])
+            if (n["id"] == 10) return n.value("solo", false);
+        return false;
+    };
+    auto playing = [&] { return ok(c, {{"cmd", "tape"}, {"node", 2}})["playing"] == true; };
+    press(add({{"key", "F1"}, {"action", "solo"}, {"node", 10}}));
+    CHECK(solo());
+    const int tape = add({{"key", "F2"}, {"action", "tape"}, {"node", 2}});
+    press(tape);
+    CHECK(playing());
+    press(tape);
+    CHECK(!playing());
+    press(add({{"key", "F3"}, {"action", "tapeNext"}, {"node", 2}}));
+    ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", -6}});
+    press(add({{"key", "F4"}, {"action", "undo"}}));
+    CHECK(e.fader(graph::NodeId{10}) == 0.0f);
+    press(add({{"key", "F5"}, {"action", "redo"}}));
+    CHECK(e.fader(graph::NodeId{10}) == -6.0f);
+    CHECK(c.handle(Json{{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F6"}, {"action", "solo"}, {"node", 30}}}})["ok"] == false);  // (an output)
+    CHECK(c.handle(Json{{"cmd", "hotkeyAdd"}, {"hotkey", {{"key", "F6"}, {"action", "tape"}, {"node", 1}}}})["ok"] == false);   // (not a tape)
+
+    // Recording, on and off, never over a file that's there.
+    const auto folder = std::filesystem::temp_directory_path() / "faider-hotkey-record";
+    std::filesystem::remove_all(folder);
+    c.setRecordFolder(folder.string());
+    c.setRecordName("{strip}");
+    const int record = add({{"key", "F7"}, {"action", "record"}, {"node", 10}});
+    press(record);
+    CHECK(ok(c, {{"cmd", "recordings"}})["recordings"].size() == 1);
+    press(record);
+    CHECK(ok(c, {{"cmd", "recordings"}})["recordings"].empty() && std::filesystem::exists(folder / "Voice.wav"));
+    const int all = add({{"key", "F8"}, {"action", "recordAll"}});
+    press(all);
+    CHECK(ok(c, {{"cmd", "recordings"}})["recordings"].size() == 2);
+    press(all);
+    CHECK(ok(c, {{"cmd", "recordings"}})["recordings"].empty() && std::filesystem::exists(folder / "Voice (2).wav"));
+    std::filesystem::remove_all(folder);
+
+    // MIDI: a CC button acts as it gets to its upper half, once.
+    auto map = [&](int number, const Json& target) {
+        CHECK(ok(c, {{"cmd", "midiMap"}, {"mapping", {{"source", {{"kind", "cc"}, {"number", number}}}, {"target", target}}}})["ok"] == true);
+    };
+    auto cc = [&](uint8_t number, uint8_t value) { c.midi(control::MidiMessage{"Pad", 0xB0, number, value}); };
+    map(1, {{"action", "tape"}, {"node", 2}});
+    cc(1, 127), cc(1, 120);
+    CHECK(playing());
+    cc(1, 0), cc(1, 127);
+    CHECK(!playing());
+    map(2, {{"action", "solo"}, {"node", 10}});
+    cc(2, 0);
+    CHECK(!solo());
+    map(3, {{"action", "send"}, {"node", 10}, {"param", 30}});
+    cc(3, 0);
+    CHECK(e.send(graph::NodeId{10}, graph::NodeId{30}) == engine::kFaderMin);
+    ok(c, {{"cmd", "sceneSave"}, {"name", "Low"}});
+    ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", 0}});
+    map(4, {{"action", "scene"}, {"scene", "Low"}});
+    cc(4, 127);
+    CHECK(e.fader(graph::NodeId{10}) == -6.0f);
+    // How long a scene takes, unless its recall says.
+    ok(c, {{"cmd", "setFader"}, {"node", 10}, {"db", 0}});
+    c.setSceneGlide(30.0);
+    ok(c, {{"cmd", "sceneRecall"}, {"name", "Low"}});
+    CHECK(e.fader(graph::NodeId{10}) > -6.0f);
+    ok(c, {{"cmd", "sceneRecall"}, {"name", "Low"}, {"glide", 0}});
+    CHECK(e.fader(graph::NodeId{10}) == -6.0f);
+
+    // A tape's settings: checked, and kept with the mix; so is all of the above.
+    CHECK(c.handle(Json{{"cmd", "tapeOptions"}, {"node", 2}, {"up", 11}})["ok"] == false);
+    CHECK(c.handle(Json{{"cmd", "tapeGo"}, {"node", 2}, {"item", 0}})["ok"] == false);
+    ok(c, {{"cmd", "tapeOptions"}, {"node", 2}, {"up", 2.5}, {"loop", true}});
+    const Json s = ok(c, {{"cmd", "session"}})["session"];
+    engine::Engine e2(48000.0, 256);
+    control::Controller c2(e2);
+    CHECK(c2.loadSession(s).empty());
+    const Json options = ok(c2, {{"cmd", "tape"}, {"node", 2}})["options"];
+    CHECK(options["up"] == 2.5 && options["down"] == 0.8 && options["loop"] == true);
+    CHECK(ok(c2, {{"cmd", "hotkeys"}})["hotkeys"].size() == 7 && ok(c2, {{"cmd", "midiMappings"}})["mappings"].size() == 4);
+    // The mix a level goes to, removed: that mapping goes; the scene's (no strip's) stays.
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", 30}}}}});
+    CHECK(ok(c, {{"cmd", "midiMappings"}})["mappings"].size() == 3);
+}
+
 // Ducking: the target down while the key sounds (its fader untouched), back once the key is quiet;
 // checked; kept in sessions; gone with a node.
 void ducking() {
@@ -503,6 +599,21 @@ void ducking() {
     e.process(256);
     c.tick();
     CHECK(e.duck(music) == -12.0f);
+    // Changed as it is: deeper at once; a threshold over the voice lets go; an attack takes its time.
+    auto set = [&](const Json& more) {
+        Json d = {{"key", 10}, {"target", 20}, {"db", -18}, {"hold", 0}, {"release", 0}};
+        d.update(more);
+        ok(c, {{"cmd", "duckSet"}, {"index", 0}, {"duck", d}});
+    };
+    set(Json::object());
+    CHECK(e.duck(music) == -18.0f);
+    set({{"threshold", 0}});
+    CHECK(e.duck(music) == 0.0f);
+    set({{"attack", 2}});
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    c.tick();
+    CHECK(e.duck(music) < 0.0f && e.duck(music) > -9.0f);
+    CHECK(c.handle(Json{{"cmd", "duckSet"}, {"index", 0}, {"duck", {{"key", 10}, {"target", 30}}}})["ok"] == false);
     ok(c, {{"cmd", "duckRemove"}, {"index", 0}});
     CHECK(e.duck(music) == 0.0f && ok(c, {{"cmd", "ducks"}})["ducks"].empty());
     ok(c, {{"cmd", "duckAdd"}, {"duck", {{"key", 10}, {"target", 20}, {"db", -12}, {"hold", 0}, {"release", 0}}}});
@@ -1349,6 +1460,7 @@ int main() {
     stripsAndUndo();
     pluginsKept();
     hotkeys();
+    moreActions();
     ducking();
     soloAndStrips();
     midi();

@@ -30,8 +30,11 @@ struct MidiSource {
 };
 
 struct MidiTarget {
-    std::string action;  // "fader", "pan", "param", "mute", "bypass", "pad"
-    uint32_t node = 0, slot = 0, param = 0;
+    // "fader", "pan", "param", "mute", "solo", "bypass", "send" (a strip's level in a mix), "pad",
+    // "scene", "tape" (play, pause), "tapeNext", "record"
+    std::string action;
+    uint32_t node = 0, slot = 0, param = 0;  // (param: a pad's number, or the mix a send goes to)
+    std::string scene;                       // (a scene has no node)
     bool operator==(const MidiTarget&) const = default;
 };
 
@@ -39,6 +42,7 @@ struct MidiMapping {
     MidiSource source;
     MidiTarget target;
     double movedAt = 0.0;  // when its control last moved (steady seconds; not saved)
+    bool down = false;     // a CC in its upper half (what happens on a press happens as it gets there)
 };
 
 nlohmann::json toJson(const MidiMapping& m);

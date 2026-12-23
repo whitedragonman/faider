@@ -121,6 +121,18 @@ Json padOptionsJson(const engine::PadOptions& o) {
     return {{"mode", modes[o.mode]}, {"choke", o.choke}, {"db", o.db}, {"start", o.start}, {"end", o.end}, {"fadeIn", o.fadeIn}, {"fadeOut", o.fadeOut}};
 }
 
+// A tape's settings as JSON, and set from it (keys left out: as they are).
+Json tapeOptionsJson(const engine::TapePlayer& t) { return {{"up", t.spinUp()}, {"down", t.spinDown()}, {"loop", t.loop()}}; }
+
+void tapeOptions(engine::TapePlayer& t, const Json& j) {
+    const double up = j.value("up", t.spinUp()), down = j.value("down", t.spinDown());
+    const bool loop = j.value("loop", t.loop());
+    if (!(up >= 0.0 && up <= engine::TapePlayer::kSpinMax && down >= 0.0 && down <= engine::TapePlayer::kSpinMax))
+        throw std::runtime_error("up and down: 0..10 seconds");
+    t.setSpin(up, down);
+    t.setLoop(loop);
+}
+
 engine::PadOptions padOptionsOf(const Json& j, engine::PadOptions o) {
     if (j.contains("mode")) {
         const auto m = j.at("mode").get<std::string>();
@@ -553,7 +565,7 @@ std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) 
             for (const Duck& d : before->ducks)
                 if (back.count(d.key) || back.count(d.target)) step.undo.push_back({{"cmd", "duckAdd"}, {"duck", duckJson(d)}});
             for (const MidiMapping& m : before->midi)
-                if (back.count(m.target.node)) step.undo.push_back({{"cmd", "midiMap"}, {"mapping", toJson(m)}});
+                if (back.count(m.target.node) || (m.target.action == "send" && back.count(m.target.param))) step.undo.push_back({{"cmd", "midiMap"}, {"mapping", toJson(m)}});
             step.undo.push_back({{"cmd", "setOrder"}, {"nodes", before->order}});
         };
     } else {
@@ -588,9 +600,16 @@ std::string Controller::replay(const std::vector<Json>& commands) {
     return why;
 }
 
+namespace {
+bool hotkeyHasNode(const std::string& action) {
+    static const char* actions[] = {"mute", "talk", "cut", "solo", "record", "pad", "tape", "tapeNext"};
+    return std::any_of(std::begin(actions), std::end(actions), [&](const char* a) { return action == a; });
+}
+}  // namespace
+
 Json Controller::hotkeyJson(const Hotkey& h) {
     Json j = {{"key", h.key}, {"action", h.action}};
-    if (h.action == "mute" || h.action == "talk" || h.action == "cut" || h.action == "pad") j["node"] = h.node;
+    if (hotkeyHasNode(h.action)) j["node"] = h.node;
     if (h.action == "pad") j["pad"] = h.pad;
     if (h.action == "scene") j["scene"] = h.scene;
     return j;
@@ -600,14 +619,18 @@ Controller::Hotkey Controller::hotkeyOf(const Json& j) const {
     Hotkey h;
     h.key = field<std::string>(j, "key");
     h.action = field<std::string>(j, "action");
-    static const char* actions[] = {"mute", "talk", "cut", "scene", "pad", "overlay", "mini", "replay"};
+    static const char* actions[] = {"mute",   "talk",      "cut",  "solo", "scene",  "pad",  "tape", "tapeNext",
+                                    "record", "recordAll", "undo", "redo", "replay", "mini", "overlay"};
     if (std::none_of(std::begin(actions), std::end(actions), [&](const char* a) { return h.action == a; }))
         throw std::runtime_error("unknown action \"" + h.action + "\"");
-    if (h.action == "mute" || h.action == "talk" || h.action == "cut" || h.action == "pad") {
+    if (hotkeyHasNode(h.action)) {
         h.node = nodeIdField(j, "node");
         const graph::Node* n = engine_.graph().find(NodeId{h.node});
         if (!n) throw std::runtime_error("no such node");
-        if (h.action != "pad" && n->kind == NodeKind::Source) throw std::runtime_error("a source has no mute");
+        const bool tape = h.action == "tape" || h.action == "tapeNext";
+        if (tape && n->deviceKey != "tape") throw std::runtime_error("that node isn't a tape");
+        if (h.action != "pad" && !tape && n->kind == NodeKind::Source) throw std::runtime_error("a source has no strip");
+        if (h.action == "solo" && n->kind == NodeKind::Output) throw std::runtime_error("an output isn't soloed (it's what you hear)");
     }
     if (h.action == "pad") h.pad = field<uint32_t>(j, "pad");
     if (h.action == "scene") h.scene = field<std::string>(j, "scene");
@@ -659,6 +682,15 @@ Json Controller::handleOne(const Json& request) {
             if (h.action == "scene" && press) return handle(Json{{"cmd", "sceneRecall"}, {"name", h.scene}});
             if (h.action == "pad") return handle(Json{{"cmd", press ? "padTrigger" : "padRelease"}, {"node", h.node}, {"pad", h.pad}});
             if (h.action == "replay" && press) return handle(Json{{"cmd", "replaySave"}});
+            if (h.action == "solo" && press) return handle(Json{{"cmd", "setSolo"}, {"node", h.node}, {"solo", solo_.count(h.node) == 0}});
+            if (h.action == "record" && press) return handle(Json{{"cmd", recordings_.count(h.node) ? "recordStop" : "record"}, {"node", h.node}});
+            if (h.action == "recordAll" && press) return handle(Json{{"cmd", recordings_.empty() ? "recordAll" : "recordAllStop"}});
+            if (h.action == "tape" && press) {
+                const auto it = tapes_.find(h.node);
+                return handle(Json{{"cmd", it != tapes_.end() && it->second->playing() ? "tapePause" : "tapePlay"}, {"node", h.node}});
+            }
+            if (h.action == "tapeNext" && press) return handle(Json{{"cmd", "tapeNext"}, {"node", h.node}});
+            if ((h.action == "undo" || h.action == "redo") && press) return handle(Json{{"cmd", h.action}});
             if (press) emit({{"event", "hotkey"}, {"action", h.action}});  // (the console's own: overlay, mini mixer)
         } else if (cmd == "setSolo" || cmd == "setActive" || cmd == "setSpacer") {
             const uint32_t node = nodeIdField(request, "node");
@@ -686,6 +718,17 @@ Json Controller::handleOne(const Json& request) {
         } else if (cmd == "duckAdd") {
             ducks_.push_back(duckOf(request.at("duck")));
             reply["index"] = ducks_.size() - 1;
+            emit({{"event", "ducks"}});
+        } else if (cmd == "duckSet") {  // (as deep as it is now, and on from there)
+            const auto index = field<size_t>(request, "index");
+            if (index >= ducks_.size()) return fail("no such duck");
+            Duck d = duckOf(request.at("duck"));
+            if (d.key != ducks_[index].key || d.target != ducks_[index].target) return fail("a duck keeps its key and target");
+            d.now = ducks_[index].now;
+            d.quietSince = ducks_[index].quietSince;
+            d.last = ducks_[index].last;
+            ducks_[index] = d;
+            runDucks();
             emit({{"event", "ducks"}});
         } else if (cmd == "duckRemove") {
             const auto index = field<size_t>(request, "index");
@@ -1082,7 +1125,7 @@ Json Controller::handleOne(const Json& request) {
             if (!lastMidi_.is_null()) reply["last"] = lastMidi_;
         } else if (cmd == "midiMap") {
             MidiMapping m = mappingFromJson(request.at("mapping"));
-            if (!engine_.graph().find(NodeId{m.target.node})) return fail("no such node");
+            if (m.target.action != "scene" && !engine_.graph().find(NodeId{m.target.node})) return fail("no such node");
             midi_.push_back(m);
             reply["index"] = midi_.size() - 1;
         } else if (cmd == "midiUnmap") {
@@ -1091,7 +1134,7 @@ Json Controller::handleOne(const Json& request) {
             midi_.erase(midi_.begin() + static_cast<std::ptrdiff_t>(index));
         } else if (cmd == "midiLearn") {
             MidiTarget t = targetFromJson(request.at("target"));
-            if (!engine_.graph().find(NodeId{t.node})) return fail("no such node");
+            if (t.action != "scene" && !engine_.graph().find(NodeId{t.node})) return fail("no such node");
             learning_ = t;
         } else if (cmd == "midiCancelLearn") {
             learning_.reset();
@@ -1113,7 +1156,7 @@ Json Controller::handleOne(const Json& request) {
             const auto name = field<std::string>(request, "name");
             auto it = scenes_.find(name);
             if (it == scenes_.end()) return fail("no scene called " + name);
-            const double glide = request.value("glide", 0.0);
+            const double glide = request.value("glide", sceneGlide_);
             if (!(glide >= 0.0 && glide <= 60.0)) return fail("glide is 0..60 seconds");
             if (auto why = recall(it->second, glide); !why.empty()) return fail(why);
             emit({{"event", "scene"}, {"name", name}});
@@ -1253,11 +1296,21 @@ Json Controller::handleOne(const Json& request) {
             emit({{"event", "tape"}, {"node", request["node"]}, {"playing", cmd == "tapePlay"}});
         } else if (cmd == "tapeNext") {
             tapeOf(request)->next();
+        } else if (cmd == "tapeGo") {  // (that item, playing)
+            if (!tapeOf(request)->go(field<size_t>(request, "item"))) return fail("no such item");
+            return handle(Json{{"cmd", "tapePlay"}, {"node", request["node"]}});
+        } else if (cmd == "tapeRemove") {
+            if (!tapeOf(request)->remove(field<size_t>(request, "item"))) return fail("no such item");
+        } else if (cmd == "tapeMove") {
+            if (!tapeOf(request)->move(field<size_t>(request, "item"), field<size_t>(request, "to"))) return fail("no such item");
+        } else if (cmd == "tapeOptions") {
+            tapeOptions(*tapeOf(request), request);
         } else if (cmd == "tape") {
             auto* t = tapeOf(request);
             reply["playlist"] = t->playlist();
             reply["playing"] = t->playing();
             reply["speed"] = t->speed();
+            reply["options"] = tapeOptionsJson(*t);
             reply["current"] = t->current();
             reply["position"] = t->position();
             if (auto e = t->lastError(); !e.empty()) reply["warning"] = e;
@@ -1337,7 +1390,7 @@ void Controller::applySolo() {
 // ---- ducking
 
 Controller::Duck Controller::duckOf(const Json& j) const {
-    if (!j.is_object()) throw std::runtime_error("a duck is {key, target, db?, hold?, release?}");
+    if (!j.is_object()) throw std::runtime_error("a duck is {key, target, db?, threshold?, attack?, hold?, release?}");
     Duck d;
     d.key = nodeIdField(j, "key");
     d.target = nodeIdField(j, "target");
@@ -1347,16 +1400,20 @@ Controller::Duck Controller::duckOf(const Json& j) const {
     if (target->kind == NodeKind::Source) throw std::runtime_error("a source can't be ducked (it has no fader)");
     if (d.key == d.target) throw std::runtime_error("a strip can't duck itself");
     d.db = j.value("db", -12.0f);
+    d.threshold = j.value("threshold", -40.0f);
+    d.attack = j.value("attack", 0.0);
     d.hold = j.value("hold", 0.3);
     d.release = j.value("release", 1.0);
     if (!(d.db >= -60.0f && d.db <= 0.0f)) throw std::runtime_error("db: -60..0");
+    if (!(d.threshold >= -60.0f && d.threshold <= 0.0f)) throw std::runtime_error("threshold: -60..0");
+    if (!(d.attack >= 0.0 && d.attack <= 2.0)) throw std::runtime_error("attack: 0..2 seconds");
     if (!(d.hold >= 0.0 && d.hold <= 5.0)) throw std::runtime_error("hold: 0..5 seconds");
     if (!(d.release >= 0.0 && d.release <= 10.0)) throw std::runtime_error("release: 0..10 seconds");
     return d;
 }
 
 Json Controller::duckJson(const Duck& d) {
-    return {{"key", d.key}, {"target", d.target}, {"db", d.db}, {"hold", d.hold}, {"release", d.release}};
+    return {{"key", d.key}, {"target", d.target}, {"db", d.db}, {"threshold", d.threshold}, {"attack", d.attack}, {"hold", d.hold}, {"release", d.release}};
 }
 
 // Each duck follows its key; a target ducked by several goes down by the most.
@@ -1367,9 +1424,9 @@ void Controller::runDucks() {
     for (auto& d : ducks_) {
         const double dt = d.last == std::chrono::steady_clock::time_point{} ? 0.0 : std::chrono::duration<double>(now - d.last).count();
         d.last = now;
-        if (engine_.level(NodeId{d.key}) > 0.01f) {  // (over -40 dB: down at once)
+        if (engine_.level(NodeId{d.key}) > std::pow(10.0f, d.threshold / 20.0f)) {
             d.quietSince = {};
-            d.now = d.db;
+            d.now = d.attack <= 0.0 ? d.db : std::max(d.db, d.now + static_cast<float>(d.db * dt / d.attack));
         } else if (d.now < 0.0f) {
             if (d.quietSince == std::chrono::steady_clock::time_point{}) d.quietSince = now;
             if (std::chrono::duration<double>(now - d.quietSince).count() >= d.hold)
@@ -1621,8 +1678,13 @@ std::string Controller::recordPath(std::string strip) const {
     const std::string base = recordFolder_ + "\\" + name;
     std::error_code ignored;  // (one that can't be made: the recording says so)
     std::filesystem::create_directories(std::filesystem::path(std::u8string(base.begin(), base.end())).parent_path(), ignored);
-    // (two strips of one name, recorded in the same second: a number on the second)
+    // (one there already, in any format, or two strips of one name in the same second: a number after it)
     auto taken = [&](const std::string& path) {
+        std::error_code none;
+        for (const char* ending : {"wav", "flac", "aiff", "ogg", "mp3", "m4a", "opus"}) {
+            const std::string there = path.substr(0, path.size() - 3) + ending;
+            if (std::filesystem::exists(std::filesystem::path(std::u8string(there.begin(), there.end())), none)) return true;
+        }
         return std::any_of(recordings_.begin(), recordings_.end(), [&](const auto& r) { return r.second->recording() && r.second->path() == path; });
     };
     std::string path = base + ".wav";
@@ -1681,6 +1743,8 @@ void Controller::watchMutedTalk() {
         const auto& k = n.deviceKey;
         return n.kind == NodeKind::Source && !k.empty() && k != "pads" && k != "tape" && k.rfind("loopback:", 0) != 0 && k.rfind("app:", 0) != 0;
     };
+    const float talking = std::pow(10.0f, warnings_.talkDb / 20.0f);
+    const int enough = std::max(1, static_cast<int>(std::lround(warnings_.talkAfter * 10.0)));
     std::map<uint32_t, int> heard;
     for (const auto& n : g.nodes()) {
         if (n.kind != NodeKind::Channel || !engine_.muted(n.id) || !engine_.active(n.id)) continue;
@@ -1695,8 +1759,8 @@ void Controller::watchMutedTalk() {
         if (!mic) continue;
         const auto it = mutedTalk_.find(n.id.value);
         const int before = it == mutedTalk_.end() ? 0 : it->second;
-        int count = level > 0.0316f ? before + 1 : std::max(0, before - 1);  // (-30 dBFS)
-        if (count >= 5 && (lastMutedWarning_ == std::chrono::steady_clock::time_point{} || now - lastMutedWarning_ >= std::chrono::seconds(15))) {
+        int count = level > talking ? before + 1 : std::max(0, before - 1);
+        if (count >= enough && (lastMutedWarning_ == std::chrono::steady_clock::time_point{} || now - lastMutedWarning_ >= std::chrono::duration<double>(warnings_.talkEvery))) {
             lastMutedWarning_ = now;
             count = 0;
             emit({{"event", "talkingMuted"}, {"node", n.id.value}, {"name", n.name}});
@@ -1705,13 +1769,13 @@ void Controller::watchMutedTalk() {
     }
     mutedTalk_ = std::move(heard);
 
-    // Clipping: a strip at full scale (a "clip" event, each strip at most every 5 s).
+    // Clipping: a strip at full scale (a "clip" event, each strip only so often).
     for (const auto& n : g.nodes()) {
         if (n.kind == NodeKind::Source) continue;
         const auto [l, r] = engine_.levels(n.id);
         if (std::max(l, r) < 0.999f) continue;
         auto& last = lastClip_[n.id.value];
-        if (last != std::chrono::steady_clock::time_point{} && now - last < std::chrono::seconds(5)) continue;
+        if (last != std::chrono::steady_clock::time_point{} && now - last < std::chrono::duration<double>(warnings_.clipEvery)) continue;
         last = now;
         emit({{"event", "clip"}, {"node", n.id.value}, {"name", n.name}});
     }
@@ -1747,7 +1811,7 @@ void Controller::watchLight() {
         live = true;
         level = std::max(level, engine_.level(mic.id));
     }
-    if (live && level > 0.0316f) talkingUntil_ = now + std::chrono::milliseconds(250);  // (-30 dBFS)
+    if (live && level > std::pow(10.0f, warnings_.talkDb / 20.0f)) talkingUntil_ = now + std::chrono::milliseconds(250);
     bool recording = false;
     for (const auto& [node, r] : recordings_) recording = recording || r->recording();
     const Json light = {{"live", live}, {"talking", live && now < talkingUntil_}, {"recording", recording},
@@ -1807,6 +1871,8 @@ void Controller::midi(const MidiMessage& m) {
         map.movedAt = at;
         const MidiTarget& t = map.target;
         const int v = released ? 0 : m.data2;
+        const bool pressed = isNote ? !released : v >= 64 && !map.down;
+        if (isCc) map.down = v >= 64;
         if (released && t.action != "pad") continue;  // notes act on press (a hold pad lets go on release)
         if (t.action == "fader") {
             if (isCc) handle(Json{{"cmd", "setFader"}, {"node", t.node}, {"db", faderDbFor(v)}});
@@ -1817,6 +1883,19 @@ void Controller::midi(const MidiMessage& m) {
         } else if (t.action == "mute") {
             const bool muted = isNote ? !engine_.muted(NodeId{t.node}) : v >= 64;
             handle(Json{{"cmd", "setMute"}, {"node", t.node}, {"muted", muted}});
+        } else if (t.action == "solo") {
+            handle(Json{{"cmd", "setSolo"}, {"node", t.node}, {"solo", isNote ? solo_.count(t.node) == 0 : v >= 64}});
+        } else if (t.action == "send") {
+            if (isCc) handle(Json{{"cmd", "setSend"}, {"from", t.node}, {"to", t.param}, {"db", faderDbFor(v)}});
+        } else if (t.action == "scene") {
+            if (pressed) handle(Json{{"cmd", "sceneRecall"}, {"name", t.scene}});
+        } else if (t.action == "tapeNext") {
+            if (pressed) handle(Json{{"cmd", "tapeNext"}, {"node", t.node}});
+        } else if (t.action == "tape") {
+            const auto it = tapes_.find(t.node);
+            if (pressed && it != tapes_.end()) handle(Json{{"cmd", it->second->playing() ? "tapePause" : "tapePlay"}, {"node", t.node}});
+        } else if (t.action == "record") {
+            if (pressed) handle(Json{{"cmd", recordings_.count(t.node) ? "recordStop" : "record"}, {"node", t.node}});
         } else if (t.action == "bypass") {
             auto stack = engine_.stack(NodeId{t.node});
             if (!stack || t.slot >= stack->size()) continue;
@@ -1974,8 +2053,9 @@ void Controller::forgetNodes(const std::function<bool(uint32_t)>& gone) {
         emit({{"event", "recording"}, {"node", node}, {"recording", false}});
         if (onRecorded) onRecorded(node, path);
     }
-    std::erase_if(midi_, [&](const MidiMapping& m) { return gone(m.target.node); });
-    if (learning_ && gone(learning_->node)) learning_.reset();
+    auto lost = [&](const MidiTarget& t) { return t.action != "scene" && (gone(t.node) || (t.action == "send" && gone(t.param))); };
+    std::erase_if(midi_, [&](const MidiMapping& m) { return lost(m.target); });
+    if (learning_ && lost(*learning_)) learning_.reset();
     std::erase_if(combinators_, [&](const auto& c) { return gone(c.first); });
     for (auto& [sum, paths] : combinators_) std::erase_if(paths, [&](uint32_t p) { return gone(p); });
     std::erase_if(glides_, [&](const Glide& g) { return gone(g.node) || (g.send && gone(g.send)); });
@@ -2032,7 +2112,7 @@ Json Controller::session() const {
             if (!(p->options(i) == engine::PadOptions{})) options[std::to_string(i)] = padOptionsJson(p->options(i));
         if (!options.empty()) players[std::to_string(node)]["options"] = options;
     }
-    for (const auto& [node, t] : tapes_) players[std::to_string(node)]["tape"] = t->playlist();
+    for (const auto& [node, t] : tapes_) players[std::to_string(node)].update({{"tape", t->playlist()}, {"tapeOptions", tapeOptionsJson(*t)}});
     s["players"] = players;
     return s;
 }
@@ -2187,6 +2267,7 @@ std::string Controller::loadSession(const Json& s) {
                         }
                     if (auto it = tapes_.find(node); it != tapes_.end() && p.contains("tape"))
                         for (const Json& path : p["tape"]) it->second->add(path.get<std::string>());
+                    if (auto it = tapes_.find(node); it != tapes_.end() && p.contains("tapeOptions")) tapeOptions(*it->second, p["tapeOptions"]);
                 }
         });
         // Instant replay, armed again (on the same strip, for as long).

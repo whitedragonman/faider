@@ -1,9 +1,10 @@
-// The Settings window's Appearance and Recording pages.
+// The Settings window's Appearance, Recording and Advanced pages.
 
 #include "Views.h"
 
 #include "Encode.h"
 #include "Settings.h"
+#include "Tuning.h"
 
 namespace faider::ui {
 
@@ -118,6 +119,10 @@ void AppearanceView::paint(Graphics& g) { g.fillAll(colours::background); }
 namespace {
 // The names a recording can have; the list shows each as it would be.
 const char* const kNames[] = {"{strip} {date} {time}", "{date} {time} {strip}", "{date}\\{strip} {time}", "{strip}\\{date} {time}"};
+constexpr int kOwnName = 90, kOtherName = 91;
+String exampleName(const String& pattern) {
+    return pattern.replace("{strip}", TRANS("Voice")).replace("{date}", "2026-01-31").replace("{time}", "20-15-00");
+}
 }  // namespace
 
 File RecordingView::folder() {
@@ -152,14 +157,15 @@ RecordingView::RecordingView(Model& model) : model_(model) {
         folder().createDirectory();
         folder().startAsProcess();
     };
-    const String now = settings::get("recordName", kNames[0]);
-    for (int i = 0; i < numElementsInArray(kNames); ++i) {
-        name_.addItem(String(kNames[i]).replace("{strip}", TRANS("Voice")).replace("{date}", "2026-01-31").replace("{time}", "20-15-00"), i + 1);
-        if (now == kNames[i]) name_.setSelectedId(i + 1, dontSendNotification);
-    }
+    fillNames();
     name_.onChange = [this] {
-        settings::set("recordName", String(kNames[jlimit(0, numElementsInArray(kNames) - 1, name_.getSelectedId() - 1)]));
-        apply(model_.controller());
+        const int id = name_.getSelectedId();
+        if (id >= 1 && id <= numElementsInArray(kNames)) return setName(kNames[id - 1]);
+        if (id == kOtherName)
+            askText(TRANS("File name") + " ({strip} {date} {time})", settings::get("recordName", kNames[0]), [self = SafePointer<RecordingView>(this)](const String& said) {
+                if (self) self->setName(said);
+            });
+        fillNames();  // (as it is, until something's typed)
     };
     // The format recordings end up in (WAV while recording), and where ffmpeg is.
     for (size_t i = 0; i < encode::formats().size(); ++i) format_.addItem(encode::formats()[i].label, static_cast<int>(i) + 1);
@@ -188,6 +194,30 @@ RecordingView::RecordingView(Model& model) : model_(model) {
     showFfmpeg();
 }
 
+void RecordingView::fillNames() {
+    const String now = settings::get("recordName", kNames[0]);
+    name_.clear(dontSendNotification);
+    int chosen = kOwnName;
+    for (int i = 0; i < numElementsInArray(kNames); ++i) {
+        name_.addItem(exampleName(kNames[i]), i + 1);
+        if (now == kNames[i]) chosen = i + 1;
+    }
+    if (chosen == kOwnName) name_.addItem(exampleName(now), kOwnName);
+    name_.addItem(TRANS("Other..."), kOtherName);
+    name_.setSelectedId(chosen, dontSendNotification);
+}
+
+void RecordingView::setName(const String& pattern) {
+    // Each folder and the name, without what Windows won't have in one.
+    StringArray parts = StringArray::fromTokens(pattern.replaceCharacter('/', '\\'), "\\", "");
+    for (auto& s : parts) s = s.removeCharacters("<>:\"|?*").trim().trimCharactersAtEnd(". ");
+    parts.removeEmptyStrings();
+    const String name = parts.joinIntoString("\\");
+    if (name.isNotEmpty()) settings::set("recordName", name);
+    fillNames();
+    apply(model_.controller());
+}
+
 void RecordingView::setFolder(const File& f) {
     settings::set("recordFolder", f.getFullPathName());
     folderState_.setText(folder().getFullPathName(), dontSendNotification);
@@ -214,5 +244,99 @@ void RecordingView::resized() {
 }
 
 void RecordingView::paint(Graphics& g) { g.fillAll(colours::background); }
+
+// ---------------------------------------------------------------- AdvancedView
+
+AdvancedView::AdvancedView() {
+    closeLabel_.setText(TRANS("Close button"), dontSendNotification);
+    trayLabel_.setText(TRANS("Tray icon"), dontSendNotification);
+    auto changed = [this] {
+        if (onChange) onChange();
+    };
+    keep(close_, "closeTo", {{"tray", TRANS("To the tray")}, {"quit", TRANS("Quit")}}, changed);
+    keep(tray_, "trayClick", {{"mini", TRANS("Mini mixer")}, {"main", TRANS("Open")}, {"overlay", TRANS("Overlay")}}, changed);
+    for (Component* c : std::initializer_list<Component*>{&closeLabel_, &close_, &trayLabel_, &tray_, &defaults_}) addAndMakeVisible(c);
+    for (const auto& i : tuning::items()) {
+        auto* l = labels_.add(new Label({}, TRANS(i.label)));
+        auto* s = sliders_.add(new Slider(Slider::LinearHorizontal, Slider::TextBoxRight));
+        s->setTextBoxStyle(Slider::TextBoxRight, false, 72, 22);
+        s->setRange(i.low, i.high, i.step);
+        s->setTextValueSuffix(i.unit);
+        s->setDoubleClickReturnValue(true, i.usual);
+        s->setScrollWheelEnabled(false);
+        s->setChangeNotificationOnlyOnRelease(true);  // (not each value passed on the way)
+        s->onValueChange = [s, id = i.id, changed] {
+            tuning::set(id, s->getValue());
+            changed();
+        };
+        addAndMakeVisible(l);
+        addAndMakeVisible(s);
+    }
+    defaults_.setButtonText(TRANS("Defaults"));
+    defaults_.onClick = [this, changed] {
+        for (const auto& i : tuning::items()) tuning::set(i.id, i.usual);
+        for (const char* key : {"closeTo", "trayClick"}) settings::set(key, var());
+        show();
+        changed();
+    };
+    show();
+}
+
+void AdvancedView::show() {
+    for (const auto& i : tuning::items()) sliders_[static_cast<int>(i.id)]->setValue(tuning::get(i.id), dontSendNotification);
+    close_.setSelectedId(settings::get("closeTo") == "quit" ? 2 : 1, dontSendNotification);
+    const String tray = settings::get("trayClick");
+    tray_.setSelectedId(tray == "main" ? 2 : tray == "overlay" ? 3 : 1, dontSendNotification);
+}
+
+void AdvancedView::apply(control::Controller& controller) {
+    control::Controller::Warnings w;
+    w.talkDb = static_cast<float>(tuning::get(Tune::TalkLevel));
+    w.talkAfter = tuning::get(Tune::TalkAfter);
+    w.talkEvery = tuning::get(Tune::TalkEvery);
+    w.clipEvery = tuning::get(Tune::ClipEvery);
+    controller.setWarnings(w);
+    controller.setSceneGlide(tuning::get(Tune::SceneGlide));
+    controller.setDeviceGrace(std::chrono::milliseconds(static_cast<int64>(tuning::get(Tune::DeviceGrace) * 1000.0)));
+}
+
+void AdvancedView::resized() {
+    // Two columns: the groups down the first until it has half of them, then the second.
+    auto b = getLocalBounds().reduced(12);
+    defaults_.setBounds(b.removeFromBottom(30).removeFromRight(120));
+    b.removeFromBottom(8);
+    auto left = b.removeFromLeft((b.getWidth() - 32) / 2);
+    b.removeFromLeft(32);
+    headings_.clear();
+    auto heading = [&](Rectangle<int>& column, const String& name) {
+        if (column.getY() > getLocalBounds().getY() + 12) column.removeFromTop(10);
+        headings_.push_back({name, column.removeFromTop(26).getPosition()});
+    };
+    auto place = [](Rectangle<int>& column, Label& label, Component& control) {
+        auto row = column.removeFromTop(30);
+        label.setBounds(row.removeFromLeft(160));
+        control.setBounds(row.reduced(0, 2));
+    };
+    heading(left, TRANS("Window"));
+    place(left, closeLabel_, close_);
+    place(left, trayLabel_, tray_);
+    Rectangle<int>* column = &left;
+    String group;
+    for (const auto& i : tuning::items()) {
+        if (group != i.group) {
+            group = i.group;
+            if (i.id == Tune::SceneGlide) column = &b;
+            heading(*column, TRANS(group));
+        }
+        place(*column, *labels_[static_cast<int>(i.id)], *sliders_[static_cast<int>(i.id)]);
+    }
+}
+
+void AdvancedView::paint(Graphics& g) {
+    g.fillAll(colours::background);
+    g.setColour(colours::dim);
+    g.setFont(FontOptions(14.0f, Font::bold));
+    for (const auto& [name, at] : headings_) g.drawText(name, at.x + 4, at.y, 300, 26, Justification::centredLeft);
+}
 
 }  // namespace faider::ui
