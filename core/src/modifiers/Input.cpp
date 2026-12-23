@@ -92,26 +92,27 @@ private:
     float gain_ = 1.0f;
 };
 
-// HPF (12 dB/oct, 24 with STEEP, CLASSIC: 18 as a British console's) and LPF.
-class Filters : public Section<6> {
+// HPF (12 dB/oct, 24 with STEEP, CLASSIC: 18 as a British console's) and LPF (the same, 12 or 24).
+class Filters : public Section<7> {
 public:
-    enum : uint32_t { HpfOn, Hpf, HpfSteep, Classic, LpfOn, Lpf };
+    enum : uint32_t { HpfOn, Hpf, HpfSteep, Classic, LpfOn, Lpf, LpfSteep };
     static constexpr const char* kId = "dev.faider.filters";
     static constexpr const char* kName = "Filters";
     static constexpr bool kTakesKey = false;
-    static constexpr std::array<faider_param_info, 6> kParams{{
+    static constexpr std::array<faider_param_info, 7> kParams{{
         toggle(HpfOn, "HPF", true),
         param(Hpf, "HPF frequency", "Hz", 20.0f, 350.0f, 80.0f),
         toggle(HpfSteep, "HPF 24 dB/oct", false),
         toggle(Classic, "Classic curve", false),
         toggle(LpfOn, "LPF", false),
         param(Lpf, "LPF frequency", "Hz", 1000.0f, 20000.0f, 20000.0f),
+        toggle(LpfSteep, "LPF 24 dB/oct", false),
     }};
 
     Filters(double rate, uint32_t, uint32_t) : Section(kParams), rate_(rate) {}
 
     void reset() {
-        for (auto* bank : {&hp1_, &hp2_, &lp_})
+        for (auto* bank : {&hp1_, &hp2_, &lp_, &lp2_})
             for (auto& f : *bank) f.reset();
     }
 
@@ -125,7 +126,10 @@ public:
                     x = hp1_[c].process(x);
                     if (second_) x = hp2_[c].process(x);
                 }
-                if (lpf) x = lp_[c].process(x);
+                if (lpf) {
+                    x = lp_[c].process(x);
+                    if (steepLow_) x = lp2_[c].process(x);
+                }
                 ch[c][i] = x;
             }
     }
@@ -145,12 +149,18 @@ private:
         if (second && !second_)
             for (auto& f : hp2_) f.reset();
         second_ = second;
-        for (auto& f : lp_) f.set(design::lowPass(rate_, std::min<double>(value(Lpf), rate_ * 0.45), 0.7071));
+        const bool steepLow = flag(LpfSteep);
+        const double top = std::min<double>(value(Lpf), rate_ * 0.45);
+        for (auto& f : lp_) f.set(design::lowPass(rate_, top, steepLow ? 0.5412 : 0.7071));
+        for (auto& f : lp2_) f.set(design::lowPass(rate_, top, 1.3066));
+        if (steepLow && !steepLow_)
+            for (auto& f : lp2_) f.reset();
+        steepLow_ = steepLow;
     }
 
     double rate_;
-    bool second_ = false;
-    std::array<Biquad, kMaxChannels> hp1_, hp2_, lp_;
+    bool second_ = false, steepLow_ = false;
+    std::array<Biquad, kMaxChannels> hp1_, hp2_, lp_, lp2_;
 };
 
 // A 2x halfband interpolator / decimator pair: linear-phase FIR (windowed sinc, Blackman), so the
@@ -212,15 +222,18 @@ private:
 // DRIVE: a transformer-style preamp saturation, level-matched (quiet sound passes level, loud sound
 // bends), with a small offset for the even harmonics a transformer adds. Run at twice the rate so
 // its harmonics don't fold back, then a DC blocker (the offset). At 0 the sound passes clean,
-// through the same filters, so the latency doesn't change.
-class Drive : public Section<1> {
+// through the same filters, so the latency doesn't change. MIX: how much of
+// it; OUTPUT: gain after it.
+class Drive : public Section<3> {
 public:
-    enum : uint32_t { Amount };
+    enum : uint32_t { Amount, Mix, Output };
     static constexpr const char* kId = "dev.faider.drive";
     static constexpr const char* kName = "Drive";
     static constexpr bool kTakesKey = false;
-    static constexpr std::array<faider_param_info, 1> kParams{{
+    static constexpr std::array<faider_param_info, 3> kParams{{
         param(Amount, "Drive", "dB", 0.0f, 24.0f, 0.0f),
+        param(Mix, "Mix", "%", 0.0f, 100.0f, 100.0f),
+        param(Output, "Output", "dB", -24.0f, 12.0f, 0.0f),
     }};
     static constexpr float kBias = 0.03f;
 
@@ -248,14 +261,15 @@ public:
             dcOut_.fill(0.0f);
             driving_ = driving;
         }
-        const float g = dbToGain(value(Amount));
+        const float g = dbToGain(value(Amount)), mix = value(Mix) * 0.01f;
+        const float to = dbToGain(value(Output)), step = (to - out_) / static_cast<float>(std::max(1u, frames));
         for (uint32_t c = 0; c < channels; ++c)
             for (uint32_t i = 0; i < frames; ++i) {
                 float a, b;
                 os_.up(upLines_[c], ch[c][i], a, b);
                 if (driving) {
-                    a = saturate(a, g);
-                    b = saturate(b, g);
+                    a += (saturate(a, g) - a) * mix;
+                    b += (saturate(b, g) - b) * mix;
                 }
                 float y = os_.down(downLines_[c], a, b);
                 if (driving) {
@@ -264,8 +278,9 @@ public:
                     dcOut_[c] = out;
                     y = out;
                 }
-                ch[c][i] = y;
+                ch[c][i] = y * (out_ + step * static_cast<float>(i + 1));
             }
+        out_ = to;
     }
 
 private:
@@ -273,6 +288,7 @@ private:
     std::array<Oversampler::Line, kMaxChannels> upLines_, downLines_;
     std::array<float, kMaxChannels> dcIn_{}, dcOut_{};
     float dcCoeff_;
+    float out_ = 1.0f;
     bool driving_ = false;
 };
 

@@ -159,8 +159,9 @@ for code, native, rel in LANGS:
     built.append(code)
 
 # The strip map: each part of a strip, top to bottom, its share of the height, and where it's described.
-strip_parts = [("NAME", 26, "the-strip-menu", "name"), ("FX", 26, "sections", "fx"), ("PAN", 40, "strips", "pan"),
-               ("METER", 300, "meters", "meter"), ("FADER", 40, "strips", "fader"), ("M S R", 26, "strips", "keys")]
+strip_parts = [("NAME", 30, "the-strip-menu", "name"), ("SOURCE", 30, "the-desk", "header"), ("PLUGINS", 64, "plugins", "fx"),
+               ("PAN", 26, "strips", "pan"), ("METER", 190, "meters", "meter"), ("FADER", 40, "strips", "fader"),
+               ("M S R", 26, "strips", "keys"), ("MIXES", 44, "routes", "route")]
 for _, _, a, _ in strip_parts:
     if a not in en_set:
         problem(f"strip map: no heading {a}")

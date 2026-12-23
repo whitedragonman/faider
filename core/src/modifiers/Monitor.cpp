@@ -1,13 +1,11 @@
 // Headphone EQ: a preamp and ten bands (off, bell, low shelf or high shelf), as AutoEq's
 // ParametricEQ.txt gives them for a pair of headphones (filled in by the "headphoneEq" command).
-// Test tone: a sine or pink noise at a set level, in place of what comes in, on both sides or one.
 
 #include "Builtin.h"
 #include "Dsp.h"
 #include "faider/modifiers/Builtins.h"
 
 #include <cmath>
-#include <numbers>
 
 namespace faider::builtin {
 namespace {
@@ -118,75 +116,8 @@ private:
     std::array<std::array<Biquad, kMaxChannels>, kBands> filters_;
 };
 
-class TestTone : public Section<4> {
-public:
-    enum : uint32_t { Level, Frequency, Signal, Side };
-    static constexpr const char* kId = "dev.faider.tone";
-    static constexpr const char* kName = "Test tone";
-    static constexpr bool kTakesKey = false;
-    static constexpr std::array<faider_param_info, 4> kParams{{
-        param(Level, "Level", "dB", -60.0f, 0.0f, -20.0f),
-        param(Frequency, "Frequency", "Hz", 20.0f, 20000.0f, 1000.0f),
-        choice(Signal, "Signal", 1.0f, 0.0f),
-        choice(Side, "Side", 2.0f, 0.0f),
-    }};
-    static const char* choiceText(uint32_t id, int v) {
-        if (id == Signal) return v == 0 ? "Sine" : v == 1 ? "Pink noise" : nullptr;
-        if (id == Side) return v == 0 ? "Both" : v == 1 ? "Left" : v == 2 ? "Right" : nullptr;
-        return nullptr;
-    }
-
-    TestTone(double rate, uint32_t, uint32_t) : Section(kParams), rate_(rate) {}
-    void reset() {
-        phase_ = 0.0;
-        pink_ = {};
-    }
-
-    void process(float* const* ch, uint32_t channels, uint32_t frames) {
-        const float level = dbToGain(value(Level));
-        const bool noise = flag(Signal);
-        const int side = static_cast<int>(value(Side) + 0.5f);
-        const double step = 2.0 * std::numbers::pi * std::min<double>(value(Frequency), rate_ * 0.45) / rate_;
-        for (uint32_t i = 0; i < frames; ++i) {
-            float s;
-            if (noise) {
-                s = pinkSample() * level;
-            } else {
-                s = static_cast<float>(std::sin(phase_)) * level;
-                phase_ += step;
-                if (phase_ > 2.0 * std::numbers::pi) phase_ -= 2.0 * std::numbers::pi;
-            }
-            for (uint32_t c = 0; c < channels; ++c)
-                ch[c][i] = channels < 2 || side == 0 || (side == 1 && c == 0) || (side == 2 && c == 1) ? s : 0.0f;
-        }
-    }
-
-private:
-    // Pink noise (Paul Kellet's filter on white), about as loud in RMS as a sine at the same level.
-    float pinkSample() {
-        seed_ = seed_ * 1664525u + 1013904223u;
-        const float w = static_cast<float>(static_cast<int32_t>(seed_)) / 2147483648.0f;
-        auto& b = pink_;
-        b[0] = 0.99886f * b[0] + w * 0.0555179f;
-        b[1] = 0.99332f * b[1] + w * 0.0750759f;
-        b[2] = 0.96900f * b[2] + w * 0.1538520f;
-        b[3] = 0.86650f * b[3] + w * 0.3104856f;
-        b[4] = 0.55000f * b[4] + w * 0.5329522f;
-        b[5] = -0.7616f * b[5] - w * 0.0168980f;
-        const float out = b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + w * 0.5362f;
-        b[6] = w * 0.115926f;
-        return out * 0.2f;
-    }
-
-    double rate_;
-    double phase_ = 0.0;
-    uint32_t seed_ = 22222u;
-    std::array<float, 7> pink_{};
-};
-
 }  // namespace
 
 const faider_modifier_descriptor* headphoneEq() { return describe<HeadphoneEq>(); }
-const faider_modifier_descriptor* testTone() { return describe<TestTone>(); }
 
 }  // namespace faider::builtin

@@ -8,6 +8,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/). Versions fol
 [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change sessions or the
 control protocol; the protocol's own number (`"protocol"`) says when it has changed.
 
+## [Unreleased]
+
+## [0.2.0] - 2026-12-23
+
+### Changed
+- The desk is redesigned: **Inputs** on the left, **Mixes** on the right. An input has its Source,
+  Plugins, Fader and Mixes; a mix has its Device, Plugins, Fader and Inputs. A line runs straight
+  along the strips into each mix, with a node on each input: filled, it goes there.
+- A mix and the device only it plays to are one strip (**Separate device strip** in its Device menu
+  splits them).
+- Sections are called plugins, built-in ones and your own alike. One strip's are always
+  shown along the bottom, a card each with a graph, in place of a panel beside the strip: press a
+  strip to show its own. The Plugins list opens when it's wanted.
+- Scenes are keys at the top of the desk; a right-click saves over, deletes, or sets the glide.
+- **+ Input** and **+ Mix** add everything. Removing an input takes its source with it, unless that
+  feeds something else.
+- Settings pages are in groups, with a box to find one. The Audio page shows the clock running now
+  at the top.
+- New typeface (Barlow Semi Condensed), colours and controls. Each channel and mix has its own
+  colour unless one is chosen.
+
+- The strip menu, Tools and Settings are tidied: Sidechain and Duck are one menu each, theme and zoom
+  are on an Appearance page, recording has a page of its own.
+
+### Added
+- **Mic live / Mic off** at the top of the desk: whether a microphone can be heard. A press mutes or
+  unmutes them all.
+- A level for each input in each mix: drag its node, or right-click it.
+- Presets of your own, for a strip's plugins or for one plugin; **Reset** on a plugin's menu.
+- More controls: Range on the compressor; Range and Listen on the de-esser; Speed on auto-level; Key HPF
+  on the bus compressor; Input on the limiter; Low Q, High Q and Output on the EQ; Mix and Output on
+  Drive; a 24 dB low-pass in Filters; Mono below on Width.
+- Appearance page: strip width, the plugin panel's height, and which parts strips show.
+- Recording page: the folder and how files are named. Instant replay up to 10 minutes. **Record all** in
+  Tools.
+- Audio: the default device without its ASIO driver, and more rates and blocks for the built-in clock.
+
+### Removed
+- The activation light (screen dot, tray, MIDI LEDs) and the SteamVR overlay.
+- The Mix-minus and stems page.
+- The Robot, Echo, Radio and Pitch voice effects, and the Test tone. A mix that
+  used one opens without it.
+
 ## [0.1.3] - 2026-12-22
 
 ### Added

@@ -6,6 +6,7 @@ What went into Faider.
 
 - **JUCE 8.0.12**: Raw Material Software. AGPLv3 or commercial licence. The console's interface.
 - **RNNoise**: Jean-Marc Valin, Xiph.Org Foundation, Mozilla, Amazon. BSD 3-clause licence: [third_party/rnnoise/COPYING](../third_party/rnnoise/COPYING). The Noise reduction section's neural model.
+- **Barlow Semi Condensed**: Jeremy Tribby, The Barlow Project Authors. SIL Open Font License 1.1: [ui/assets/fonts/OFL.txt](../ui/assets/fonts/OFL.txt). The interface's typeface.
 - **nlohmann/json 3.11.3**: Niels Lohmann. MIT licence. The command set, mixes and settings.
 
 ## Standards and SDKs

@@ -175,7 +175,7 @@ void echoCancel() {
 void everyBuiltinLoadsAndBehaves() {
     std::set<std::string> ids;
     const auto list = builtin::all();
-    CHECK(list.size() == 20);
+    CHECK(list.size() == 15);
     for (uint32_t i = 0; i < list.size(); ++i) CHECK(faider_builtin(i) == list[i]);
     CHECK(faider_builtin(static_cast<uint32_t>(list.size())) == nullptr);
 
@@ -206,7 +206,6 @@ void everyBuiltinLoadsAndBehaves() {
                 for (auto& ch : b.data)
                     for (float v : ch) sane = sane && std::isfinite(v) && std::fabs(v) < 100.0f;
             }
-            silent = silent || d == builtin::testTone();  // (a tone in place of the sound)
             if (!silent || !sane) std::printf("  %s with %u channels: silent %d, sane %d\n", d->id, channels, silent, sane);
             CHECK(silent);
             CHECK(sane);
@@ -441,6 +440,36 @@ void autoLevel() {
     CHECK(get(*loud, "Gain") < -9.0f);
 }
 
+// The controls added to the first ones: each does what it says, and as it comes changes nothing.
+void moreControls() {
+    auto comp = make(builtin::compressor());
+    for (auto [p, v] : {std::pair{"Threshold", -30.0f}, {"Ratio", 20.0f}, {"Makeup", 0.0f}, {"Range", 6.0f}}) set(*comp, p, v);
+    CHECK(within(runSine(*comp, 1000.0, -6.0f, 1.0), -12.0f, 0.3f));
+    auto limit = make(builtin::limiter());
+    set(*limit, "Input", 12.0f);
+    CHECK(within(runSine(*limit, 1000.0, -30.0f, 1.0), -18.0f, 0.2f));
+    CHECK(runSine(*limit, 1000.0, -6.0f, 1.0) <= -1.0f + 0.001f);
+    auto eq = make(builtin::eq());
+    CHECK(within(runSine(*eq, 1000.0, -20.0f, 0.5), -20.0f, 0.05f));
+    set(*eq, "Output", -6.0f);
+    CHECK(within(runSine(*eq, 1000.0, -20.0f, 0.5), -26.0f, 0.1f));
+    auto drive = make(builtin::drive());
+    set(*drive, "Drive", 24.0f);
+    set(*drive, "Mix", 0.0f);
+    set(*drive, "Output", -6.0f);
+    CHECK(within(runSine(*drive, 1000.0, -6.0f, 0.5), -12.0f, 0.2f));
+    auto low = make(builtin::filters());
+    for (auto [p, v] : {std::pair{"LPF", 1.0f}, {"LPF frequency", 2000.0f}}) set(*low, p, v);
+    const float gentle = runSine(*low, 8000.0, -20.0f, 0.5);
+    set(*low, "LPF 24 dB/oct", 1.0f);
+    CHECK(runSine(*low, 8000.0, -20.0f, 0.5) < gentle - 18.0f);
+    auto bus = make(builtin::busCompressor());
+    for (auto [p, v] : {std::pair{"Threshold", -30.0f}, {"Ratio", 2.0f}}) set(*bus, p, v);
+    const float squeezed = runSine(*bus, 50.0, -10.0f, 1.0);
+    set(*bus, "Key HPF", 500.0f);
+    CHECK(runSine(*bus, 50.0, -10.0f, 2.0) > squeezed + 6.0f);
+}
+
 void limiter() {
     auto m = make(builtin::limiter());
     set(*m, "Ceiling", -6.0f);
@@ -457,51 +486,6 @@ void busCompressor() {
     CHECK(get(*m, "Gain reduction") < -6.0f);
 }
 
-void voiceFx() {
-    auto echo = Modifier::create(builtin::echo(), kRate, 30000, 2);  // one block of 30000
-    CHECK(echo != nullptr);
-    Buffer b(2, 30000);
-    b.data[0][0] = 1.0f;
-    echo->process(b.channels(), 2, 30000);
-    CHECK(within(b.data[0][14400], 0.35f, 1e-4f));
-    CHECK(within(b.data[0][28800], 0.14f, 1e-4f));
-
-    auto radio = make(builtin::radio());
-    const float r100 = runSine(*radio, 100.0, -20.0f, 0.5);
-    auto radio1k = make(builtin::radio());
-    CHECK(runSine(*radio1k, 1000.0, -20.0f, 0.5) > r100 + 10.0f);
-
-    auto robot = make(builtin::robot());
-    const float ro = runSine(*robot, 1000.0, -6.0f, 0.5);
-    CHECK(ro > -10.0f && ro < 0.0f);
-
-    // PITCH +12 / -12: the zero crossings double / halve.
-    auto crossings = [](float semitones) {
-        auto m = make(builtin::pitch());
-        set(*m, "Pitch", semitones);
-        Buffer buf(1, kBlock);
-        int count = 0;
-        float last = 0.0f;
-        for (int block = 0; block < 200; ++block) {
-            for (uint32_t i = 0; i < kBlock; ++i)
-                buf.data[0][i] = 0.5f * static_cast<float>(std::sin(kTwoPi * 200.0 * (block * kBlock + i) / kRate));
-            m->process(buf.channels(), 1, kBlock);
-            if (block >= 100)
-                for (float v : buf.data[0]) {
-                    if ((v > 0.0f) != (last > 0.0f)) ++count;
-                    last = v;
-                }
-        }
-        return count;
-    };
-    const double plain = 2.0 * 200.0 * (100.0 * kBlock / kRate);
-    const double up = crossings(12.0f) / plain, down = crossings(-12.0f) / plain;
-    CHECK(up > 1.8 && up < 2.2);
-    CHECK(down > 0.4 && down < 0.6);
-}
-
-// Width: 0% is mono (both sides the middle), 100% changes nothing, 200% doubles the side; a mono
-// strip is left alone. A new output's sections: bus compressor and EQ out, width and limiter in.
 void width() {
     auto m = make(builtin::width(), 2);
     Buffer b(2, kBlock);
@@ -537,9 +521,8 @@ void width() {
     CHECK(std::string(stack.at(3).id()) == "dev.faider.limiter" && !stack.at(3).bypassed);
 }
 // Headphone EQ: the preamp turns everything down; a bell at 1 kHz lifts 1 kHz by its gain and
-// leaves 100 Hz alone; a band that's off does nothing. Test tone: a sine at its level, on one side
-// if asked; pink noise of about the same loudness.
-void headphoneAndTone() {
+// leaves 100 Hz alone; a band that's off does nothing.
+void headphone() {
     auto eq = make(builtin::headphoneEq(), 2);
     CHECK(within(runSine(*eq, 1000.0, -12.0f, 0.5), -12.0f, 0.1f));
     set(*eq, "Preamp", -6.0f);
@@ -554,34 +537,6 @@ void headphoneAndTone() {
     set(*eq, "Band 1 type", 2.0f);  // low shelf at 1 kHz: 100 Hz up by 6
     CHECK(within(runSine(*eq, 100.0, -12.0f, 0.5), -12.0f, 0.3f));
 
-    auto tone = make(builtin::testTone(), 2);
-    Buffer b(2, kBlock);
-    float most[2] = {0.0f, 0.0f};
-    for (int block = 0; block < 40; ++block) {
-        tone->process(b.channels(), 2, kBlock);
-        for (int c = 0; c < 2; ++c)
-            for (uint32_t i = 0; i < kBlock; ++i) most[c] = std::max(most[c], std::fabs(b.data[c][i]));
-    }
-    CHECK(within(toDb(most[0]), -20.0f, 0.1f) && within(toDb(most[1]), -20.0f, 0.1f));
-    set(*tone, "Side", 1.0f);  // left
-    tone->process(b.channels(), 2, kBlock);
-    CHECK(std::fabs(b.data[0][10]) + std::fabs(b.data[0][20]) > 0.0f);
-    CHECK(std::all_of(b.data[1].begin(), b.data[1].begin() + kBlock, [](float x) { return x == 0.0f; }));
-    set(*tone, "Side", 0.0f);
-    set(*tone, "Signal", 1.0f);  // pink noise
-    double sum = 0.0;
-    uint64_t n = 0;
-    bool finite = true;
-    for (int block = 0; block < 400; ++block) {
-        tone->process(b.channels(), 2, kBlock);
-        for (uint32_t i = 0; i < kBlock; ++i) {
-            finite = finite && std::isfinite(b.data[0][i]);
-            sum += static_cast<double>(b.data[0][i]) * b.data[0][i];
-            ++n;
-        }
-    }
-    const float rmsDb = toDb(static_cast<float>(std::sqrt(sum / static_cast<double>(n))));
-    CHECK(finite && rmsDb > -32.0f && rmsDb < -16.0f);
 }
 void defaultStrip() {
     Stack stack(kRate, kBlock, 2);
@@ -793,11 +748,11 @@ int main() {
     deEsser();
     autoLevel();
     limiter();
+    moreControls();
     busCompressor();
-    voiceFx();
     defaultStrip();
     width();
-    headphoneAndTone();
+    headphone();
     drive();
     denoise();
     echoCancel();

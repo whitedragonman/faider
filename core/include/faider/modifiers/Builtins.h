@@ -36,13 +36,8 @@ const faider_modifier_descriptor* deEsser();        // dev.faider.deesser
 const faider_modifier_descriptor* autoLevel();      // dev.faider.autolevel
 const faider_modifier_descriptor* busCompressor();  // dev.faider.buscomp
 const faider_modifier_descriptor* limiter();        // dev.faider.limiter
-const faider_modifier_descriptor* robot();          // dev.faider.robot
-const faider_modifier_descriptor* echo();           // dev.faider.echo
-const faider_modifier_descriptor* radio();          // dev.faider.radio
-const faider_modifier_descriptor* pitch();          // dev.faider.pitch
 const faider_modifier_descriptor* width();          // dev.faider.width       (stereo width, 0..200%)
 const faider_modifier_descriptor* headphoneEq();    // dev.faider.headphone   (preamp and 10 bands, from AutoEq)
-const faider_modifier_descriptor* testTone();       // dev.faider.tone        (sine or pink noise in place of the sound)
 const faider_modifier_descriptor* echoCancel();     // dev.faider.aec         (takes a key: what the speakers play; 10 ms latency)
 
 std::vector<const faider_modifier_descriptor*> all();

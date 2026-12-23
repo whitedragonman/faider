@@ -22,16 +22,17 @@ inline constexpr const char* kManualUrl = "https://whitedragonman.github.io/faid
 
 namespace colours {
 // (set by the theme before any window is made: useTheme)
-inline juce::Colour background{0xff16181c}, panel{0xff1f2228}, raised{0xff2a2e36}, line{0xff3a3f49};
-inline juce::Colour text{0xffdfe3ea}, dim{0xff8b93a1}, accent{0xffe8b04a};
-inline const juce::Colour good{0xff4cc38a}, warn{0xffe8c84a}, hot{0xffe5534b};
+inline juce::Colour background{0xff1c1e20}, panel{0xff282b2e}, raised{0xff3b4045}, line{0xff555b61};
+inline juce::Colour text{0xfff1f0ec}, dim{0xffb0b4b8}, accent{0xffe9e4d6};
+inline const juce::Colour good{0xff5fbf8f}, warn{0xffe6c65a}, hot{0xffea5f4e};
 // The themes (id, name), and putting one in force (an unknown id: the first, Dark).
 const std::vector<std::pair<const char*, const char*>>& themes();
 void useTheme(const juce::String& id);
-inline const juce::Colour source{0xff4a90d9}, channel{0xffe8b04a}, bus{0xffa274e0}, output{0xff4cc38a};
-juce::Colour forKind(const std::string& kind);
-// A node's colour: the one chosen for it, else its kind's.
+// A node's colour: the one chosen for it, else its own by its place (channels and mixes each have a
+// row of colours; a source is grey).
 juce::Colour forNode(const Json& node);
+// Text on a colour: dark on a light one, light on a dark one.
+juce::Colour on(juce::Colour c);
 // The colours a strip can be given (name, "#rrggbb").
 const std::vector<std::pair<const char*, const char*>>& palette();
 }  // namespace colours
@@ -75,11 +76,34 @@ class Look : public juce::LookAndFeel_V4 {
 public:
     Look();
     void applyColours();  // (again after a theme is chosen)
+    juce::Typeface::Ptr getTypefaceForFont(const juce::Font&) override;  // (Barlow Semi Condensed, built in)
+    juce::Font getTextButtonFont(juce::TextButton&, int height) override;
+    void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
+    int getSliderThumbRadius(juce::Slider&) override;
     void drawLinearSlider(juce::Graphics&, int x, int y, int w, int h, float pos, float min, float max,
                           juce::Slider::SliderStyle, juce::Slider&) override;
-    // A knob: a ring, lit from its middle (a pan's centre) to where it points.
-    void drawRotarySlider(juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
+
+private:
+    juce::Typeface::Ptr regular_, bold_;
 };
+
+// A button with a drawn icon (its words are its name for screen readers, or beside the icon).
+class IconKey : public juce::TextButton {
+public:
+    enum Kind { Undo, Redo, Plus, Search, Sliders, Mic, More, Close, Down, Left, Right };
+    explicit IconKey(Kind k) : kind_(k) {}
+    void kind(Kind k) {
+        kind_ = k;
+        repaint();
+    }
+    bool words = false, filled = false, dashed = false;
+    int widthNeeded() const;
+    void paintButton(juce::Graphics&, bool over, bool down) override;
+
+private:
+    Kind kind_;
+};
+void drawIcon(juce::Graphics& g, IconKey::Kind kind, juce::Rectangle<float> area);  // in the colour set
 
 // A column (or row) of round LEDs on a dB scale: green to -18, yellow to -6, red above.
 class LedMeter : public juce::Component {
@@ -111,29 +135,35 @@ public:
     void mouseDown(const juce::MouseEvent&) override { reset(); }
     // Where a level sits on the bar: 0 (the bottom, -60 dB) .. 1 (the top, 0 dB).
     static float position(float db);
-    static constexpr int kWidth = 38;  // the bars and their scale
+    static constexpr int kWidth = 46;  // the bars and their scale
 
 private:
     float level_[2] = {0.0f, 0.0f}, holdDb_[2] = {-120.0f, -120.0f}, maxDb_ = -120.0f;
     juce::uint32 holdAt_[2] = {0, 0};
     bool clipped_[2] = {false, false}, stereo_ = false;
 };
-// The desk: the whole console on one page, in the order sound flows. Sources on the left, then the
-// channel strips, the buses and the outputs, with the routes between them drawn as wires. Click a
-// source (or a strip's output jack), then the strip it should feed: the route is made (or, if it's
-// there already, taken away). Each strip's sections open from its FX button, and a Pads or Tape
-// source's controls open from the source. The tools (devices, plugins, MIDI, settings) are in the
-// Tools menu.
+// The desk: the whole console on one page. Inputs on the left, mixes on the right. An input, top to
+// bottom: its source, plugins, fader and mixes; a mix: its device, plugins, fader and inputs. (An input
+// is a channel with its source; a mix is a bus with the output only it plays to, or an output.) Each
+// mix has a line straight along the strips into it, with a node on each input to press. A strip's
+// plugins are along the bottom, always there in Pro. Settings and the other windows are in the Tools menu.
 class StackView;
 
 class MixerView : public juce::Component, public juce::DragAndDropContainer, private juce::ChangeListener, private juce::Timer {
 public:
     explicit MixerView(Model& model);
-    // ---- adding sections by drag and drop ----
-    // The Sections list beside the desk: every built-in, extension and plugin Faider knows. Drag one
-    // onto a strip and it's added as that strip's last section. Plugin files (.vst3, .clap, .lv2)
-    // dropped from Explorer onto a strip are scanned (out of process), listed, and added to it; onto
-    // the list, they're only listed.
+    ~MixerView() override;
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    void rebuild();
+
+    // ---- adding sections ----
+    // The Sections list, opened beside the strips: every built-in, extension and plugin Faider knows.
+    // Click one, or drag it onto a strip, and it's added as that strip's last section. Plugin files
+    // (.vst3, .clap, .lv2) dropped from Explorer onto a strip are scanned (out of process), listed, and
+    // added to it; onto the list, they're only listed.
+    void showList(bool on);
+    bool listShown() const;
     std::string dropSection(uint32_t node, const std::string& modifierId);
     void addPluginFiles(uint32_t node, const juce::StringArray& files);
     // Finished scans of dropped files are taken in (the view's timer does it); true while any runs.
@@ -145,83 +175,90 @@ public:
     std::vector<std::string> listedSections() const;  // the list's modifier ids, as filtered
     std::string scanTool;              // faider-scan.exe
     std::function<void()> onScan;      // the list's Scan button
-    ~MixerView() override;
-    void resized() override;
-    void paint(juce::Graphics&) override;
-    void rebuild();
-    // For checks: the strip controls by node.
+
+    // ---- the strips (null for a node without one of its own) ----
     juce::Slider* fader(uint32_t node);
     juce::Slider* pan(uint32_t node);
     juce::Button* mute(uint32_t node);
     juce::Button* solo(uint32_t node);
     StripMeter* meter(uint32_t node);
     juce::Label* loudness(uint32_t node);
-    juce::ComboBox& sceneBox() { return scene_; }
-    juce::Button* fxButton(uint32_t node);
-    juce::Button& undoButton() { return undo_; }
-    juce::Button& redoButton() { return redo_; }
-    // The strips left to right (channels, then buses, then outputs).
-    std::vector<uint32_t> stripOrder() const;
-    // The sources top to bottom.
+    juce::String endText(uint32_t node) const;  // an input's source, or what a mix plays on, and any word on it
+    juce::String inputsText(uint32_t node) const;  // what feeds a mix, by name
+    int sectionRows(uint32_t node) const;       // how many sections it lists
+    std::vector<uint32_t> stripOrder() const;   // left to right (channels, then buses, then outputs)
     std::vector<uint32_t> sourceOrder() const;
-    // Moves a strip (or a source) to a place among its own kind (0: leftmost, or topmost), as
-    // dragging it there does.
+    // Moves a strip to a place among its own kind (0: leftmost), as dragging it there does.
     void moveStrip(uint32_t node, int index);
-    // The track a route's wire runs along above the strips (0: the lowest), or -1. Wires whose
-    // stretches overlap get tracks of their own, so none lies on another.
-    int trackOf(uint32_t from, uint32_t to) const;
-    // A strip's or source's menu (right-click on it).
+    // Where a node is drawn (in the view); a channel's source: its strip's Source. Empty: nowhere.
+    juce::Rectangle<int> nodeBounds(uint32_t node) const;
+    // A strip's or source's menu (right-click on it); an input's Source or a mix's Device; a mix's Inputs.
     void showStripMenu(uint32_t node);
+    void showEndMenu(uint32_t node);
+    void showInputsMenu(uint32_t node);
     // Ducking from the strip menu: target down while key sounds (again: not), and how deep.
     void toggleDuck(uint32_t key, uint32_t target);
     void setDuckDepth(uint32_t target, float db);
     // Meters and loudness read again (the view's timer does it 30 times a second).
     void updateMeters();
-    // A strip's features: its sections slide out beside it, inside the desk (the strips to its right
-    // move over); pressing FX again, or Close, slides them back. One strip's at a time.
+
+    // ---- routing and adding ----
+    // A route made, or taken away if it's there, as its node does. Returns the model's error, if any.
+    std::string route(uint32_t from, uint32_t to);
+    std::string setLevel(uint32_t from, uint32_t to, float db);  // a strip's level in a mix (the route made, if it wasn't)
+    juce::Button* routeButton(uint32_t from, uint32_t to);  // (a strip's node on a mix's line; null: none)
+    // An output shown as a strip of its own, or as part of the only mix that plays to it.
+    void setSeparate(uint32_t output, bool separate);
+    void showAddMenu(bool mix);  // (+ Input, or + Mix)
+    // A source with a channel of its own; or for a channel here, in place of the one it had.
+    std::string addSource(const std::string& name, const std::string& device, uint32_t channel = 0);
+    std::string setSource(uint32_t channel, uint32_t source);  // (0: none)
+    std::string giveChannel(uint32_t source);
+    std::string removeStrip(uint32_t node);
+    // The apps using audio now, as the add menu lists them: (name, exe), one each, by name.
+    std::vector<std::pair<std::string, std::string>> appChoices();
+
+    // ---- a strip's sections ----
+    // Along the bottom, always there in Pro (none in Simple): one strip's at a time, the strip last
+    // pressed.
     void openSections(uint32_t node);
-    void closeSections();
-    StackView* drawer() { return drawer_.get(); }  // the sections slid out, or null
+    StackView* drawer() { return drawer_.get(); }  // (null: Simple, or no strip has any)
     uint32_t drawerNode() const { return drawerNode_; }
-    void settle();  // the slide finished at once (checks; the timer otherwise does it over ~150 ms)
+
+    // ---- the bar ----
+    juce::Button& undoButton() { return undo_; }
+    juce::Button& redoButton() { return redo_; }
+    juce::Button& toolsButton() { return tools_; }
+    juce::Button& micButton() { return mic_; }
+    juce::Button& simpleButton() { return simpleKey_; }
+    juce::Button& proButton() { return proKey_; }
+    // A scene is a key: a press recalls it, a right-click has the rest (save over it, glide, delete).
+    const std::vector<std::string>& scenes() const { return sceneNames_; }
+    juce::Button* sceneKey(size_t i) { return i < sceneKeys_.size() ? sceneKeys_[i].get() : nullptr; }
+    size_t scenesShown() const { return scenesShown_; }  // (the rest are behind the arrow)
+    const std::string& scene() const { return scene_; }  // the one last recalled or saved
+    void showScene(const std::string& name);             // (recalled elsewhere: a hotkey, MIDI)
+    void saveScene(const std::string& name);
+    void recallScene(const std::string& name);
+    void deleteScene(const std::string& name);  // (asked first)
+    void refreshScenes();
+    // Simple: each strip only its volume (%), On/Off and the mixes' nodes; no sections, pan,
+    // recording or adding. Pro: the whole desk. Kept in settings ("mode").
+    void setSimple(bool simple);
+    void applyLook();  // the Appearance page's choices, read again
+    bool simple() const { return simple_; }
+
     // A Pads or Tape source's controls in a window of their own (one per source: again, to the
     // front; closed when the source goes; where it was is kept for next time).
     void openPlayer(uint32_t node);
+    juce::Button* playerButton(uint32_t node);
     size_t playerWindows() const { return players_.size(); }
     void closePlayer(uint32_t node);
     // How a player is shown (its own window by default; checks catch it instead, so nothing opens).
     std::function<void(std::unique_ptr<juce::Component>, juce::Rectangle<int> screenArea)> showPopout;
     // What the Tools menu opens ("devices", "plugins", "midi", "settings").
     std::function<void(const juce::String& tool)> onTool;
-    // Routing by clicks: the first click arms a node (a source, or a strip's output jack), the
-    // second (on another) makes or takes away the route between them; the armed one again disarms.
-    // Returns the model's error, if any.
-    std::string click(uint32_t node);
-    uint32_t armed() const { return armed_; }
-    // Where a node is drawn (in the view), for checks; empty if it isn't.
-    juce::Rectangle<int> nodeBounds(uint32_t node) const;
-    juce::Button* playerButton(uint32_t node);
-    juce::Button& toolsButton() { return tools_; }
-    void showAddMenu(const std::string& kind);
-    // The apps using audio now, as the add menu lists them: (name, exe), one each, by name.
-    std::vector<std::pair<std::string, std::string>> appChoices();
-    juce::ComboBox& glideBox() { return glide_; }
-    juce::Button& recallButton() { return recall_; }
-    void saveScene(const std::string& name);
-    void deleteScene(const std::string& name);  // asked first (right-click Recall, or Find)
-    void refreshScenes();
-    void mouseDown(const juce::MouseEvent&) override;
-    // Simple: each strip only On/Off, its volume (%) and what it's doing; wires lit while they carry
-    // sound; no sections, pan, recording or routing. Pro: the whole desk. Kept in settings ("mode").
-    void setSimple(bool simple);
-    bool simple() const { return simple_; }
-    juce::Button& simpleButton() { return simpleKey_; }
-    juce::Button& proButton() { return proKey_; }
-    // What a node is doing ("Playing", "Silent", "Off": muted), and whether a route carries sound,
-    // from the last meter reading.
-    juce::String activity(uint32_t node) const;
-    bool carrying(uint32_t from) const;
-    juce::Label* stateLabel(uint32_t node);
+
     // MIDI map mode (Ctrl+L): over the desk, click a fader, pan or mute, then move a control; the
     // same again or Esc cancels learning, right-click clears, Esc (or Ctrl+L) ends it.
     void setMapping(bool on);
@@ -231,89 +268,117 @@ public:
 
 private:
     struct Strip;
-    struct Source;
     struct Desk;
-    struct Wires;
+    struct Lines;
     struct Palette;
     struct Scan;
     struct MapOverlay;
-    std::unique_ptr<MapOverlay> map_;
     struct PlayerWindow;
+    struct Choice;
+    void changeListenerCallback(juce::ChangeBroadcaster*) override;
+    void timerCallback() override;
+    std::vector<uint32_t> ofKind(const std::string& kind) const;  // in the desk's order
+    std::vector<uint32_t> targets(uint32_t node) const;           // what it feeds (not keys)
+    std::vector<uint32_t> feeds(uint32_t node) const;             // what feeds it (not its key)
+    uint32_t sourceOf(uint32_t channel) const;
+    uint32_t ownOutput(uint32_t bus) const;
+    void findJoins();
+    juce::String deviceName(const std::string& id);
+    juce::String deviceLabel(const Json& node);
+    std::vector<Choice> choices(const std::string& kind);
+    static void fill(juce::PopupMenu& menu, const std::vector<Choice>& list, int first);
+    void take(const Choice& c, uint32_t beside);
+    std::unique_ptr<Strip> makeStrip(uint32_t id, const std::string& kind);
+    void update(Strip& s, const Json& node);
+    Strip* strip(uint32_t node) const;           // its own
+    juce::Component* view(uint32_t node) const;  // its own, or the one it's shown on
+    bool setSections(uint32_t node);
+    void showSendMenu(uint32_t from, uint32_t to);
+    void keepSections();
+    void showSceneMenu(const std::string& name);
+    void showMic();
+    void updateHistory();
+    void applyMode();  // shows and hides what the mode has
+    void readLook();
+    struct Look {
+        juce::String width, panel;  // "auto", "narrow", "medium", "wide"; "auto", "small", "medium", "large"
+        bool plugins = true, pan = true, solo = true, record = true, loudness = true;
+    } look_;
+    void styleMute(Strip& s);
+    void layOut();
+    void layOutBar();
+
+    Model& model_;
+    std::unique_ptr<Desk> desk_;
+    std::unique_ptr<Lines> lines_;
+    juce::Viewport viewport_;
+    juce::Rectangle<int> area_, modeWell_, inputsHead_, mixesHead_;  // (the groups' headings: on the desk)
+    std::vector<std::unique_ptr<Strip>> strips_;
+    std::map<uint32_t, uint32_t> joins_;  // a bus: the output shown as part of it
+    std::string joinsFor_;                // (the routing they were worked out from)
+    uint32_t forceJoin_ = 0;
+    std::map<std::string, juce::String> deviceNames_;
+    bool devicesRead_ = false;
+    uint64_t devicesAt_ = 0;
+
+    std::unique_ptr<MapOverlay> map_;
     std::map<uint32_t, std::unique_ptr<PlayerWindow>> players_;
     std::unique_ptr<Palette> palette_;
     std::unique_ptr<StackView> drawer_;
     uint32_t drawerNode_ = 0;
-    float drawerShown_ = 0.0f, drawerTarget_ = 0.0f;  // 0 shut .. 1 open
-    void stepDrawer(float by);
     std::vector<std::unique_ptr<Scan>> scans_;
-    void changeListenerCallback(juce::ChangeBroadcaster*) override;
-    void timerCallback() override;
-    void updateSections(Strip& s);
-    void updateHistory();
-    void layOut();
-    juce::Component* view(uint32_t node) const;
-    juce::Point<float> outPoint(uint32_t node) const;
-    juce::Point<float> inPoint(uint32_t node) const;
-    juce::Path wirePath(uint32_t from, uint32_t to) const;
-    std::map<std::pair<uint32_t, uint32_t>, int> tracks_;
-    std::map<uint32_t, int> risers_;  // a source's: the x its wires go up at
-    int stripTop_ = 64;
-    Model& model_;
-    std::unique_ptr<Desk> desk_;
-    std::unique_ptr<Wires> wires_;
-    juce::Viewport viewport_;
-    std::vector<std::unique_ptr<Source>> sources_;
-    std::vector<std::unique_ptr<Strip>> strips_;
-    std::string shape_;  // what the strips were built from
-    uint32_t armed_ = 0;
-    juce::ComboBox scene_, glide_;
-    juce::TextButton save_, recall_, undo_, redo_, tools_;
-    juce::TextButton addSource_, addChannel_, addBus_, addOutput_;
-    juce::TextButton simpleKey_, proKey_;
+
+    juce::TextButton simpleKey_, proKey_, addInput_, addMix_;
+    IconKey undo_{IconKey::Undo}, redo_{IconKey::Redo}, saveScene_{IconKey::Plus}, moreScenes_{IconKey::Down},
+        mic_{IconKey::Mic}, find_{IconKey::Search}, tools_{IconKey::Sliders};
+    juce::Label sceneLabel_;
+    std::vector<std::string> sceneNames_;
+    std::vector<std::unique_ptr<juce::TextButton>> sceneKeys_;
+    size_t scenesShown_ = 0;
+    std::string scene_;
     bool simple_ = false;
-    std::map<uint32_t, float> levels_;  // each node's last level (gain)
-    std::string activity_;               // what was lit (wires drawn again when it changes)
-    void applyMode();                    // shows and hides what the mode has
-    void styleMute(Strip& s);
     std::unique_ptr<juce::FileChooser> chooser_;  // (an AutoEq file for Headphone EQ)
 };
+
+// A strip's sections, side by side along the bottom: a card each, with its switch, what it does
+// drawn, and its controls (a plugin's too; one with its own editor also has a Window button, the
+// model's openWindow).
 class StackView : public juce::Component, private juce::ChangeListener, private juce::Timer {
 public:
-    // node 0: whichever strip is selected; otherwise always that one (a strip's popout). Every
-    // section's controls are here, a plugin's too; a plugin with its own editor also has a Window
-    // button (the model's openWindow).
-    explicit StackView(Model& model, uint32_t node = 0);
-    uint32_t target() const { return fixed_ ? fixed_ : model_.selected(); }
+    StackView(Model& model, uint32_t node);
     ~StackView() override;
+    uint32_t target() const { return node_; }
     void resized() override;
     void paint(juce::Graphics&) override;
     void rebuild();
+    std::function<void()> onAdd;  // the add button: the Sections list
     // For checks.
-    juce::ComboBox& addBox() { return add_; }
+    juce::Button& addButton() { return add_; }
     juce::ComboBox& presetBox() { return preset_; }
     juce::Slider* paramSlider(uint32_t slot, uint32_t param);
     juce::ComboBox* paramChoice(uint32_t slot, uint32_t param);
     juce::Button* bypassButton(uint32_t slot);
     juce::Button* windowButton(uint32_t slot);  // (null: none)
+    juce::Button* moreButton(uint32_t slot);    // the rest of its controls (null: they all fit)
     size_t slotCount() const { return slots_.size(); }
-    // A Close button in its header, for when it slides out of the desk.
-    void setOnClose(std::function<void()> close);
-    juce::Button& closeButton() { return close_; }
 
 private:
     struct Slot;
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void timerCallback() override;
+    std::unique_ptr<Slot> makeSlot(const Json& section, uint32_t index);
+    void showSlotMenu(uint32_t index);
     Model& model_;
-    uint32_t fixed_ = 0;
+    uint32_t node_;
+    juce::Colour colour_;
     juce::Label title_;
-    juce::ComboBox add_, preset_, key_;
-    juce::TextButton remove_, close_;
-    std::function<void()> onClose_;
+    juce::ComboBox preset_, key_;
+    IconKey add_{IconKey::Plus};
     juce::Viewport viewport_;
     juce::Component content_;
     std::vector<std::unique_ptr<Slot>> slots_;
-    std::vector<std::string> modifierIds_, keyIds_;
+    std::set<uint64_t> open_;  // the sections showing all their controls (by tag)
+    std::vector<uint32_t> keyIds_;
     std::string shape_;
 };
 
@@ -566,6 +631,12 @@ struct AudioSystem {
     virtual std::vector<Clock> clocks() = 0;         // what can run the audio here
     virtual std::string clockKeyNow() = 0;           // what runs it now
     virtual std::string clockNow() = 0;              // the same, said plainly, with its rate and block
+    struct Now {
+        std::string name;  // the clock's
+        bool running = false;
+        int rate = 0, block = 0;
+    };
+    virtual Now now() = 0;                           // the same, in parts
     virtual std::vector<uint32_t> asioBufferSizes() = 0;  // ASIO's buffer sizes, while ASIO runs it
     virtual uint32_t asioBufferNow() = 0;
     virtual bool asioControlPanel() = 0;             // the ASIO driver's own settings window
@@ -590,6 +661,7 @@ public:
     juce::ComboBox& rateBox() { return rate_; }
     juce::ComboBox& blockBox() { return block_; }
     juce::ComboBox& asioBufferBox() { return asioBuffer_; }
+    juce::ToggleButton& asioAutoButton() { return asioAuto_; }
     juce::Button& controlPanelButton() { return panel_; }
     juce::Button& restartButton() { return restart_; }
     juce::Label& clockNote() { return note_; }
@@ -598,6 +670,8 @@ public:
     juce::Button& cableApplyButton() { return cableApply_; }
     juce::Label& cableNote() { return cableNote_; }
     size_t streamRows() const { return streams_.size(); }
+    // A stream's colour on the desk, by its strip's name (the console's).
+    std::function<juce::Colour(const juce::String& name)> colourOf;
 
 private:
     void timerCallback() override;
@@ -608,9 +682,12 @@ private:
     int ticks_ = 0;
     std::vector<AudioSystem::Clock> clocks_;
     std::vector<AudioSystem::Stream> streams_;
-    juce::Label clockTitle_, streamsTitle_, cableTitle_, note_, cableNote_, rateLabel_, blockLabel_, asioLabel_;
+    juce::Label clockLabel_, streamsTitle_, cableTitle_, note_, cableNote_, rateLabel_, blockLabel_, asioLabel_;
+    AudioSystem::Now now_;
+    juce::Rectangle<int> headArea_, cardArea_;
     juce::ComboBox clock_, rate_, block_, asioBuffer_, cableRate_, cableLatency_;
     juce::TextButton panel_, restart_, cableApply_;
+    juce::ToggleButton asioAuto_;  // the default device through its ASIO driver, when it has one
     AudioSystem::Cable cable_;
     int cableChecks_ = 0;
     juce::Rectangle<int> streamsArea_;
@@ -690,71 +767,14 @@ private:
     std::string shape_;
 };
 
-// The activation light (the controller's "light"): grey off, dim green with a mic live, bright
-// green while talking; a red ring while recording, a blue centre while push to talk is held.
+// What the controller's "light" says of the microphones: one live, heard, a strip recording, push to
+// talk held (the desk's mic key).
 struct Light {
     bool live = false, talking = false, recording = false, held = false;
     static Light of(const Json& j);
     static Light now(Model& model);  // (asked of the controller)
     bool operator==(const Light&) const = default;
 };
-void paintLight(juce::Graphics& g, juce::Rectangle<float> area, const Light& light);
-namespace lightSettings {  // where it shows (Settings > Light)
-bool screen();
-bool tray();
-bool vr();
-juce::String midiDevice();
-int note(const char* signal);  // "live", "talking", "recording", "held": 0..127, or -1 (none)
-}  // namespace lightSettings
-
-// The light on screen: a small dot on top of everything, never taking the keyboard. Drag to move.
-class LightDot : public juce::Component, private juce::Timer {
-public:
-    explicit LightDot(Model& model);
-    void paint(juce::Graphics&) override;
-    void mouseDown(const juce::MouseEvent&) override;
-    void mouseDrag(const juce::MouseEvent&) override;
-    void mouseUp(const juce::MouseEvent&) override;
-    std::function<void(juce::Point<int>)> onMoved;
-    const Light& light() const { return light_; }
-    void tick();  // read it now (the timer does, 20 times a second)
-    static constexpr int kSize = 30;
-
-private:
-    void timerCallback() override { tick(); }
-    Model& model_;
-    Light light_;
-    juce::ComponentDragger dragger_;
-};
-
-// Settings > Light: where the light shows, and a controller's LEDs for each signal.
-class LightView : public juce::Component, private juce::Timer {
-public:
-    explicit LightView(Model& model);
-    void refresh();  // (the MIDI outputs listed again)
-    void resized() override;
-    void paint(juce::Graphics&) override;
-    std::function<void(bool on)> onScreen;  // the dot shown or hidden
-    std::function<void()> onTray, onVr, onMidi;  // changed: applied
-    std::function<std::vector<std::string>()> midiOutputs;
-    juce::ToggleButton& screenButton() { return screen_; }
-    juce::ToggleButton& trayButton() { return tray_; }
-    juce::ToggleButton& vrButton() { return vr_; }
-    juce::ComboBox& midiBox() { return midi_; }
-    juce::TextEditor& noteBox(size_t i) { return *notes_[i]; }
-
-private:
-    void timerCallback() override;
-    Model& model_;
-    Light shown_;
-    juce::Label title_, showLabel_, midiLabel_;
-    juce::ToggleButton screen_, tray_, vr_;
-    juce::ComboBox midi_;
-    std::array<std::unique_ptr<juce::Label>, 4> noteLabels_;
-    std::array<std::unique_ptr<juce::TextEditor>, 4> notes_;
-    juce::Rectangle<int> preview_;
-};
-
 // The in-game overlay: on top of everything, never taking the keyboard from the game. Each mic
 // channel (fed by an input device) with LIVE or MUTED, a light while you talk and its level; the
 // first four scenes as keys. Drag to move. Put on screen by the console (it makes it no-activate).
@@ -775,14 +795,7 @@ public:
     juce::Button* sceneKey(size_t i);
     float talking(size_t i) const { return i < levels_.size() ? levels_[i] : 0.0f; }
     void tick() { readLevels(); }
-    // The activation light in a row at the top (the SteamVR badge's, with Settings > Light: In SteamVR).
-    void setShowLight(bool on);
-    bool showsLight() const { return showLight_; }
-
 private:
-    bool showLight_ = false;
-    Light light_;
-    int top() const;
     void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
     void timerCallback() override;
     void readLevels();
@@ -793,41 +806,6 @@ private:
     std::vector<std::unique_ptr<juce::TextButton>> scenes_;
     std::string shape_;
     juce::ComponentDragger dragger_;
-};
-
-// Settings > Mix-minus: the main mix; per strip, Minus (an output with the main mix but that guest,
-// for their call) and a stem (Voice, Music or Game: an output each). Build makes the outputs.
-class MixMinusView : public juce::Component, private juce::ChangeListener {
-public:
-    explicit MixMinusView(Model& model);
-    ~MixMinusView() override;
-    void refresh();
-    void resized() override;
-    void paint(juce::Graphics&) override;
-    void setMain(uint32_t node);
-    // For checks.
-    size_t rows() const { return rows_.size(); }
-    juce::ToggleButton& minus(size_t i) { return rows_[i]->minus; }
-    juce::ComboBox& stem(size_t i) { return rows_[i]->stem; }
-    uint32_t rowNode(size_t i) const { return rows_[i]->node; }
-    juce::Button& buildButton() { return build_; }
-    juce::Label& resultLabel() { return result_; }
-
-private:
-    struct Row {
-        uint32_t node = 0;
-        juce::Label name;
-        juce::ToggleButton minus;
-        juce::ComboBox stem;
-    };
-    Model& model_;
-    juce::Label mainLabel_, result_;
-    juce::ComboBox main_;
-    std::vector<uint32_t> mains_;
-    std::vector<std::unique_ptr<Row>> rows_;
-    juce::TextButton build_;
-    std::string shape_;  // the strips it lists, as last listed
-    void changeListenerCallback(juce::ChangeBroadcaster*) override { refresh(); }
 };
 
 // Settings > Check (pre-flight): what could stop the mix working, each with a fix. Also run a few
@@ -854,6 +832,55 @@ private:
     std::vector<std::unique_ptr<Row>> rows_;
 };
 
+// How Faider looks: the theme and zoom, and on the desk how wide a strip is, how tall the plugin
+// panel, and which of a strip's parts show.
+class AppearanceView : public juce::Component {
+public:
+    AppearanceView();
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    std::function<void()> onDesk;      // the desk's choices changed
+    std::function<void()> restartNow;  // (a theme applies from the next start)
+    // Zoom (percent, from the settings), applied to every window.
+    static void applyZoom();
+    juce::ComboBox& themeBox() { return theme_; }
+    juce::ComboBox& zoomBox() { return zoom_; }
+    juce::ComboBox& widthBox() { return width_; }
+    juce::ComboBox& panelBox() { return panel_; }
+    juce::ToggleButton* showButton(const juce::String& part);  // "plugins", "pan", "solo", "record", "loudness"
+
+private:
+    juce::Label themeLabel_, zoomLabel_, widthLabel_, panelLabel_, showLabel_, note_;
+    juce::ComboBox theme_, zoom_, width_, panel_;
+    juce::TextButton restart_;
+    juce::OwnedArray<juce::ToggleButton> show_;
+};
+
+// Recordings: the folder they go in, how they're named, and the format they end up in.
+class RecordingView : public juce::Component {
+public:
+    explicit RecordingView(Model& model);
+    void resized() override;
+    void paint(juce::Graphics&) override;
+    // The settings, handed to the controller (at the start, and as they change). The folder unset:
+    // Music\Faider.
+    static void apply(control::Controller& controller);
+    static juce::File folder();
+    void setFolder(const juce::File& folder);
+    juce::ComboBox& nameBox() { return name_; }
+    juce::ComboBox& recordFormatBox() { return format_; }
+    juce::Label& folderLabel() { return folderState_; }
+    juce::Label& ffmpegLabel() { return ffmpegState_; }
+    void showFfmpeg();  // where ffmpeg is, or not found
+
+private:
+    Model& model_;
+    juce::Label folderLabel_, folderState_, nameLabel_, formatLabel_, ffmpegLabel_, ffmpegState_;
+    juce::ComboBox name_, format_;
+    juce::TextButton pickFolder_, openFolder_, pickFfmpeg_, pathFfmpeg_;
+    std::unique_ptr<juce::FileChooser> chooser_;
+};
+
 // Settings > General: the interface's language (from the next start), and where the settings are kept.
 class SettingsView : public juce::Component {
 public:
@@ -862,14 +889,9 @@ public:
     void paint(juce::Graphics&) override;
     juce::ComboBox& languageBox() { return language_; }
     juce::ToggleButton& warnMutedButton() { return warnMuted_; }
-    juce::ComboBox& zoomBox() { return zoom_; }
     juce::ToggleButton& startWithWindowsButton() { return startWithWindows_; }
-    juce::ToggleButton& steamVrButton() { return steamVr_; }
     juce::Label& boostLabel() { return boostState_; }
     void showBoost();  // Windows audio's priority now
-    juce::ComboBox& recordFormatBox() { return recordFormat_; }
-    juce::Label& ffmpegLabel() { return ffmpegState_; }
-    void showFfmpeg();  // where ffmpeg is, or not found
     // Updates: asks GitHub (quiet: only a newer version is said, and onNewVersion called).
     void checkUpdates(bool quiet);
     void showRelease(const update::Release& latest, const juce::String& error, bool quiet = false);
@@ -877,8 +899,6 @@ public:
     juce::ToggleButton& updateCheckButton() { return updateCheck_; }
     juce::Label& updateLabel() { return updateState_; }
     juce::Button& downloadButton() { return download_; }
-    // Zoom (percent, from the settings), applied to every window.
-    static void applyZoom();
     // Restarting the console (the program's; unset: no Restart now after a language change).
     std::function<void()> restartNow;
     juce::Button& restartButton() { return restart_; }
@@ -890,19 +910,16 @@ public:
     static inline std::wstring startupName = L"Faider Console";
 
 private:
-    juce::Label zoomLabel_, startLabel_, boostLabel_, boostState_;
-    juce::ComboBox zoom_, theme_;
-    juce::Label themeLabel_;
+    juce::Label startLabel_, boostLabel_, boostState_;
     juce::ToggleButton tips_;
     juce::TextButton tipsAgain_;
 
 public:
-    juce::ComboBox& themeBox() { return theme_; }
     juce::ToggleButton& tipsButton() { return tips_; }
     juce::Button& tipsAgainButton() { return tipsAgain_; }
 
 private:
-    juce::ToggleButton startWithWindows_, steamVr_;
+    juce::ToggleButton startWithWindows_;
     juce::TextButton boost_, unboost_, restart_, report_;
     juce::ToggleButton pin_;  // the boost holds audiodg to the last core too
     juce::Label reportLabel_, reportState_;
@@ -912,9 +929,6 @@ private:
     juce::Label languageLabel_, note_, keptLabel_, kept_;
     juce::ComboBox language_;
     juce::TextButton openFolder_;
-    juce::Label recordLabel_, ffmpegLabel_, ffmpegState_;
-    juce::ComboBox recordFormat_;
-    juce::TextButton pickFfmpeg_, pathFfmpeg_;
     std::unique_ptr<juce::FileChooser> chooser_;
     juce::Label updateLabel_, updateState_;
     juce::ImageComponent asioLogo_;  // (and beside the version: Faider has no About box)
@@ -924,25 +938,32 @@ private:
     update::Checker checker_;
 };
 
-// Every setting in one window, a page each, chosen on the left: General, Audio, Devices, Plugins,
-// MIDI. The pages are the console's own views (kept while the window is shut).
+// Every setting in one window, a page each, chosen on the left, in groups; the box above them finds
+// a page by what's on it. The pages are the console's own views (kept while the window is shut).
 class SettingsPanel : public juce::Component {
 public:
     SettingsPanel();
-    // A page: its id ("general", "audio"...), its title, and its view (null: not available here).
-    void addPage(const juce::String& id, const juce::String& title, juce::Component* view);
+    // A page: the group it's in, its id ("general", "audio"...), its title, what's on it (words to find
+    // it by) and its view (null: not available here).
+    void addPage(const juce::String& group, const juce::String& id, const juce::String& title, const juce::String& words, juce::Component* view);
     void setPageView(const juce::String& id, juce::Component* view);
     void show(const juce::String& id);
     juce::String page() const { return current_; }
     juce::Button* pageButton(const juce::String& id);
     TipBar& tip() { return tip_; }
+    juce::TextEditor& findBox() { return find_; }
+    // Each page's id, title and words (Find lists them too).
+    std::vector<std::array<juce::String, 3>> pages() const;
     void resized() override;
     void paint(juce::Graphics&) override;
 
 private:
+    static constexpr int kSide = 200;
     TipBar tip_;
+    juce::TextEditor find_;
+    std::vector<std::pair<juce::String, int>> headings_;  // (each group's name, and where it is)
     struct Page {
-        juce::String id, title;
+        juce::String group, id, title, words;
         juce::Component* view = nullptr;
         std::unique_ptr<juce::TextButton> button;
     };
@@ -1030,11 +1051,11 @@ public:
     PluginsView& plugins() { return plugins_; }
     MidiView& midi() { return midi_; }
     SettingsView& settings() { return settings_; }
+    AppearanceView& appearance() { return appearance_; }
+    RecordingView& recording() { return recording_; }
     SettingsPanel& settingsPanel() { return settingsPanel_; }
     HotkeysView& hotkeys() { return hotkeys_; }
-    MixMinusView& mixMinus() { return mixMinus_; }
     PreflightView& preflight() { return preflight_; }
-    LightView& lightPage() { return lightPage_; }
     // The console's own windows from the Tools menu ("mini", "overlay").
     std::function<void(const juce::String& which)> onWindow;
     // The Audio tool, once given what it works on (the console's start does; without it there's no
@@ -1060,10 +1081,10 @@ private:
     PluginsView plugins_;
     MidiView midi_;
     SettingsView settings_;
+    AppearanceView appearance_;
+    RecordingView recording_;
     HotkeysView hotkeys_;
-    MixMinusView mixMinus_;
     PreflightView preflight_;
-    LightView lightPage_;
     std::unique_ptr<AudioView> audio_;
     SettingsPanel settingsPanel_;
     std::vector<std::unique_ptr<ToolWindow>> tools_;

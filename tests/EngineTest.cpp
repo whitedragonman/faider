@@ -342,6 +342,38 @@ void fadersAndMutes() {
     CHECK(near(out->channels[0].back(), 0.25f));
 }
 
+// A route's own level: one input quieter in one mix and as it was in the other; ramped, not stepped;
+// kept while the route's off; gone with its node; a channel's input has none.
+void mixLevels() {
+    Engine e(kRate, kBlock);
+    CHECK(!e.apply({AddNode{node(1, NodeKind::Source)}, AddNode{node(10, NodeKind::Channel)}, AddNode{node(30, NodeKind::Output)},
+                    AddNode{node(31, NodeKind::Output)}, Connect{NodeId{1}, NodeId{10}}, Connect{NodeId{10}, NodeId{30}}, Connect{NodeId{10}, NodeId{31}}}));
+    auto src = std::make_shared<ScriptSource>();
+    src->constant = 0.5f;
+    auto a = std::make_shared<Capture>(), b = std::make_shared<Capture>();
+    e.attachSource(NodeId{1}, src);
+    e.attachOutput(NodeId{30}, a);
+    e.attachOutput(NodeId{31}, b);
+    e.process(kBlock);
+    CHECK(near(a->channels[0].back(), 0.5f) && near(b->channels[0].back(), 0.5f));
+    CHECK(e.setSend(NodeId{10}, NodeId{31}, -6.0206f) == EngineError::None && near(e.send(NodeId{10}, NodeId{31}), -6.0206f));
+    e.process(kBlock);
+    CHECK(near(a->channels[0].back(), 0.5f) && near(b->channels[0].back(), 0.25f));
+    float step = 0.0f;
+    for (size_t i = kBlock; i < 2 * kBlock; ++i) step = std::max(step, std::fabs(b->channels[0][i] - b->channels[0][i - 1]));
+    CHECK(step < 0.01f);
+    e.setSend(NodeId{10}, NodeId{31}, kFaderMin);
+    e.process(2 * kBlock);
+    CHECK(b->channels[0].back() == 0.0f && near(a->channels[0].back(), 0.5f));
+    CHECK(e.setSend(NodeId{1}, NodeId{10}, -6.0f) == EngineError::UnknownNode && e.setSend(NodeId{1}, NodeId{30}, -6.0f) == EngineError::UnknownNode);
+    e.setSend(NodeId{10}, NodeId{31}, -12.0f);
+    CHECK(!e.apply({Disconnect{NodeId{10}, NodeId{31}}}) && !e.apply({Connect{NodeId{10}, NodeId{31}}}));
+    CHECK(e.send(NodeId{10}, NodeId{31}) == -12.0f);
+    CHECK(!e.apply({RemoveNode{NodeId{31}}, AddNode{node(31, NodeKind::Output)}, Connect{NodeId{10}, NodeId{31}}}));
+    CHECK(e.send(NodeId{10}, NodeId{31}) == 0.0f);
+    e.collectStopped();
+}
+
 void panning() {
     Engine e(kRate, kBlock);
     e.apply({AddNode{node(1, NodeKind::Source)}, AddNode{node(10, NodeKind::Channel)}, AddNode{node(30, NodeKind::Output)},
@@ -497,6 +529,7 @@ int main() {
     editsKeepState();
     keyedGate();
     fadersAndMutes();
+    mixLevels();
     panning();
     loudness();
     liveEditsUnderLoad();

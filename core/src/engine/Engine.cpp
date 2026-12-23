@@ -69,6 +69,10 @@ std::optional<graph::Rejection> Engine::apply(const std::vector<graph::Edit>& ed
     std::erase_if(delays_, [&](const auto& e) {
         return gone(e.first.first) || gone(e.first.second) || !graph_.hasEdge(NodeId{e.first.first}, NodeId{e.first.second});
     });
+    std::erase_if(sends_, [&](const auto& s) { return gone(s.first.first) || gone(s.first.second); });
+    for (const graph::Edge& edge : graph_.edges())
+        if (const auto* to = graph_.find(edge.to); !edge.key && to->kind != graph::NodeKind::Channel)
+            if (auto& s = sends_[{edge.from.value, edge.to.value}]; !s) s = std::make_shared<SendState>();
     // New nodes that process: an empty stack.
     for (const graph::Node& n : graph_.nodes())
         if (n.kind != graph::NodeKind::Source && !stacks_.count(n.id.value)) {
@@ -132,6 +136,19 @@ EngineError Engine::setFader(NodeId node, float db) {
     if (!(db == db)) db = kFaderMin;  // (not a number: down)
     it->second->faderDb = std::clamp(db, kFaderMin, kFaderMax);
     return EngineError::None;
+}
+
+EngineError Engine::setSend(NodeId from, NodeId to, float db) {
+    auto it = sends_.find({from.value, to.value});
+    if (it == sends_.end()) return EngineError::UnknownNode;
+    if (!(db == db)) db = kFaderMin;
+    it->second->db = std::clamp(db, kFaderMin, kFaderMax);
+    return EngineError::None;
+}
+
+float Engine::send(NodeId from, NodeId to) const {
+    auto it = sends_.find({from.value, to.value});
+    return it == sends_.end() ? 0.0f : it->second->db.load();
 }
 
 EngineError Engine::setDuck(NodeId node, float db) {
@@ -311,6 +328,8 @@ void Engine::publish() {
                 delays_.erase(key);
             }
             step.delays.push_back(std::move(line));
+            const auto send = sends_.find(key);
+            step.sends.push_back(send == sends_.end() ? nullptr : send->second);
         }
     }
     programs_.publish(std::move(program));
@@ -392,21 +411,33 @@ void Engine::runBlock(Program& program, uint32_t frames) noexcept {
                 src[c] = line ? line->run(c, from.channels[c], frames, line->pos) : from.channels[c];
             if (line) line->pos = (line->pos + frames) % line->length();
 
+            // Its level in this mix, ramped across the block when it moves.
+            float g0 = 1.0f, g1 = 1.0f;
+            if (SendState* send = step.sends[k].get()) {
+                const float db = send->db.load(std::memory_order_relaxed);
+                g0 = send->applied;
+                g1 = db <= kFaderMin ? 0.0f : db == 0.0f ? 1.0f : std::pow(10.0f, db / 20.0f);
+                send->applied = g1;
+            }
+            auto add = [&](float* out, const float* input, float scale) {
+                if (g0 == g1) {
+                    const float g = g1 * scale;
+                    for (uint32_t i = 0; i < frames; ++i) out[i] += input[i] * g;
+                } else {
+                    for (uint32_t i = 0; i < frames; ++i)
+                        out[i] += input[i] * scale * (g0 + (g1 - g0) * static_cast<float>(i + 1) / static_cast<float>(frames));
+                }
+            };
             switch (in.rule) {
                 case MixRule::Direct:
-                    for (uint32_t c = 0; c < channels; ++c)
-                        for (uint32_t i = 0; i < frames; ++i) step.channels[c][i] += src[c][i];
+                    for (uint32_t c = 0; c < channels; ++c) add(step.channels[c], src[c], 1.0f);
                     break;
                 case MixRule::MonoToMulti:
-                    for (uint32_t c = 0; c < channels; ++c)
-                        for (uint32_t i = 0; i < frames; ++i) step.channels[c][i] += src[0][i];
+                    for (uint32_t c = 0; c < channels; ++c) add(step.channels[c], src[0], 1.0f);
                     break;
-                case MixRule::MultiToMono: {
-                    const float scale = 1.0f / static_cast<float>(fromChannels);
-                    for (uint32_t c = 0; c < fromChannels; ++c)
-                        for (uint32_t i = 0; i < frames; ++i) step.channels[0][i] += src[c][i] * scale;
+                case MixRule::MultiToMono:
+                    for (uint32_t c = 0; c < fromChannels; ++c) add(step.channels[0], src[c], 1.0f / static_cast<float>(fromChannels));
                     break;
-                }
             }
         }
         const bool on = !step.state || step.state->active.load(std::memory_order_relaxed);

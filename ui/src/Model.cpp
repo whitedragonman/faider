@@ -1,5 +1,7 @@
 #include "Model.h"
 
+#include "Settings.h"
+
 #include "faider/control/Plugins.h"
 #include "faider/modifiers/Builtins.h"
 
@@ -11,6 +13,14 @@ void Model::refresh() {
     Json g = controller_.handle(Json{{"cmd", "graph"}});
     graph_ = g.value("ok", false) ? g : Json{{"nodes", Json::array()}, {"edges", Json::array()}};
     if (selected_ && !node(selected_)) selected_ = 0;
+    // Each node's place among its like, by age (channels; mixes: buses and outputs together): what
+    // its own colour goes by, so it keeps it when strips are moved.
+    for (Json& n : graph_["nodes"]) {
+        auto group = [](const Json& x) { return x["kind"] == "channel" ? 0 : x["kind"] == "source" ? 1 : 2; };
+        int place = 0;
+        for (const Json& other : graph_["nodes"]) place += group(other) == group(n) && other["id"].get<uint32_t>() < n["id"].get<uint32_t>() ? 1 : 0;
+        n["place"] = place;
+    }
 }
 
 std::vector<Json> Model::nodes(const std::string& kind) const {
@@ -36,6 +46,23 @@ std::optional<uint32_t> Model::keyOf(uint32_t node) const {
     for (const Json& e : graph_["edges"])
         if (e["to"] == node && e.value("key", false)) return e["from"].get<uint32_t>();
     return std::nullopt;
+}
+
+std::vector<uint32_t> Model::micChannels() const {
+    std::vector<uint32_t> out;
+    for (uint32_t id : order()) {
+        const auto n = node(id);
+        if (!n || (*n)["kind"] != "channel") continue;
+        for (const Json& e : graph_["edges"]) {
+            if (e["to"] != id) continue;
+            const auto from = node(e["from"]);
+            const std::string d = from && (*from)["kind"] == "source" ? from->value("device", std::string()) : std::string();
+            if (d.empty() || d == "pads" || d == "tape" || d.rfind("app:", 0) == 0) continue;
+            out.push_back(id);
+            break;
+        }
+    }
+    return out;
 }
 
 uint32_t Model::nextId() const {
@@ -64,6 +91,16 @@ std::string Model::run(const Json& command) {
     if (cmd != "setParam" && cmd != "setBypassed" && cmd != "padTrigger") refresh();
     sendChangeMessage();
     return lastError_;
+}
+
+std::string Model::setSend(uint32_t from, uint32_t to, float db) {
+    return run(Json{{"cmd", "setSend"}, {"from", from}, {"to", to}, {"db", db}});
+}
+
+float Model::send(uint32_t from, uint32_t to) const {
+    for (const Json& e : graph_["edges"])
+        if (e["from"] == from && e["to"] == to && !e.value("key", false)) return e.value("db", 0.0f);
+    return 0.0f;
 }
 
 std::string Model::setPan(uint32_t node, float pan) { return run(Json{{"cmd", "setPan"}, {"node", node}, {"pan", pan}}); }
@@ -194,6 +231,80 @@ std::string Model::applyPreset(uint32_t node, const std::string& preset) {
                 }
         slots.push_back({{"modifier", slot.modifier->id}, {"bypassed", slot.bypassed}, {"params", params}});
     }
+    return run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
+}
+
+namespace {
+// <settings folder>\presets, a plugin's in a folder of its own there.
+juce::File presetFolder(const std::string& plugin) {
+    const juce::File all = settings::where().getSiblingFile("presets");
+    return plugin.empty() ? all : all.getChildFile("plugins").getChildFile(juce::File::createLegalFileName(juce::String::fromUTF8(plugin.c_str())));
+}
+juce::File presetFile(const std::string& plugin, const std::string& name) {
+    return presetFolder(plugin).getChildFile(juce::File::createLegalFileName(juce::String::fromUTF8(name.c_str()).trim()) + ".json");
+}
+}  // namespace
+
+const std::vector<std::string>& Model::presets(const std::string& plugin) {
+    const auto known = presets_.find(plugin);
+    if (known != presets_.end()) return known->second;
+    auto& names = presets_[plugin];
+    auto files = presetFolder(plugin).findChildFiles(juce::File::findFiles, false, "*.json");
+    files.sort();
+    for (const auto& f : files) names.push_back(f.getFileNameWithoutExtension().toStdString());
+    return names;
+}
+
+std::string Model::savePreset(uint32_t node, const std::string& name, int slot) {
+    // (the session's form of a stack: plugins' own state too)
+    const Json stacks = controller_.session().value("stacks", Json::object());
+    Json slots = stacks.value(std::to_string(node), Json::array());
+    if (slot >= 0) slots = static_cast<size_t>(slot) < slots.size() ? Json::array({slots[static_cast<size_t>(slot)]}) : Json::array();
+    std::string why;
+    if (slots.empty()) why = "no plugins to save";
+    for (Json& s : slots) s.erase("tag");  // (which one it was: not part of a preset)
+    const std::string plugin = slot >= 0 && !slots.empty() ? slots[0].value("modifier", std::string()) : std::string();
+    const juce::File file = presetFile(plugin, name);
+    if (why.empty() && file.getFileNameWithoutExtension().trim().isEmpty()) why = "a preset needs a name";
+    if (why.empty()) {
+        file.getParentDirectory().createDirectory();
+        if (!file.replaceWithText(juce::String::fromUTF8(Json{{"preset", 1}, {"slots", slots}}.dump(2).c_str()))) why = "couldn't write " + file.getFullPathName().toStdString();
+    }
+    presets_.erase(plugin);
+    report(why);
+    return why;
+}
+
+std::string Model::loadPreset(uint32_t node, const std::string& name, int slot) {
+    const Json now = stack(node).value("slots", Json::array());
+    if (slot >= static_cast<int>(now.size())) return lastError_ = "no such section";
+    const std::string plugin = slot >= 0 ? now[static_cast<size_t>(slot)].value("modifier", std::string()) : std::string();
+    const Json preset = Json::parse(presetFile(plugin, name).loadFileAsString().toStdString(), nullptr, false);
+    const Json saved = preset.is_object() ? preset.value("slots", Json()) : Json();
+    if (!saved.is_array() || saved.empty() || (slot >= 0 && !saved[0].is_object())) {
+        report("that preset can't be read: " + name);
+        return lastError_;
+    }
+    Json slots = saved;
+    if (slot >= 0) {
+        slots = slotsOf(node);
+        slots[static_cast<size_t>(slot)] = saved[0];
+        slots[static_cast<size_t>(slot)]["bypassed"] = now[static_cast<size_t>(slot)].value("bypassed", false);  // (in or out: as it is)
+    }
+    return run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
+}
+
+void Model::deletePreset(const std::string& name, const std::string& plugin) {
+    presetFile(plugin, name).deleteFile();
+    presets_.erase(plugin);
+    sendChangeMessage();
+}
+
+std::string Model::resetSection(uint32_t node, uint32_t slot) {
+    const Json now = stack(node).value("slots", Json::array());
+    if (slot >= now.size()) return lastError_ = "no such section";
+    Json slots = slotsOf(node);
+    slots[slot] = {{"modifier", now[slot]["modifier"]}, {"bypassed", now[slot].value("bypassed", false)}};
     return run(Json{{"cmd", "setStack"}, {"node", node}, {"slots", slots}});
 }
 

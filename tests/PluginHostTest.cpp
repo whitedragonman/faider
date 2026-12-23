@@ -64,7 +64,7 @@ void ownPlugins(Format format, const std::string& path, float gainSetting, uint3
     std::string error;
     const auto found = hosts::scan(format, path, error);
     if (!error.empty()) std::printf("  scan: %s\n", error.c_str());
-    CHECK(found.size() == 19);
+    CHECK(found.size() == 14);
     for (const auto& p : found) CHECK(p.inputs == 2 && p.outputs == 2 && !p.name.empty());
 
     hosts::Catalog catalog;
@@ -238,7 +238,7 @@ void outOfProcess() {
     const std::string tool = here("faider-scan.exe");
     std::string error;
     const auto clap = hosts::scanOutOfProcess(Format::Clap, here("Faider.clap"), tool, error);
-    CHECK(clap.size() == 19);
+    CHECK(clap.size() == 14);
     CHECK(error.empty());
 
     // A plugin that crashes as it's scanned: reported, nothing listed, and we're still here.

@@ -161,7 +161,7 @@ void commands() {
     CHECK(std::string(builtin::find("dev.faider.gate")->version) == FAIDER_VERSION);
 
     Json m = ok(c, {{"cmd", "modifiers"}});
-    CHECK(m["modifiers"].size() == 20);
+    CHECK(m["modifiers"].size() == 15);
     CHECK(ok(c, {{"cmd", "meters"}})["meters"].contains("10"));
     CHECK(c.handle(Json{{"cmd", "devices"}})["error"] == "device control isn't available");
 
@@ -957,28 +957,35 @@ struct CableDevices : devices::DeviceBackend {
     }
 };
 
-// Mix-minus: a guest's feed has what feeds the main mix but the guest (and a bus the guest is in);
-// stems are an output each with the strips given.
-void mixMinus() {
+// A strip's level in a mix: set, undone, kept in scenes and the saved mix, back with a removed strip.
+void mixLevels() {
     engine::Engine e(48000.0, 256);
     control::Controller c(e);
-    auto node = [](uint32_t id, const char* kind, const char* name) { return Json{{"op", "addNode"}, {"id", id}, {"kind", kind}, {"name", name}, {"channels", 2}}; };
-    auto wire = [](uint32_t from, uint32_t to) { return Json{{"op", "connect"}, {"from", from}, {"to", to}}; };
-    ok(c, {{"cmd", "apply"},
-           {"edits", {node(1, "channel", "Host"), node(2, "channel", "Guest"), node(3, "channel", "Music"), node(4, "output", "Main"),
-                      node(5, "bus", "Talk"), wire(1, 4), wire(3, 4), wire(2, 5), wire(5, 4)}}});
-    const Json r = ok(c, {{"cmd", "mixMinus"}, {"main", 4}, {"minus", {2}}, {"stems", {{"voice", {1, 2}}, {"music", {3}}}}});
-    CHECK(r["made"].size() == 3);
-    std::map<std::string, uint32_t> id;
-    for (const auto& n : e.graph().nodes()) id[n.name] = n.id.value;
-    auto feeds = [&](uint32_t from, const char* to) { return e.graph().hasEdge(graph::NodeId{from}, graph::NodeId{id[to]}); };
-    CHECK(id.count("Minus Guest") && id.count("Stem Voice") && id.count("Stem Music") && !id.count("Stem Game"));
-    CHECK(feeds(1, "Minus Guest") && feeds(3, "Minus Guest") && !feeds(2, "Minus Guest") && !feeds(5, "Minus Guest"));
-    CHECK(feeds(1, "Stem Voice") && feeds(2, "Stem Voice") && feeds(3, "Stem Music") && !feeds(1, "Stem Music"));
-    CHECK(c.handle(Json{{"cmd", "mixMinus"}, {"main", 1}, {"minus", {2}}})["ok"] == false);  // (a channel isn't a mix)
-    CHECK(c.handle(Json{{"cmd", "mixMinus"}, {"main", 4}})["ok"] == false);                  // (nothing chosen)
+    auto node = [](uint32_t id, const char* kind) { return Json{{"op", "addNode"}, {"id", id}, {"kind", kind}, {"name", "n" + std::to_string(id)}, {"channels", 2}}; };
+    auto level = [&] { return e.send(graph::NodeId{10}, graph::NodeId{30}); };
+    ok(c, {{"cmd", "apply"}, {"edits", {node(10, "channel"), node(30, "output"), {{"op", "connect"}, {"from", 10}, {"to", 30}, {"db", -3.0}}}}});
+    CHECK(level() == -3.0f && ok(c, {{"cmd", "graph"}})["edges"][0]["db"] == -3.0f);
+    ok(c, {{"cmd", "sceneSave"}, {"name", "A"}});
+    ok(c, {{"cmd", "setSend"}, {"from", 10}, {"to", 30}, {"db", -12.0}});
+    CHECK(level() == -12.0f && ok(c, {{"cmd", "history"}})["undo"][0] == "mix level");
     ok(c, {{"cmd", "undo"}});
-    CHECK(!e.graph().find(graph::NodeId{id["Minus Guest"]}));
+    CHECK(level() == -3.0f);
+    ok(c, {{"cmd", "redo"}});
+    CHECK(level() == -12.0f);
+    engine::Engine e2(48000.0, 256);
+    control::Controller c2(e2);
+    CHECK(c2.loadSession(c.session()).empty() && e2.send(graph::NodeId{10}, graph::NodeId{30}) == -12.0f);
+    ok(c, {{"cmd", "apply"}, {"edits", {{{"op", "removeNode"}, {"id", 10}}}}});
+    ok(c, {{"cmd", "undo"}});
+    CHECK(level() == -12.0f);
+    ok(c, {{"cmd", "sceneRecall"}, {"name", "A"}});
+    CHECK(level() == -3.0f);
+    // A mix with a built-in plugin Faider no longer has: opens without it, and says so.
+    Json old = c.session();
+    old["stacks"] = {{"30", {{{"modifier", "dev.faider.robot"}, {"name", "Robot"}}, {{"modifier", "dev.faider.gain"}}}}};
+    CHECK(c2.loadSession(old).empty() && c2.loadWarnings() == std::vector<std::string>{"n30: Robot"});
+    CHECK(e2.stack(graph::NodeId{30})->size() == 1);
+    CHECK(c.handle(Json{{"cmd", "setSend"}, {"from", 30}, {"to", 10}, {"db", 0.0}})["ok"] == false);
 }
 
 // Headphone EQ from AutoEq's ParametricEQ.txt: added before an output's limiter, its preamp and
@@ -1283,7 +1290,7 @@ void rateSync() {
 
 }  // namespace
 
-// The activation light: a mic live to an output, then muted on the way; push to talk held;
+// The mic light: a mic live to an output, then muted on the way; push to talk held;
 // recording. A "light" event at each change.
 void light() {
     engine::Engine e(48000.0, 256);
@@ -1335,7 +1342,7 @@ int main() {
     autoDevices();
     echoCancelKey();
     combinators();
-    mixMinus();
+    mixLevels();
     headphoneEq();
     base64();
     commands();

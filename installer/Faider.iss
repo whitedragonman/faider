@@ -76,6 +76,9 @@ Source: "{#Stage}\plugins\Faider.lv2\*"; DestDir: "{userappdata}\LV2\Faider.lv2"
 [InstallDelete]
 ; Left by earlier versions: the faider program and the Stream Deck plugin (remote control is gone for now).
 Type: files; Name: "{app}\faider.exe"
+; (SteamVR support is gone too)
+Type: files; Name: "{app}\openvr_api.dll"
+Type: files; Name: "{app}\licences\OpenVR (BSD-3-Clause).txt"
 Type: filesandordirs; Name: "{userappdata}\Elgato\StreamDeck\Plugins\dev.faider.sdPlugin"
 
 [Icons]

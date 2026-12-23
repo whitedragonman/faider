@@ -33,20 +33,4 @@ private:
     friend struct Callback;
 };
 
-// One MIDI output (a controller's LEDs), opened by name. Short messages only.
-class MidiOutput {
-public:
-    ~MidiOutput() { close(); }
-    static std::vector<std::string> devices();
-    bool open(const std::string& name);  // (another first closes; false: not there, or busy)
-    void close();
-    bool isOpen() const { return handle_ != nullptr; }
-    const std::string& name() const { return name_; }
-    void send(uint8_t status, uint8_t data1, uint8_t data2);
-
-private:
-    void* handle_ = nullptr;
-    std::string name_;
-};
-
 }  // namespace faider::windows

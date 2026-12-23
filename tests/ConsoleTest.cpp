@@ -10,7 +10,6 @@
 #include "../ui/src/Language.h"
 #include "../ui/src/Model.h"
 #include "../ui/src/SessionStore.h"
-#include "../ui/src/SteamVr.h"
 #include "../ui/src/Settings.h"
 #include "../ui/src/Views.h"
 
@@ -47,16 +46,17 @@ uint32_t idOf(ui::Model& m, const char* kind, size_t i = 0) { return m.nodes(kin
 
 // The Audio tool's machine, as a stand-in: an ASIO driver among the clocks, two streams, VB-CABLE.
 struct FakeAudio : ui::AudioSystem {
-    std::string now = "asio:Fake ASIO";
+    std::string running = "asio:Fake ASIO";
     bool panelOpened = false, restarted = false;
     int cableRate = 48000, cableLatency = 7168, appliedRate = 0, appliedLatency = 0;
     std::vector<Clock> clocks() override {
         return {{"default", "Default playback device"}, {"device:{speakers}", "Speakers"}, {"asio:Fake ASIO", "Fake ASIO  (ASIO)"},
                 {"builtin", "Built-in clock"}};
     }
-    std::string clockKeyNow() override { return now; }
+    std::string clockKeyNow() override { return running; }
+    Now now() override { return {"Fake ASIO (ASIO)", true, 48000, 256}; }
     std::string clockNow() override { return "Fake ASIO (ASIO), 48000 Hz, blocks of 256"; }
-    std::vector<uint32_t> asioBufferSizes() override { return now.rfind("asio:", 0) == 0 ? std::vector<uint32_t>{64, 128, 256} : std::vector<uint32_t>{}; }
+    std::vector<uint32_t> asioBufferSizes() override { return running.rfind("asio:", 0) == 0 ? std::vector<uint32_t>{64, 128, 256} : std::vector<uint32_t>{}; }
     uint32_t asioBufferNow() override { return 256; }
     bool asioControlPanel() override { return panelOpened = true; }
     std::vector<Stream> streams() override {
@@ -97,72 +97,150 @@ void console() {
     CHECK(main.mixer().getWidth() == 1280);
     CHECK(drawn(main.mixer().createComponentSnapshot(main.mixer().getLocalBounds())) > 0.001f);
 
-    // Building a chain through the model, then wiring it on the desk by clicks: a source, then a
-    // strip; a strip's output jack, then another strip.
+    // Building a chain through the model, then wiring it on the desk: a source that feeds no channel
+    // has a strip; a node on each input for each mix's line.
+    auto& desk = main.mixer();
     CHECK(model.addNode("source", "Mic", 1, "default").empty());
     CHECK(model.addNode("channel", "Voice", 2).empty());
     CHECK(model.addNode("output", "Speakers", 2, "master").empty());
     model.dispatchPendingMessages();
     const uint32_t mic = idOf(model, "source"), voice = idOf(model, "channel"), speakers = idOf(model, "output");
     // In the order sound flows: the source left of the channel, the channel left of the output.
-    CHECK(!main.mixer().nodeBounds(mic).isEmpty() && !main.mixer().nodeBounds(voice).isEmpty());
-    CHECK(main.mixer().nodeBounds(mic).getRight() < main.mixer().nodeBounds(voice).getX());
-    CHECK(main.mixer().nodeBounds(voice).getRight() < main.mixer().nodeBounds(speakers).getX());
-    CHECK(main.mixer().click(mic).empty() && main.mixer().armed() == mic);
-    CHECK(main.mixer().click(voice).empty());
-    CHECK(model.connected(mic, voice));
-    main.mixer().click(voice);
-    main.mixer().click(speakers);
-    CHECK(model.connected(voice, speakers));
+    CHECK(!desk.nodeBounds(mic).isEmpty() && !desk.nodeBounds(voice).isEmpty());
+    CHECK(desk.nodeBounds(mic).getRight() < desk.nodeBounds(voice).getX());
+    CHECK(desk.nodeBounds(voice).getRight() < desk.nodeBounds(speakers).getX());
+    CHECK(desk.endText(voice) == "No source");
+    // The channel's source: then it's at the top of the channel's strip, and has none of its own.
+    CHECK(desk.setSource(voice, mic).empty() && model.connected(mic, voice));
+    model.dispatchPendingMessages();
+    CHECK(desk.endText(voice).startsWith("Mic") && desk.meter(mic) == nullptr);
+    CHECK(desk.nodeBounds(voice).contains(desk.nodeBounds(mic)));
+    // The strip's node on the mix's line: pressed, the route's made and it's filled; again, it's gone.
+    auto press = [&](uint32_t from, uint32_t to) {
+        model.dispatchPendingMessages();
+        Button* b = desk.routeButton(from, to);
+        CHECK(b != nullptr && b->isVisible() && b->getWidth() > 60);
+        if (b) b->onClick();
+        model.dispatchPendingMessages();
+    };
+    CHECK(desk.routeButton(voice, speakers) && !desk.routeButton(voice, speakers)->getToggleState());
+    press(voice, speakers);
+    CHECK(model.connected(voice, speakers) && desk.routeButton(voice, speakers)->getToggleState());
+    press(voice, speakers);
+    CHECK(!model.connected(voice, speakers));
+    press(voice, speakers);
+    // The strip's level in the mix: dragged down, it's set and stays connected; back to 0 dB.
+    {
+        model.dispatchPendingMessages();
+        Component* b = desk.routeButton(voice, speakers);
+        auto at = [&](float y, bool moved) {
+            const Point<float> p(20.0f, y), start(20.0f, 10.0f);
+            return MouseEvent(Desktop::getInstance().getMainMouseSource(), p, ModifierKeys::leftButtonModifier, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, b, b, Time(), start, Time(), 1, moved);
+        };
+        b->mouseDown(at(10.0f, false));
+        b->mouseDrag(at(34.0f, true));
+        b->mouseUp(at(34.0f, true));
+        model.dispatchPendingMessages();
+        CHECK(model.connected(voice, speakers) && model.send(voice, speakers) == -6.0f);
+        CHECK(desk.setLevel(voice, speakers, 0.0f).empty() && model.send(voice, speakers) == 0.0f);
+    }
     // Not allowed: an output into a channel. Refused, said why, nothing changed.
-    main.mixer().click(speakers);
-    main.mixer().click(voice);
-    CHECK(main.mixer().armed() == 0);
+    CHECK(!desk.route(speakers, voice).empty());
     const std::string refused = model.lastError();
     std::printf("routing refusal: %s\n", refused.c_str());
-    CHECK(!refused.empty());
-    CHECK(!model.connected(speakers, voice));
+    CHECK(!refused.empty() && !model.connected(speakers, voice) && desk.routeButton(speakers, voice) == nullptr);
     // A source straight into the output as well: allowed (an output mixes all that feed it).
-    main.mixer().click(mic);
-    CHECK(main.mixer().click(speakers).empty() && model.connected(mic, speakers));
-    main.mixer().click(mic);
-    main.mixer().click(speakers);
-    CHECK(!model.connected(mic, speakers));
-    // Clicking the same pair again disconnects.
-    main.mixer().click(voice);
-    CHECK(main.mixer().click(speakers).empty());
-    CHECK(!model.connected(voice, speakers));
-    main.mixer().click(voice);
-    main.mixer().click(speakers);
-    // Armed, then the same again: disarmed.
-    main.mixer().click(mic);
-    main.mixer().click(mic);
-    CHECK(main.mixer().armed() == 0);
+    CHECK(desk.route(mic, speakers).empty() && model.connected(mic, speakers));
+    CHECK(desk.route(mic, speakers).empty() && !model.connected(mic, speakers));
 
-    // Many into one: two channels and a source all into a bus. Each wire runs on a track of its own
-    // where it would lie on another; the sources can be put in another order.
+    // Many into one: two channels and a source all into a bus; every strip's node in line with the
+    // others', under the strip's own controls.
     {
         CHECK(model.addNode("source", "Line", 2, "default").empty());
         CHECK(model.addNode("channel", "Game", 2).empty());
         CHECK(model.addNode("bus", "Mix", 2).empty());
         model.dispatchPendingMessages();
         const uint32_t line = idOf(model, "source", 1), game = idOf(model, "channel", 1), mix = idOf(model, "bus");
-        for (auto [from, to] : {std::pair{voice, mix}, std::pair{game, mix}, std::pair{line, mix}}) {
-            main.mixer().click(from);
-            CHECK(main.mixer().click(to).empty());
-        }
-        model.dispatchPendingMessages();
+        for (uint32_t from : {voice, game, line}) press(from, mix);
         CHECK(model.connected(voice, mix) && model.connected(game, mix) && model.connected(line, mix));
-        const int a = main.mixer().trackOf(voice, mix), b = main.mixer().trackOf(game, mix), c = main.mixer().trackOf(line, mix);
-        CHECK(a >= 0 && b >= 0 && c >= 0 && a != b && b != c && a != c);
-        // (the wires leave above the strips: the strips start below the tracks)
-        CHECK(main.mixer().nodeBounds(voice).getY() > main.mixer().nodeBounds(mic).getY() - 1);
-        CHECK(main.mixer().sourceOrder() == std::vector<uint32_t>({mic, line}));
-        main.mixer().moveStrip(line, 0);  // (as dragging it to the top does)
+        auto top = [&](uint32_t from, uint32_t to) { return desk.getLocalArea(desk.routeButton(from, to), desk.routeButton(from, to)->getLocalBounds()); };
+        CHECK(top(voice, mix).getY() == top(game, mix).getY() && top(voice, mix).getY() == top(line, mix).getY());
+        CHECK(top(voice, speakers).getY() >= top(voice, mix).getBottom());  // (a line each, in the mixes' order)
+        CHECK(desk.getLocalArea(desk.mute(voice), desk.mute(voice)->getLocalBounds()).getBottom() <= top(voice, mix).getY());
+        CHECK(desk.nodeBounds(voice).contains(top(voice, speakers)));
+        CHECK(desk.inputsText(mix) == "Voice, Game, Line" && desk.inputsText(speakers) == "Voice");
+        CHECK(desk.sourceOrder() == std::vector<uint32_t>({mic, line}));
+        // Dragged to a new place: two sources with strips of their own, and the channels.
+        CHECK(desk.setSource(voice, 0).empty());
         model.dispatchPendingMessages();
-        CHECK(main.mixer().sourceOrder() == std::vector<uint32_t>({line, mic}));
-        CHECK(main.mixer().nodeBounds(line).getY() < main.mixer().nodeBounds(mic).getY());
-        CHECK(model.removeNode(mix).empty() && model.removeNode(game).empty() && model.removeNode(line).empty());
+        desk.moveStrip(line, 0);
+        model.dispatchPendingMessages();
+        CHECK(desk.sourceOrder() == std::vector<uint32_t>({line, mic}));
+        CHECK(desk.nodeBounds(line).getX() < desk.nodeBounds(mic).getX());
+        CHECK(desk.setSource(voice, mic).empty());
+        desk.moveStrip(game, 0);
+        model.dispatchPendingMessages();
+        CHECK(desk.nodeBounds(game).getX() < desk.nodeBounds(voice).getX());
+        desk.moveStrip(voice, 0);
+        model.dispatchPendingMessages();
+        // (every strip laid out alike, also one that only moved)
+        CHECK(desk.pan(voice)->getY() == desk.pan(game)->getY() && desk.pan(voice)->getY() == desk.pan(speakers)->getY());
+
+        // The bus plays to an output nothing else feeds: one strip, the output its Device. The
+        // output given a level of its own, or asked for: a strip again.
+        CHECK(model.addNode("output", "Cable", 2, "master").empty());
+        const uint32_t cable = idOf(model, "output", 1);
+        model.dispatchPendingMessages();
+        CHECK(desk.endText(mix) == "No device" && desk.routeButton(cable, mix) == nullptr);
+        CHECK(desk.routeButton(mix, cable) && !desk.routeButton(mix, cable)->getToggleState());  // (its line passes the mix)
+        press(mix, cable);
+        CHECK(desk.endText(mix).startsWith("Cable") && desk.fader(cable) == nullptr && desk.fader(mix) != nullptr);
+        CHECK(desk.stripOrder() == std::vector<uint32_t>({voice, game, mix, speakers}));
+        CHECK(desk.sectionRows(mix) == 4);  // (a new output's sections, listed on the mix)
+        engine.process(256);
+        desk.updateMeters();
+        CHECK(desk.loudness(mix)->getText().endsWith("LUFS"));
+        model.setFader(cable, -6.0f);  // (moved elsewhere: the strip stays, and says so)
+        model.dispatchPendingMessages();
+        CHECK(desk.fader(cable) == nullptr && desk.endText(mix).contains("-6.0 dB"));
+        model.setFader(cable, 0.0f);
+        desk.setSeparate(cable, true);
+        model.dispatchPendingMessages();
+        CHECK(desk.fader(cable) != nullptr && desk.loudness(mix)->getText().isEmpty());
+        CHECK(desk.routeButton(mix, cable) && desk.routeButton(mix, cable)->getToggleState());  // (a mix into another: a node on its line)
+        desk.setSeparate(cable, false);
+        model.dispatchPendingMessages();
+        CHECK(desk.fader(cable) == nullptr);
+        CHECK(desk.route(voice, cable).empty());  // (something else feeds it: a strip again)
+        model.dispatchPendingMessages();
+        CHECK(desk.fader(cable) != nullptr && desk.routeButton(voice, cable)->getToggleState());
+        CHECK(desk.route(voice, cable).empty());
+        model.dispatchPendingMessages();
+        // Taken out: the mix with the output that's part of it. Undone in one step.
+        const size_t all = model.graph()["nodes"].size();
+        CHECK(desk.removeStrip(mix).empty() && !model.node(mix) && !model.node(cable));
+        model.undo();
+        CHECK(model.graph()["nodes"].size() == all);
+        CHECK(desk.removeStrip(mix).empty());
+        // A source given a channel of its own; that strip taken out, its source with it.
+        CHECK(desk.route(line, speakers).empty());
+        CHECK(desk.giveChannel(line).empty());
+        model.dispatchPendingMessages();
+        const uint32_t lineChannel = idOf(model, "channel", 2);
+        CHECK(!model.connected(line, speakers) && model.connected(lineChannel, speakers));  // (its route goes through the channel now)
+        CHECK(model.connected(line, lineChannel) && desk.endText(lineChannel).startsWith("Line"));
+        CHECK(desk.removeStrip(lineChannel).empty() && !model.node(line));
+        // From the add menu: a source and its channel, one step; a channel's source replaced.
+        const size_t before = model.graph()["nodes"].size();
+        CHECK(desk.addSource("Spotify", "app:Spotify.exe").empty() && model.graph()["nodes"].size() == before + 2);
+        model.dispatchPendingMessages();
+        const uint32_t spotify = idOf(model, "channel", 2);
+        CHECK(desk.endText(spotify) == "Spotify\nSpotify.exe");
+        CHECK(desk.addSource("Tape", "tape", spotify).empty());
+        model.dispatchPendingMessages();
+        CHECK(desk.endText(spotify).startsWith("Tape"));
+        CHECK(desk.removeStrip(spotify).empty() && model.graph()["nodes"].size() == before + 1);
+        CHECK(model.removeNode(idOf(model, "source", 1)).empty() && model.removeNode(game).empty());
         model.dispatchPendingMessages();
     }
 
@@ -179,10 +257,11 @@ void console() {
 
     // Scenes from the mixer's bar: save, change, recall.
     main.mixer().saveScene("Show");
-    CHECK(main.mixer().sceneBox().getNumItems() == 1 && main.mixer().sceneBox().getText() == "Show");
+    CHECK(desk.scenes() == std::vector<std::string>{"Show"} && desk.scene() == "Show");
+    CHECK(desk.sceneKey(0)->isVisible() && desk.sceneKey(0)->getToggleState());
     main.mixer().fader(voice)->setValue(-30.0, sendNotificationSync);
     CHECK(std::fabs(engine.fader(graph::NodeId{voice}) + 30.0f) < 0.05f);
-    main.mixer().recallButton().onClick();
+    desk.sceneKey(0)->onClick();
     CHECK(std::fabs(engine.fader(graph::NodeId{voice}) + 6.0f) < 0.05f);
 
     // Pan on the strip; undo from the mixer's bar puts it back; redo again.
@@ -235,30 +314,34 @@ void console() {
         model.dispatchPendingMessages();
     }
 
-    // The strip's features: FX slides its sections out beside it, in the desk (nothing floats: no
-    // popout is asked for); the strips to its right move over to make room.
+    // The strip's sections: along the bottom of the desk, there from the start (nothing floats: no
+    // popout is asked for); another strip's shown, no strip moves.
     std::unique_ptr<Component> popout;
     main.mixer().showPopout = [&](std::unique_ptr<Component> c, juce::Rectangle<int>) { popout = std::move(c); };
     ui::answer = [](const String&) { return true; };  // (questions answered yes: nothing opens)
-    CHECK(main.mixer().fxButton(voice) != nullptr && main.mixer().fxButton(voice)->getButtonText() == "FX");
-    const int speakersWas = main.mixer().nodeBounds(speakers).getX();
-    main.mixer().fxButton(voice)->onClick();
-    main.mixer().settle();
-    auto* sections = main.mixer().drawer();
-    CHECK(sections != nullptr && popout == nullptr && model.selected() == voice && main.mixer().drawerNode() == voice);
-    CHECK(sections && sections->getParentComponent() != nullptr && sections->getWidth() == 470);
-    CHECK(main.mixer().nodeBounds(speakers).getX() >= speakersWas + 470);
-    CHECK(main.mixer().fxButton(voice)->getToggleState() && sections && sections->closeButton().isVisible());
+    const auto speakersWas = desk.nodeBounds(speakers);
+    CHECK(desk.drawer() != nullptr && desk.drawer()->isVisible());
+    desk.openSections(speakers);
+    CHECK(desk.drawer() && desk.drawer()->target() == speakers && desk.nodeBounds(speakers) == speakersWas);
+    desk.openSections(voice);
+    auto* sections = desk.drawer();
+    CHECK(sections != nullptr && popout == nullptr && model.selected() == voice && desk.drawerNode() == voice);
+    CHECK(sections && sections->getParentComponent() == &desk && sections->getWidth() == desk.getWidth() && sections->getHeight() >= 200);
+    CHECK(desk.nodeBounds(speakers) == speakersWas);
+    CHECK(sections && desk.nodeBounds(speakers).getBottom() <= sections->getY());
     if (!sections) return;
     CHECK(sections->target() == voice);
-    model.select(speakers);  // the popout stays on its strip whatever's selected
+    model.select(speakers);  // they stay on their strip whatever's selected
     CHECK(sections->target() == voice);
 
     // Its sections: add one, apply a preset, turn a knob, switch a section out.
     model.dispatchPendingMessages();
     sections->rebuild();
-    CHECK(sections->addBox().getNumItems() == 21);  // (20 built-ins and the test extension's)
-    sections->addBox().setSelectedItemIndex(5, sendNotificationSync);  // dev.faider.gate (the 6th built-in)
+    CHECK(!desk.listShown());
+    sections->addButton().onClick();  // (the Sections list, beside the strips)
+    CHECK(desk.listShown() && desk.listedSections().size() == 16);  // (15 built-ins and the test extension's)
+    CHECK(desk.dropSection(voice, "dev.faider.gate").empty());
+    desk.showList(false);
     model.dispatchPendingMessages();
     CHECK(engine.stack(graph::NodeId{voice})->size() == 1);
     CHECK(std::string(engine.stack(graph::NodeId{voice})->at(0).id()) == "dev.faider.gate");
@@ -269,7 +352,14 @@ void console() {
     CHECK(sections->slotCount() == 10);
     model.sync();
     model.dispatchPendingMessages();
-    CHECK(main.mixer().fxButton(voice)->getButtonText() == "FX 7/10");  // BROADCAST: drive, noise, auto-level out
+    CHECK(desk.sectionRows(voice) == 10);
+    // Each section's card: the first controls under its graph, the rest behind the arrow.
+    CHECK(sections->moreButton(5) != nullptr && sections->paramSlider(5, 0)->isVisible() && !sections->paramSlider(5, 11)->isVisible());
+    if (auto* more = sections->moreButton(5)) {
+        more->onClick();
+        CHECK(sections->paramSlider(5, 11)->isVisible() && sections->paramSlider(5, 11)->getWidth() > 80);
+        more->onClick();
+    }
     auto* threshold = sections->paramSlider(5, 0);  // the compressor's threshold
     CHECK(threshold != nullptr);
     if (threshold) {
@@ -309,13 +399,13 @@ void console() {
         for (uint32_t p = 0; p < 40; ++p) all = all && sections->paramSlider(last, p) != nullptr;
         CHECK(all && sections->paramSlider(4, 0) != nullptr);
         if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
-            sections->setSize(470, 2400);
+            sections->setSize(2400, 270);
             PNGImageFormat png;
             FileOutputStream out(File(folder).getChildFile("plugin-controls.png"));
             out.setPosition(0);
             out.truncate();
             png.writeImageToStream(sections->createComponentSnapshot(sections->getLocalBounds()), out);
-            sections->setSize(470, 700);
+            sections->setSize(1280, 250);
         }
         // And its own window (never shown here: nothing takes focus), headed by what it works on.
         CHECK(sections->windowButton(last) == nullptr && sections->windowButton(4) == nullptr);  // (none offered yet; Faider's own have none)
@@ -394,14 +484,7 @@ void console() {
         CHECK(model.addNode("bus", "Stream", 2).empty());
         model.dispatchPendingMessages();
         const uint32_t music = idOf(model, "source", 1), musicCh = idOf(model, "channel", 1), stream = idOf(model, "bus");
-        main.mixer().click(music);
-        main.mixer().click(musicCh);
-        main.mixer().click(musicCh);
-        main.mixer().click(stream);
-        main.mixer().click(voice);
-        main.mixer().click(stream);
-        main.mixer().click(stream);
-        main.mixer().click(speakers);
+        for (auto [from, to] : {std::pair{music, musicCh}, std::pair{musicCh, stream}, std::pair{voice, stream}, std::pair{stream, speakers}}) desk.route(from, to);
         model.setPan(voice, -0.4f);
         model.dispatchPendingMessages();
         main.mixer().updateMeters();
@@ -411,17 +494,9 @@ void console() {
         model.dispatchPendingMessages();
     }
 
-    // FX again: the sections slide back and the strips close up; Close in their header does the same.
-    main.mixer().fxButton(voice)->onClick();
-    main.mixer().settle();
-    CHECK(main.mixer().drawer() == nullptr && main.mixer().nodeBounds(speakers).getX() == speakersWas);
-    CHECK(!main.mixer().fxButton(voice)->getToggleState());
-    main.mixer().fxButton(voice)->onClick();
-    main.mixer().settle();
-    CHECK(main.mixer().drawer() != nullptr);
-    if (main.mixer().drawer()) main.mixer().drawer()->closeButton().onClick();
-    main.mixer().settle();
-    CHECK(main.mixer().drawer() == nullptr);
+    // The strip again: they stay, and nothing has moved (ten plugins added since).
+    desk.openSections(voice);
+    CHECK(desk.drawer() == sections && desk.drawerNode() == voice && desk.nodeBounds(speakers) == speakersWas);
     sections = nullptr;
 
     // The Audio tool: what runs the audio (here an ASIO driver), its buffer and control panel, the
@@ -449,6 +524,12 @@ void console() {
         audio.blockBox().setSelectedId(256, sendNotificationSync);
         CHECK(ui::settings::getInt("builtinRate", 0) == 96000 && ui::settings::getInt("builtinBlock", 0) == 256);
         CHECK(audio.streamRows() == 2);
+        // The default device: through its ASIO driver, or not.
+        audio.clockBox().setSelectedItemIndex(0, sendNotificationSync);
+        CHECK(audio.asioAutoButton().isVisible() && audio.asioAutoButton().getToggleState() && !audio.asioAutoButton().getBounds().intersects(audio.clockBox().getBounds()));
+        audio.asioAutoButton().setToggleState(false, dontSendNotification);
+        audio.asioAutoButton().onClick();
+        CHECK(ui::settings::getInt("asioAuto", 1) == 0);
         // VB-CABLE: as it is; a change waits for Apply, which asks for it.
         CHECK(audio.cableRateBox().getSelectedId() == 48000 && audio.cableLatencyBox().getSelectedId() == 7168 && !audio.cableApplyButton().isEnabled());
         audio.cableRateBox().setSelectedId(44100, sendNotificationSync);
@@ -475,6 +556,12 @@ void console() {
             out.setPosition(0);
             out.truncate();
             png.writeImageToStream(main.settingsPanel().createComponentSnapshot(main.settingsPanel().getLocalBounds()), out);
+            main.settingsPanel().show("appearance");
+            FileOutputStream looks(File(folder).getChildFile("settings-appearance.png"));
+            looks.setPosition(0);
+            looks.truncate();
+            const auto page = main.settingsPanel().getLocalBounds().withHeight(480);
+            png.writeImageToStream(main.settingsPanel().createComponentSnapshot(page), looks);
             main.settingsPanel().show("general");
             FileOutputStream general(File(folder).getChildFile("settings-general.png"));
             general.setPosition(0);
@@ -509,6 +596,15 @@ void console() {
         // Pressing a page's button shows it.
         panel.pageButton("plugins")->onClick();
         CHECK(panel.page() == "plugins" && main.plugins().getParentComponent() == &panel);
+        // Its find box: the pages with the words typed; Return opens the first.
+        panel.findBox().setText("push to talk", false);
+        panel.findBox().onTextChange();
+        CHECK(panel.pageButton("hotkeys")->isVisible() && !panel.pageButton("audio")->isVisible());
+        panel.findBox().onReturnKey();
+        CHECK(panel.page() == "hotkeys");
+        panel.findBox().onEscapeKey();
+        CHECK(panel.pageButton("audio")->isVisible());
+        panel.pageButton("plugins")->onClick();
         CHECK(!main.devices().isShowing() && !main.midi().isShowing());  // (not on the desk)
         // The window is the Settings' size, not the smallest a window can be.
         const auto got = main.toolWindowContentSize("settings"), want = ui::MainComponent::toolSize("settings");
@@ -525,9 +621,9 @@ void console() {
     // Windows audio: its priority shown (read only; the boost isn't started here).
     {
         auto& s = main.settings();
-        s.zoomBox().setSelectedId(125, sendNotificationSync);
+        main.appearance().zoomBox().setSelectedId(125, sendNotificationSync);
         CHECK(ui::settings::getInt("zoom", 0) == 125 && std::abs(Desktop::getInstance().getGlobalScaleFactor() - 1.25f) < 0.001f);
-        s.zoomBox().setSelectedId(100, sendNotificationSync);
+        main.appearance().zoomBox().setSelectedId(100, sendNotificationSync);
         CHECK(std::abs(Desktop::getInstance().getGlobalScaleFactor() - 1.0f) < 0.001f);
         ui::SettingsView::startupName = L"Faider ConsoleTest";
         s.startWithWindowsButton().setToggleState(true, dontSendNotification);
@@ -552,28 +648,6 @@ void console() {
             ZipFile z(zip);
             CHECK(z.getEntry("versions.txt") != nullptr);
             zip.deleteFile();
-        }
-    }
-
-    // Mix-minus: opened from an output's menu with it as the main mix; a strip's Minus and a stem
-    // build their outputs.
-    {
-        main.mixer().onTool("mixminus:" + String(speakers));
-        auto& mm = main.mixMinus();
-        CHECK(mm.rows() >= 1);
-        size_t row = 0;
-        while (row < mm.rows() && mm.rowNode(row) != voice) ++row;
-        CHECK(row < mm.rows());
-        if (row < mm.rows()) {
-            const size_t before = model.nodes("output").size();
-            mm.minus(row).setToggleState(true, dontSendNotification);
-            mm.stem(row).setSelectedItemIndex(1, dontSendNotification);  // Voice
-            mm.buildButton().onClick();
-            CHECK(mm.resultLabel().getText() == "Built");
-            model.dispatchPendingMessages();
-            CHECK(model.nodes("output").size() == before + 2);
-            CHECK(model.run(control::Json{{"cmd", "undo"}}).empty());
-            model.dispatchPendingMessages();
         }
     }
 
@@ -720,60 +794,6 @@ void console() {
         ui::MiniMixer::choose(voice, false);
         CHECK(!ui::MiniMixer::isChosen(voice));
 
-        // SteamVR's dashboard panel (no SteamVR here): drawn as RGBA; a controller's pointer on a
-        // mute mutes, and dragged on a fader moves it.
-        ui::MiniMixer::choose(voice, true);
-        ui::VrPanel panel(model);
-        panel.refresh();
-        const auto& rgba = panel.render();
-        CHECK(rgba.size() == static_cast<size_t>(panel.getWidth() * panel.getHeight() * 4) && rgba[3] == 255);
-        CHECK(panel.mixer().strips() >= 1 && panel.mixer().stripId(0) == voice);
-        if (panel.mixer().strips() >= 1) {
-            auto centreOf = [&](Component* c) { return panel.getLocalPoint(c, c->getLocalBounds().getCentre()).toFloat(); };
-            const bool before = engine.muted(graph::NodeId{voice});
-            panel.pointerDown(centreOf(panel.mixer().mute(0)));
-            panel.pointerUp(centreOf(panel.mixer().mute(0)));
-            CHECK(engine.muted(graph::NodeId{voice}) == !before);
-            model.setMute(voice, before);
-            Slider* f = panel.mixer().fader(0);
-            const auto top = panel.getLocalPoint(f, Point<int>(f->getWidth() / 2, 2)).toFloat();
-            const auto low = panel.getLocalPoint(f, Point<int>(f->getWidth() / 2, f->getHeight() * 3 / 4)).toFloat();
-            panel.pointerDown(top);
-            const float high = engine.fader(graph::NodeId{voice});
-            panel.pointerMove(low);
-            panel.pointerUp(low);
-            CHECK(engine.fader(graph::NodeId{voice}) < high - 3.0f);
-            model.setFader(voice, 0.0f);
-        }
-        // The mic badge's place, from the panel's Badge row.
-        {
-            ui::VrBadge::defaults(ui::VrBadge::Head).save();
-            ui::VrPanel badgePanel(model);
-            int placed = 0;
-            badgePanel.onBadge = [&] { ++placed; };
-            auto press = [&](int i) {
-                Button& b = badgePanel.badgeButton(i);
-                const auto at = badgePanel.getLocalPoint(&b, b.getLocalBounds().getCentre()).toFloat();
-                badgePanel.pointerDown(at);
-                badgePanel.pointerUp(at);
-            };
-            CHECK(badgePanel.badge().anchor == ui::VrBadge::Head && badgePanel.badge().y == -12);
-            press(3);  // up
-            press(5);  // nearer
-            CHECK(placed == 2 && badgePanel.badge().y == -10 && badgePanel.badge().dist == 45);
-            CHECK(ui::VrBadge::load().y == -10 && ui::VrBadge::load().dist == 45);  // kept
-            const auto m = badgePanel.badge().matrix();
-            CHECK(std::abs(m[3] + 0.12f) < 1e-5f && std::abs(m[7] + 0.10f) < 1e-5f && std::abs(m[11] + 0.45f) < 1e-5f);
-            press(0);  // on the left hand
-            CHECK(badgePanel.badge().anchor == ui::VrBadge::LeftHand && badgePanel.badge().size == 10);
-            press(0);
-            press(0);  // right hand, then off
-            CHECK(badgePanel.badge().anchor == ui::VrBadge::Off && !badgePanel.badgeButton(1).isEnabled());
-            press(0);  // back on the head
-            for (int i = 0; i < 60; ++i) press(5);  // never behind you
-            CHECK(badgePanel.badge().anchor == ui::VrBadge::Head && badgePanel.badge().dist == 20);
-            ui::VrBadge::defaults(ui::VrBadge::Head).save();
-        }
         ui::MiniMixer::choose(voice, false);
         ui::settings::set("mini", "");
     }
@@ -803,26 +823,25 @@ void console() {
         CHECK(overlay.sceneKeys() == before);
     }
 
-    // Simple and Pro: Simple hides sections, pan, recording and routing; each strip is On/Off, its
-    // volume in % and what it's doing. Pro brings it all back. The mode is kept in settings.
+    // Simple and Pro: Simple hides sections, pan, solo and recording; each strip is On/Off, its volume
+    // in % and the mixes' buttons. Pro brings it all back. The mode is kept in settings.
     {
-        auto& desk = main.mixer();
         model.setMute(voice, false);
         model.dispatchPendingMessages();
         CHECK(!desk.simple());
         desk.simpleButton().onClick();
         CHECK(desk.simple() && ui::settings::get("mode") == "simple");
         CHECK(desk.simpleButton().getToggleState() && !desk.proButton().getToggleState());  // (exactly one lit)
-        CHECK(!desk.fxButton(voice)->isVisible() && !desk.pan(voice)->isVisible() && desk.stateLabel(voice)->isVisible());
+        CHECK(!desk.solo(voice)->isVisible() && !desk.pan(voice)->isVisible() && desk.routeButton(voice, speakers)->isVisible());
+        desk.openSections(voice);
+        CHECK(desk.drawer() == nullptr);  // (no plugins in Simple)
         CHECK(desk.mute(voice)->getButtonText() == "On");
         CHECK(desk.fader(voice)->getTextFromValue(desk.fader(voice)->getValue()).endsWith("%"));
         CHECK(std::fabs(control::Controller::dbToVolume(-6.0f) - desk.fader(voice)->valueToProportionOfLength(-6.0)) < 1e-6);  // (Simple's volume: the same %)
         desk.updateMeters();
-        CHECK(desk.stateLabel(voice)->getText() == "Silent" && desk.activity(mic) == "Silent" && !desk.carrying(mic));
         desk.mute(voice)->setToggleState(true, dontSendNotification);
         desk.mute(voice)->onClick();
-        CHECK(engine.muted(graph::NodeId{voice}) && desk.mute(voice)->getButtonText() == "Off" && desk.activity(voice) == "Off");
-        CHECK(desk.click(mic).empty() && desk.armed() == 0);  // (no routing in Simple)
+        CHECK(engine.muted(graph::NodeId{voice}) && desk.mute(voice)->getButtonText() == "Off");
         desk.proButton().onClick();
         CHECK(!desk.simple() && ui::settings::get("mode") == "pro");
         CHECK(!desk.simpleButton().getToggleState() && desk.proButton().getToggleState());
@@ -840,7 +859,7 @@ void console() {
                 PNGImageFormat().writeImageToStream(desk.createComponentSnapshot(keys), out);
             }
         }
-        CHECK(desk.fxButton(voice)->isVisible() && desk.pan(voice)->isVisible() && !desk.stateLabel(voice)->isVisible());
+        CHECK(desk.solo(voice)->isVisible() && desk.pan(voice)->isVisible());
         CHECK(desk.mute(voice)->getButtonText() == "M");
         CHECK(desk.fader(voice)->getTextFromValue(desk.fader(voice)->getValue()).endsWith("dB"));
         model.setMute(voice, false);
@@ -867,66 +886,80 @@ void console() {
         CHECK(!ui::tips::on() && !tip.isVisible());
         for (const String& p : ui::tips::pages()) CHECK(ui::tips::text(p).isNotEmpty());
         // Themes: chosen (from the next start), and each one's colours.
-        main.settings().themeBox().setSelectedItemIndex(1, sendNotificationSync);
+        main.appearance().themeBox().setSelectedItemIndex(1, sendNotificationSync);
         CHECK(ui::settings::get("theme") == "midnight");
         ui::colours::useTheme("graphite");
         CHECK(ui::colours::accent == Colour(0xff3bb7b0));
         ui::colours::useTheme("no such theme");
-        CHECK(ui::colours::background == Colour(0xff16181c) && ui::colours::accent == Colour(0xffe8b04a));
-        main.settings().themeBox().setSelectedItemIndex(0, sendNotificationSync);
+        CHECK(ui::colours::background == Colour(0xff1c1e20) && ui::colours::accent == Colour(0xffe9e4d6));
+        main.appearance().themeBox().setSelectedItemIndex(0, sendNotificationSync);
         CHECK(ui::settings::get("theme") == "dark");
     }
 
-    // Settings > Light: where it shows, a MIDI output and notes; the overlay's light row; the dot.
+    // Appearance: strips narrower, the panel taller, parts of a strip left out; each at once, and kept.
     {
-        auto& page = main.lightPage();
-        bool screen = false;
-        int midiChanges = 0;
-        page.onScreen = [&](bool on) { screen = on; };
-        page.onMidi = [&] { ++midiChanges; };
-        page.midiOutputs = [] { return std::vector<std::string>{"Test LEDs"}; };
-        main.openTool("light");
-        CHECK(page.midiBox().getNumItems() == 2 && page.midiBox().getSelectedId() == 1);
-        page.screenButton().setToggleState(true, dontSendNotification);
-        page.screenButton().onClick();
-        CHECK(screen && ui::lightSettings::screen());
-        page.trayButton().setToggleState(false, dontSendNotification);
-        page.trayButton().onClick();
-        CHECK(!ui::lightSettings::tray());
-        page.midiBox().setSelectedId(2, sendNotificationSync);
-        CHECK(ui::lightSettings::midiDevice() == "Test LEDs" && midiChanges == 1);
-        page.noteBox(2).setText("36", false);
-        page.noteBox(2).onTextChange();
-        CHECK(ui::lightSettings::note("recording") == 36 && ui::lightSettings::note("live") == -1);
-        page.noteBox(2).setText("", false);
-        page.noteBox(2).onTextChange();
-        CHECK(ui::lightSettings::note("recording") == -1);
-        page.midiBox().setSelectedId(1, sendNotificationSync);
-        CHECK(ui::lightSettings::midiDevice().isEmpty());
-        page.screenButton().setToggleState(false, dontSendNotification);
-        page.screenButton().onClick();
-        page.trayButton().setToggleState(true, dontSendNotification);
-        page.trayButton().onClick();
-        ui::Overlay badge(model);
-        const int plain = badge.getHeight();
-        badge.setShowLight(true);
-        CHECK(badge.getHeight() > plain && badge.showsLight());
-        ui::LightDot dot(model);
-        dot.tick();
-        CHECK(!dot.light().recording);
-        Image shot(Image::ARGB, 40, 40, true);
-        {
-            Graphics g(shot);
-            ui::paintLight(g, {0.0f, 0.0f, 40.0f, 40.0f}, ui::Light{true, true, true, true});
+        auto& look = main.appearance();
+        ui::MixerView& mixer = main.mixer();
+        const int panel = mixer.drawer() ? mixer.drawer()->getHeight() : 0;
+        look.widthBox().setSelectedId(2, sendNotificationSync);
+        CHECK(ui::settings::get("stripWidth") == "narrow" && mixer.nodeBounds(voice).getWidth() == 132);
+        look.panelBox().setSelectedId(4, sendNotificationSync);
+        CHECK(!mixer.drawer() || mixer.drawer()->getHeight() > panel);
+        for (const char* part : {"pan", "solo", "loudness"}) {
+            look.showButton(part)->setToggleState(false, dontSendNotification);
+            look.showButton(part)->onClick();
         }
-        CHECK(shot.getPixelAt(20, 20).getAlpha() > 0 && shot.getPixelAt(20, 2).getRed() > 150);  // (blue centre, red ring)
-        page.onScreen = nullptr;
-        page.onMidi = nullptr;
+        CHECK(!mixer.pan(voice)->isVisible() && !mixer.solo(voice)->isVisible() && !mixer.loudness(speakers)->isVisible() && mixer.mute(voice)->isVisible());
+        for (const char* part : {"pan", "solo", "loudness"}) {
+            look.showButton(part)->setToggleState(true, dontSendNotification);
+            look.showButton(part)->onClick();
+        }
+        look.widthBox().setSelectedId(1, sendNotificationSync);
+        look.panelBox().setSelectedId(1, sendNotificationSync);
+        CHECK(mixer.pan(voice)->isVisible() && mixer.solo(voice)->isVisible() && mixer.nodeBounds(voice).getWidth() > 132);
+        CHECK(!mixer.drawer() || mixer.drawer()->getHeight() == panel);
+    }
+
+    // Recording: the folder and the names, in the controller from then on.
+    {
+        const File was = File::getSpecialLocation(File::tempDirectory).getChildFile("faider-recording-test");
+        main.recording().setFolder(was);
+        main.recording().nameBox().setSelectedId(3, sendNotificationSync);
+        const auto on = controller.handle(control::Json{{"cmd", "record"}, {"node", voice}});
+        CHECK(on.value("ok", false));
+        const auto off = controller.handle(control::Json{{"cmd", "recordStop"}, {"node", voice}});
+        const File made(String::fromUTF8(off.value("path", std::string()).c_str()));
+        CHECK(made.existsAsFile() && made.getParentDirectory().getParentDirectory() == was && made.getParentDirectory().getFileName().length() == 10);
+        was.deleteRecursively();
+        CHECK(main.recording().folderLabel().getText() == was.getFullPathName());
+    }
+
+    // Presets of one's own: a strip's plugins, and one plugin's; loaded, reset, deleted.
+    {
+        auto at = [&](uint32_t slot, uint32_t param) { return engine.stack(graph::NodeId{voice})->at(slot).param(param); };
+        const auto before = engine.stack(graph::NodeId{voice});
+        const size_t count = before->size();
+        uint32_t comp = 0;
+        while (comp < count && std::string(before->at(comp).id()) != "dev.faider.compressor") ++comp;
+        CHECK(comp < count);
+        if (comp < count) {
+            model.setParam(voice, comp, 0, -33.0f);
+            engine.process(256);
+            CHECK(model.savePreset(voice, "Mine").empty() && model.savePreset(voice, "Squeeze", static_cast<int>(comp)).empty());
+            CHECK(model.presets() == std::vector<std::string>{"Mine"} && model.presets("dev.faider.compressor") == std::vector<std::string>{"Squeeze"});
+            CHECK(model.resetSection(voice, comp).empty() && at(comp, 0) == -20.0f && engine.stack(graph::NodeId{voice})->size() == count);
+            CHECK(model.loadPreset(voice, "Squeeze", static_cast<int>(comp)).empty() && at(comp, 0) == -33.0f);
+            CHECK(model.removeSection(voice, 0).empty() && model.loadPreset(voice, "Mine").empty());
+            CHECK(engine.stack(graph::NodeId{voice})->size() == count && at(comp, 0) == -33.0f);
+            CHECK(!model.loadPreset(voice, "Nope").empty());
+            model.deletePreset("Mine");
+            model.deletePreset("Squeeze", "dev.faider.compressor");
+            CHECK(model.presets().empty() && model.presets("dev.faider.compressor").empty());
+        }
     }
 
     // Ducking from the strip menu: on (-12 dB), deeper, off again.
     {
-        auto& desk = main.mixer();
         desk.toggleDuck(voice, speakers);
         auto ducks = controller.handle(control::Json{{"cmd", "ducks"}})["ducks"];
         CHECK(ducks.size() == 1 && ducks[0]["key"] == voice && ducks[0]["target"] == speakers && ducks[0]["db"] == -12.0f);
@@ -999,8 +1032,7 @@ void console() {
 
     // Solo (S) on a strip; switching off and a spacer from the menu's commands: shown on the desk.
     {
-        auto& desk = main.mixer();
-        CHECK(desk.solo(voice) && desk.solo(voice)->isVisible() && !desk.solo(speakers)->isEnabled());
+        CHECK(desk.solo(voice) && desk.solo(voice)->isVisible() && !desk.solo(speakers)->isVisible());
         desk.solo(voice)->setToggleState(true, dontSendNotification);
         desk.solo(voice)->onClick();
         CHECK(!engine.soloCut(graph::NodeId{voice}));
@@ -1017,19 +1049,41 @@ void console() {
         model.dispatchPendingMessages();
         CHECK(engine.active(graph::NodeId{voice}) && desk.nodeBounds(speakers).getX() == before);
     }
-    // Strips as wide as their content: room for M S R, wider for a longer name, never huge.
+    // Strips all as wide as each other, as the window allows: room for M S R, never huge.
     {
-        auto& desk = main.mixer();
         // Each strip says its node number.
         auto* tip = dynamic_cast<SettableTooltipClient*>(desk.fader(voice)->getParentComponent());
         CHECK(tip && tip->getTooltip().contains(String(static_cast<int>(voice))));
-        CHECK(desk.nodeBounds(voice).getWidth() >= 96 && desk.nodeBounds(voice).getWidth() <= 150);
+        const int width = desk.nodeBounds(voice).getWidth();
+        CHECK(width >= 132 && width <= 232 && desk.nodeBounds(speakers).getWidth() == width);
         CHECK(desk.mute(voice)->getWidth() >= 24);
-        model.rename(speakers, "Headset and speakers");
+        // Many strips in a small window: narrower, then scrolled to; nothing over anything else.
+        const auto was = desk.getBounds();
+        std::vector<uint32_t> extra;
+        for (int i = 0; i < 9; ++i) {
+            extra.push_back(model.nextId());
+            model.addNode(i < 6 ? "channel" : "bus", "Extra " + std::to_string(i), 2);
+        }
         model.dispatchPendingMessages();
-        const int wide = desk.nodeBounds(speakers).getWidth();
-        CHECK(wide > desk.nodeBounds(voice).getWidth() && wide <= 150);
-        model.rename(speakers, "Speakers");
+        desk.setSize(900, 520);
+        CHECK(desk.nodeBounds(voice).getWidth() == 132 && desk.nodeBounds(voice).getHeight() > 400);
+        CHECK(desk.fader(voice)->getHeight() >= 60 && desk.fader(voice)->getWidth() >= 40);
+        for (Component* a : std::initializer_list<Component*>{desk.fader(voice), desk.meter(voice), desk.pan(voice), desk.mute(voice), desk.solo(voice)})
+            for (Component* b : std::initializer_list<Component*>{desk.fader(voice), desk.meter(voice), desk.pan(voice), desk.mute(voice), desk.solo(voice)})
+                CHECK(a == b || !a->getBounds().intersects(b->getBounds()));
+        if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
+            FileOutputStream out(File(folder).getChildFile("desk-crowded.png"));
+            out.setPosition(0);
+            out.truncate();
+            PNGImageFormat().writeImageToStream(desk.createComponentSnapshot(desk.getLocalBounds()), out);
+        }
+        for (uint32_t id : extra) model.removeNode(id);
+        desk.setBounds(was);
+        // More scenes than fit: the rest behind the arrow.
+        for (int i = 0; i < 12; ++i) model.run(control::Json{{"cmd", "sceneSave"}, {"name", "A long scene name " + std::to_string(i)}});
+        model.dispatchPendingMessages();
+        CHECK(desk.scenes().size() >= 12 && desk.scenesShown() > 0 && desk.scenesShown() < desk.scenes().size());
+        for (int i = 0; i < 12; ++i) model.run(control::Json{{"cmd", "sceneDelete"}, {"name", "A long scene name " + std::to_string(i)}});
         model.dispatchPendingMessages();
     }
     // The strip meter: -20 dB half way up; a peak held; clipping lit until a click; the highest kept.
@@ -1054,7 +1108,6 @@ void console() {
     }
     // (FAIDER_SNAPSHOTS: the desk, Pro and Simple)
     if (auto folder = SystemStats::getEnvironmentVariable("FAIDER_SNAPSHOTS", {}); folder.isNotEmpty()) {
-        auto& desk = main.mixer();
         desk.setSize(1200, 700);
         for (bool simple : {false, true}) {
             desk.setSimple(simple);
@@ -1091,16 +1144,18 @@ void console() {
             m2.toggleRoute(ch[i], mixBus);
             if (i != 1) m2.toggleRoute(ch[i], stream);
         }
-        m2.toggleRoute(src[1], stream);
         m2.toggleRoute(stream, obs);
         m2.toggleRoute(mixBus, phones);
         m2.setFader(ch[2], -14.0f);
         m2.setPan(ch[2], -0.3f);
+        m2.setSend(ch[2], mixBus, -9.0f);
         m2.setFader(ch[3], -8.0f);
         m2.run(control::Json{{"cmd", "setStack"}, {"node", ch[0]},
                              {"slots", {{{"modifier", "dev.faider.denoise"}}, {{"modifier", "dev.faider.gate"}}, {{"modifier", "dev.faider.compressor"}},
                                         {{"modifier", "dev.faider.eq"}}, {{"modifier", "dev.faider.limiter"}}}}});
-        m2.run(control::Json{{"cmd", "sceneSave"}, {"name", "Live"}});
+        m2.run(control::Json{{"cmd", "setStack"}, {"node", ch[1]}, {"slots", {{{"modifier", "dev.faider.autolevel"}}}}});
+        m2.run(control::Json{{"cmd", "setStack"}, {"node", ch[2]}, {"slots", {{{"modifier", "dev.faider.eq"}, {"bypassed", true}}}}});
+        for (const char* scene : {"Starting", "Live", "Break"}) m2.run(control::Json{{"cmd", "sceneSave"}, {"name", scene}});
         // Real sound through the engine (a tone per source), so the meters, Simple's Playing and the
         // lit wires are the console's own.
         struct Tone : engine::SourcePort {
@@ -1115,8 +1170,10 @@ void console() {
         for (int i = 0; i < 4; ++i) e2.attachSource(graph::NodeId{src[i]}, std::make_shared<Tone>(amps[i], 180.0f + 60.0f * static_cast<float>(i)));
         for (int b = 0; b < 40; ++b) e2.process(256);
         m2.select(0);
+        c2.tick();  // (the mic key)
         ui::MixerView showcase(m2);
-        showcase.setSize(1600, 800);
+        showcase.setSize(1440, 860);
+        showcase.showScene("Live");
         auto snap = [&](Component& c, const char* name) {
             FileOutputStream out(File(folder).getChildFile(name));
             out.setPosition(0);
@@ -1130,17 +1187,28 @@ void console() {
         }
         showcase.setSimple(false);
         showcase.openSections(ch[0]);
-        showcase.settle();
         showcase.updateMeters();
-        snap(showcase, "showcase-fx.png");
-        showcase.closeSections();
-        showcase.settle();
+        if (showcase.drawer()) snap(*showcase.drawer(), "showcase-fx.png");
+        showcase.showList(true);
+        snap(showcase, "desk-list.png");
+        showcase.showList(false);
         // The mini mixer (four strips) and the overlay (the mic channel and the scene).
         for (int i = 0; i < 4; ++i) ui::MiniMixer::choose(ch[i], true);
         {
             ui::MiniMixer mini(m2);
             mini.tick();
             snap(mini, "mini-mixer.png");
+        }
+        {
+            ui::AppearanceView look;
+            look.setSize(ui::MainComponent::toolSize("").getWidth() - 220, 420);
+            snap(look, "appearance.png");
+            ui::RecordingView rec(m2);
+            rec.setSize(look.getWidth(), 300);
+            snap(rec, "recording.png");
+            ui::SettingsView general;
+            general.setSize(look.getWidth(), 700);
+            snap(general, "general.png");
         }
         ui::settings::set("mini", "");
         ui::Overlay overlay(m2);
@@ -1156,7 +1224,15 @@ void console() {
             out.setPosition(0);
             out.truncate();
             PNGImageFormat().writeImageToStream(shot, out);
-        }        showcase.setSimple(false);
+        }
+        // The mic key: live; pressed, every mic muted; again, unmuted.
+        CHECK(showcase.micButton().isVisible() && showcase.micButton().getToggleState());
+        showcase.micButton().onClick();
+        c2.tick();
+        showcase.updateMeters();
+        CHECK(e2.muted(graph::NodeId{ch[0]}) && !e2.muted(graph::NodeId{ch[1]}) && !showcase.micButton().getToggleState());
+        showcase.micButton().onClick();
+        CHECK(!e2.muted(graph::NodeId{ch[0]}));
     }
 
     // The settings file, damaged: put aside (once), the defaults used, and written whole again after.
@@ -1289,10 +1365,9 @@ void console() {
     // Adding sections by drag and drop: the Sections list beside the desk, a row dropped on a strip,
     // plugin files dropped from Explorer.
     {
-        auto& desk = main.mixer();
         model.dispatchPendingMessages();
         desk.rebuild();
-        CHECK(desk.listedSections().size() == 21);  // the built-ins and the extension's
+        CHECK(desk.listedSections().size() == 16);  // the built-ins and the extension's
         desk.searchBox().setText("gate", false);
         desk.searchBox().onTextChange();
         const auto listed = desk.listedSections();
@@ -1326,7 +1401,7 @@ void console() {
         CHECK(catalog.size() > 1 && engine.stack(graph::NodeId{voice})->size() == before + 1);
         CHECK(model.lastNote().find("plugins added") != std::string::npos);
         model.dispatchPendingMessages();
-        CHECK(desk.listedSections().size() == 21 + catalog.size());
+        CHECK(desk.listedSections().size() == 16 + catalog.size());
         // Not a plugin at all: said so.
         const File broken = File::getSpecialLocation(File::tempDirectory).getChildFile("Broken.vst3");
         broken.replaceWithText("not a plugin");
@@ -1522,6 +1597,13 @@ void perf(const String& sessionPath) {
         main.setSize(1920, 1040);
         main.resized();
         model.dispatchPendingMessages();
+        if (const char* folder = std::getenv("FAIDER_SNAPSHOTS")) {  // (the mix as the desk shows it)
+            FileOutputStream out(File(String::fromUTF8(folder)).getChildFile("perf-desk.png"));
+            out.setPosition(0);
+            out.truncate();
+            PNGImageFormat().writeImageToStream(main.createComponentSnapshot(main.getLocalBounds()), out);
+        }
+        timeIt("desk rebuild", 20, [&] { main.mixer().rebuild(); });
         timeIt("desk paint (1920x1040)", 20, [&] { main.createComponentSnapshot(main.getLocalBounds()); });
         idle("desk");
         ui::MiniMixer mini(model);
@@ -1536,8 +1618,6 @@ void perf(const String& sessionPath) {
         timeIt("overlay paint, software", 200, [&] { Graphics g(soft); overlay.paintEntireComponent(g, true); });
         Image gpu(Image::ARGB, overlay.getWidth(), overlay.getHeight(), true);
         timeIt("overlay paint, GPU image", 50, [&] { Graphics g(gpu); overlay.paintEntireComponent(g, true); });
-        std::vector<uint8_t> rgba;
-        timeIt("SteamVR badge render", 20, [&] { ui::renderRgba(overlay, rgba); });
     }
 }
 

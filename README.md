@@ -7,20 +7,20 @@ change while it plays, and control from MIDI and hotkeys.
 [**Manual**](https://whitedragonman.github.io/faider/) · [Download](https://github.com/whitedragonman/faider/releases) ·
 [Changelog](CHANGELOG.md) · [Writing an extension](docs/SDK.md) · [Earlier version (faider-legacy)](https://github.com/whitedragonman/faider-legacy)
 
-![The desk: sources, channels, buses and outputs with the routes drawn between them](docs/images/showcase-pro.png)
+![The desk: inputs on the left, mixes on the right, and a line to each mix with a node on each input](docs/images/showcase-pro.png)
 
 ## What it does
 
 | | |
 |---|---|
-| **One desk** | Sources, channels, buses and outputs on one page, in the order sound flows, with every route drawn. Any source into any channel, bus or output; as many inputs as you like. Every edit is checked first, so a loop or a mismatch is refused, not heard. |
-| **Simple and Pro** | Simple shows each strip's on/off, volume and whether it's playing, with wires lit while they carry sound. Pro is the whole desk. |
-| **Sections** | A stack per strip, in any order: noise reduction, echo cancel, gate, compressor, EQ, de-esser, auto-level, limiter, width, headphone EQ (from AutoEq files), voice effects, and presets for broadcast, calls or clean. |
-| **Streaming** | Mix-minus feeds for guests, Voice / Music / Game stem outputs, and combinators: parallel paths summed at one fader. |
-| **Recording** | Any strip, or all at once, to WAV, FLAC, AIFF or OGG (MP3, AAC, Opus, ALAC with ffmpeg). Instant replay keeps a strip's last 30 s to 5 min, saved by hotkey or into a pad. |
+| **One desk** | Inputs and mixes on one page. Each input has its source, plugins, fader and mixes. A line runs straight into each mix, with a node on each input to press; as many inputs as you like. Every edit is checked first, so a loop or a mismatch is refused, not heard. |
+| **Simple and Pro** | Simple shows each strip's on/off, its volume and the mixes it goes to. Pro is the whole desk. |
+| **Built-in plugins** | A stack per strip, in any order: noise reduction, echo cancel, gate, compressor, EQ, de-esser, auto-level, limiter, width, headphone EQ (from AutoEq files), with presets for broadcast, calls or clean and your own. |
+| **A level per mix** | How loud each input is in each mix, set on its node, so your stream and your headset can differ. Combinators add parallel paths summed at one fader. |
+| **Recording** | Any strip, or all at once, to WAV, FLAC, AIFF or OGG (MP3, AAC, Opus, ALAC with ffmpeg). Instant replay keeps a strip's last 30 s to 10 min, saved by hotkey or into a pad. |
 | **Pads** | 64 pads with one-shot, hold and loop, choke groups, fades and hotkeys, and a gapless tape player, each in a window of its own. |
-| **Devices** | The mix follows them: a device plugged in gets a strip, one gone is removed (VR headsets kept). A Check finds what's wrong and fixes it. The manual's Getting started shows how to add your devices. |
-| **Plugins** | CLAP, VST3 and LV2, each checked in a separate process so a crashing plugin can't take the mix down. Drop a plugin file onto a strip to add it. Faider's own sections are also CLAP, VST3 and LV2 plugins for your DAW. |
+| **Devices** | The mix follows them: one that has gone is removed (VR headsets kept). A Check finds what's wrong and fixes it. The manual's Getting started shows how to add your devices. |
+| **Your own plugins** | CLAP, VST3 and LV2, each checked in a separate process so a crashing plugin can't take the mix down. Drop a plugin file onto a strip to add it. Faider's own plugins also come as CLAP, VST3 and LV2 for your DAW. |
 | **Apps as sources** | Capture one program's sound (Discord, Spotify, a game) and give it its own fader. |
 | **Meters** | Left and right after the pan, on a dB scale, with peak hold, a clip light and the highest peak. Loudness (EBU R128) on every output. |
 | **Devices** | Volume, mute, Windows' default roles, format and on/off for every device, read back after each change. One master clock (a device, ASIO® or the built-in clock) with the rest kept in step, and their sample rates kept to the clock's (Sync). |
@@ -31,8 +31,7 @@ change while it plays, and control from MIDI and hotkeys.
 | | |
 |---|---|
 | **Hotkeys** | System-wide, even while a game has focus: mute, hold to talk, scenes, pads. |
-| **Activation light** | Mic live, talking, recording and push to talk in one light: a dot on top of games, the tray icon, the SteamVR mic badge, and a MIDI controller's LEDs. |
-| **In game and VR** | A tray mini mixer, an overlay that shows whether your mic is live, and in SteamVR the mini mixer on the dashboard with a mic badge on your head or either hand. |
+| **In game** | A tray mini mixer, and an overlay that shows whether your mic is live. |
 | **Ducking** | Music drops while you talk and comes back after, without moving its fader. |
 | **MIDI** | MIDI learn for any fader, pan, mute or parameter, or a whole desk at once in MIDI map mode (Ctrl+L). |
 
@@ -41,7 +40,7 @@ change while it plays, and control from MIDI and hotkeys.
 ## Install
 
 Download the installer from [Releases](https://github.com/whitedragonman/faider/releases) and run it.
-It installs Faider Console and Faider's sections as CLAP, VST3 and LV2 plugins. Windows 10 and 11,
+It installs Faider Console and Faider's own plugins as CLAP, VST3 and LV2. Windows 10 and 11,
 64-bit.
 
 Then follow [Getting started](https://whitedragonman.github.io/faider/#getting-started) in the

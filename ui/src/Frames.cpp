@@ -66,7 +66,7 @@ struct PluginWindows::Window : DocumentWindow, private Timer {
 
     // What the plugin works on, along the top.
     struct Header : Component {
-        Colour colour = colours::channel;
+        Colour colour = colours::accent;
         Label strip, place, name;
         ToggleButton in{TRANS("In")};
         LedMeter meter;

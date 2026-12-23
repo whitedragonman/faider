@@ -5,9 +5,8 @@
 namespace faider::builtin {
 
 std::vector<const faider_modifier_descriptor*> all() {
-    return {faider_builtin_gain(), trim(),  drive(),   filters(),       denoise(), gate(),  compressor(), eq(),
-            deEsser(),             autoLevel(), busCompressor(), limiter(), robot(), echo(), radio(),      pitch(),
-            echoCancel(),          width(),     headphoneEq(),   testTone()};
+    return {faider_builtin_gain(), trim(),          drive(),   filters(),    denoise(), gate(),  compressor(), eq(),
+            deEsser(),             autoLevel(),     busCompressor(), limiter(), echoCancel(), width(), headphoneEq()};
 }
 
 std::vector<const faider_modifier_descriptor*> forPlugins() {

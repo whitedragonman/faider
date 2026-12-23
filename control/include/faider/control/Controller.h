@@ -18,7 +18,7 @@
 //       H = {key:"ctrl + alt + M", action, node?, scene?, pad?}; actions: "mute" (toggles), "talk" (on while
 //       held), "cut" (off while held), "scene", "pad", "overlay", "mini" (the last two: the
 //       console's), "replay"
-//   {"cmd":"light"} -> {live, talking, recording, held}: the activation light (an event "light"
+//   {"cmd":"light"} -> {live, talking, recording, held}: what the desk's mic key shows (an event "light"
 //       with the same when any changes). live: a mic unmuted and on all the way to an output;
 //       talking: a live mic above -30 dBFS (held 0.25 s); held: a talk hotkey.
 //   {"cmd":"setSolo","node":N,"solo":B}              channels and buses: while any is soloed, the others are
@@ -40,12 +40,12 @@
 //       ("slots":"output": a new output's sections, builtin::outputStrip)
 //   {"cmd":"combinators"} / {"cmd":"combinatorAdd","name":S,"paths":N,"channels":C} / {"cmd":"combinatorPath","node":N}
 //       a bus fed by parallel path buses (each its own sections), summed at its fader; one more path
-//   {"cmd":"mixMinus","main":N,"minus":[N...],"stems":{"voice":[N...],"music":[...],"game":[...]}}: an output
-//       per guest (what feeds main but the guest and what it feeds) and per stem; on no device yet
 //   {"cmd":"headphoneEq","node":N,"text":S}: AutoEq's ParametricEQ.txt into the node's Headphone EQ
 //   {"cmd":"setParam","node":N,"slot":S,"param":P,"value":V}
 //   {"cmd":"setBypassed","node":N,"slot":S,"bypassed":B}
 //   {"cmd":"setFader","node":N,"db":D} / {"cmd":"setMute","node":N,"muted":B}   (after the stack)
+//   {"cmd":"setSend","from":N,"to":N,"db":D}: the level of a route into a bus or an output (what one input
+//       sends to one mix; 0: as it is). In "graph" on each edge; "connect" takes "db" too.
 //   {"cmd":"modifiers"}                                built-ins and catalogued plugins
 //   {"cmd":"meters"}                                   every node's levels (level, left, right: after the pan)
 //   {"cmd":"apps"}                                    the apps using audio now (one each, by name): a source's
@@ -62,7 +62,7 @@
 //       already, replaces that mapping. midiMappings also says which moved just now ("moved"), what
 //       is being learnt ("learningTarget") and the last CC or note in ("last").
 //   {"cmd":"scenes"} / {"cmd":"sceneSave","name":N} / {"cmd":"sceneRecall","name":N,"glide":seconds?}
-//       / {"cmd":"sceneDelete","name":N}: faders, mutes, sections in or out and parameters; a recall
+//       / {"cmd":"sceneDelete","name":N}: faders, mix levels, mutes, sections in or out and parameters; a recall
 //       switches mutes, sections, switches and choices at once and glides the rest
 //   {"cmd":"record","node":N,"path":P} / {"cmd":"recordStop","node":N} / {"cmd":"recordings"}
 //       a node's sound (after its fader) to a 32-bit float WAV (no path: the record folder)
@@ -120,8 +120,10 @@ public:
     // Simple's volume (0..1: the fader's travel as the console draws it) to dB, and back.
     static float volumeToDb(double volume);
     static double dbToVolume(float db);
-    // Where recordings go (<folder>\<strip> <date time>.wav); empty: can't record.
+    // Where recordings go (empty: can't record), and each one's name: {strip}, {date} and {time}, a
+    // backslash for a folder (made as it's needed).
     void setRecordFolder(std::string folder) { recordFolder_ = std::move(folder); }
+    void setRecordName(std::string pattern) { recordName_ = std::move(pattern); }
 
     // Housekeeping: frees what the audio thread is done with; keeps latency compensation in step;
     // lets each section's plugin do its control-thread work (idle, about 20 times a second).
@@ -149,14 +151,12 @@ public:
     // "removed: NAME", "NAME: active -> unplugged" (states: active, disabled, unplugged),
     // "Windows default playback|recording: NAME". With "autoDevices" on (the default; saved with
     // the mix), a source or output whose device has gone (unplugged or not found; one switched off
-    // isn't gone; a VR headset's never is: it's there only while SteamVR or the like runs) is
+    // isn't gone; a VR headset's never is: it's there only while its software runs) is
     // deleted once it has been gone for the grace time (30 s), with the channel a gone source fed.
     // A new device is never given a strip. Returns {"removed":[names],"log":[lines]} for now
     // (deletions also come from tick()).
     Json devicesChanged();
     void setDeviceGrace(std::chrono::milliseconds grace) { deviceGrace_ = grace; }
-    // SteamVR started or stopped (the console's SteamVR overlay sees it): a "steamvr" event.
-    void steamVrChanged(bool running);
 
     Json session() const;
     // Replaces the whole graph and its stacks (all or nothing). Empty string: done. A plugin it
@@ -238,11 +238,13 @@ private:
         uint32_t node = 0, slot = 0, param = 0;
         bool fader = false, pan = false;
         float from = 0.0f, to = 0.0f;
+        uint32_t send = 0;  // (a mix level: into node, from this one)
     };
     std::vector<Glide> glides_;
     double glideStart_ = 0.0, glideLength_ = 0.0;
     std::string recordFolder_;
-    std::string recordPath(uint32_t node) const;  // <record folder>\<name> <date time>.wav, or empty
+    std::string recordName_ = "{strip} {date} {time}";
+    std::string recordPath(std::string strip) const;  // a new recording's, its folder made; empty: no record folder
     struct Duck {
         uint32_t key = 0, target = 0;
         float db = -12.0f;
@@ -261,7 +263,7 @@ private:
     std::map<uint32_t, int> mutedTalk_;
     std::chrono::steady_clock::time_point nextMutedCheck_{}, lastMutedWarning_{};
     void watchMutedTalk();  // (and clipping)
-    // The activation light: a mic live (unmuted all the way to an output), talking (a live mic
+    // The mic light: a mic live (unmuted all the way to an output), talking (a live mic
     // heard), recording, push to talk held (a talk hotkey). "light" events.
     void watchLight();
     Json light_ = Json{{"live", false}, {"talking", false}, {"recording", false}, {"held", false}};

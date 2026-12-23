@@ -82,41 +82,4 @@ std::vector<MidiIn> MidiInputs::take() {
     return out;
 }
 
-std::vector<std::string> MidiOutput::devices() {
-    std::vector<std::string> out;
-    const UINT n = midiOutGetNumDevs();
-    for (UINT i = 0; i < n; ++i) {
-        MIDIOUTCAPSW caps{};
-        if (midiOutGetDevCapsW(i, &caps, sizeof caps) == MMSYSERR_NOERROR) out.push_back(narrow(caps.szPname));
-    }
-    return out;
-}
-
-bool MidiOutput::open(const std::string& name) {
-    close();
-    const UINT n = midiOutGetNumDevs();
-    for (UINT i = 0; i < n; ++i) {
-        MIDIOUTCAPSW caps{};
-        if (midiOutGetDevCapsW(i, &caps, sizeof caps) != MMSYSERR_NOERROR || narrow(caps.szPname) != name) continue;
-        HMIDIOUT h = nullptr;
-        if (midiOutOpen(&h, i, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) return false;
-        handle_ = h;
-        name_ = name;
-        return true;
-    }
-    return false;
-}
-
-void MidiOutput::close() {
-    if (!handle_) return;
-    midiOutReset(static_cast<HMIDIOUT>(handle_));
-    midiOutClose(static_cast<HMIDIOUT>(handle_));
-    handle_ = nullptr;
-    name_.clear();
-}
-
-void MidiOutput::send(uint8_t status, uint8_t data1, uint8_t data2) {
-    if (handle_) midiOutShortMsg(static_cast<HMIDIOUT>(handle_), static_cast<DWORD>(status) | (static_cast<DWORD>(data1 & 0x7F) << 8) | (static_cast<DWORD>(data2 & 0x7F) << 16));
-}
-
 }  // namespace faider::windows

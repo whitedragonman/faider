@@ -8,7 +8,6 @@
 #include "Model.h"
 #include "SessionStore.h"
 #include "Settings.h"
-#include "SteamVr.h"
 #include "Views.h"
 
 #include "faider/Version.h"
@@ -80,8 +79,7 @@ struct WindowsAudio : ui::AudioSystem {
             default: return "builtin";
         }
     }
-    std::string clockNow() override {
-        if (!host.running()) return TRANS("Not running").toStdString();
+    Now now() override {
         String what;
         switch (host.clock()) {
             case windows::AudioHost::Clock::Device: {
@@ -93,10 +91,15 @@ struct WindowsAudio : ui::AudioSystem {
             case windows::AudioHost::Clock::Asio: what = String::fromUTF8(host.asioDriver().c_str()) + " (ASIO)"; break;
             default: what = TRANS("built-in clock"); break;
         }
+        return {what.toStdString(), host.running(), static_cast<int>(host.engine().sampleRate()), static_cast<int>(host.engine().maxFrames())};
+    }
+    std::string clockNow() override {
+        const Now n = now();
+        if (!n.running) return TRANS("Not running").toStdString();
         return TRANS("%1, %2 Hz, %3 samples")
-            .replace("%1", what)
-            .replace("%2", String(static_cast<int>(host.engine().sampleRate())))
-            .replace("%3", String(static_cast<int>(host.engine().maxFrames())))
+            .replace("%1", String::fromUTF8(n.name.c_str()))
+            .replace("%2", String(n.rate))
+            .replace("%3", String(n.block))
             .toStdString();
     }
     std::vector<uint32_t> asioBufferSizes() override { return host.asioBufferSizes(); }
@@ -187,8 +190,8 @@ public:
             started = host_.startBuiltIn(ui::settings::getInt("builtinRate", 48000), static_cast<uint32_t>(ui::settings::getInt("builtinBlock", 480)), error);
         else {
             // As the earlier Faider: the ASIO driver of the hardware Windows plays through, if it
-            // has one (its own channels then go straight through it), else that device.
-            const std::string asio = defaultAsioDriver();
+            // has one (and that isn't switched off: its own channels then go straight through it), else that device.
+            const std::string asio = ui::settings::getInt("asioAuto", 1) != 0 ? defaultAsioDriver() : std::string();
             started = !asio.empty() && host_.startAsio(asio, error, static_cast<uint32_t>(ui::settings::getInt("asioBuffer", 0)));
             if (!started) started = host_.start("", error);
         }
@@ -220,7 +223,7 @@ public:
         ui::colours::useTheme(ui::settings::get("theme", "dark"));  // (before any window is made)
         look_.applyColours();
         LookAndFeel::setDefaultLookAndFeel(&look_);
-        ui::SettingsView::applyZoom();
+        ui::AppearanceView::applyZoom();
         startInTray_ = commandLine.contains("--tray");  // (started with Windows: the tray only)
         // A crash from here on writes a dump (loading the mix runs plugins' own code).
         const File crashes = sessionFile().getParentDirectory().getChildFile("crashes");
@@ -251,9 +254,7 @@ public:
             return appsNow_;
         });
         // Recordings: where the record buttons put theirs.
-        const File recordings = File::getSpecialLocation(File::userMusicDirectory).getChildFile("Faider");
-        recordings.createDirectory();
-        controller_->setRecordFolder(recordings.getFullPathName().toStdString());
+        ui::RecordingView::apply(*controller_);
         binder_ = std::make_unique<windows::Binder>(host_);
         binder_->deviceName = [this](const std::string& id) {
             for (const auto& d : backend_.list())
@@ -262,7 +263,7 @@ public:
         };
         binder_->log = [this](const std::string& text) { log_.add(String::fromUTF8(text.c_str()), text.find("couldn't") != std::string::npos || text.find(" took ") != std::string::npos); };
         controller_->onGraphChanged = [this] { binder_->sync(); };
-        // A finished recording: into the format chosen (Settings > General), the WAV kept if that fails.
+        // A finished recording: into the format chosen (Settings > Recording), the WAV kept if that fails.
         controller_->onRecorded = [this](uint32_t, const std::string& path) {
             const String format = ui::settings::get("recordFormat", "wav");
             if (format == "wav") return;
@@ -327,11 +328,7 @@ public:
             auto notice = [&](const char* what, const String& s, bool problem = false) {
                 if (main_) main_->notices().add(what, s, problem);
             };
-            if (kind == "light") {
-                light_ = ui::Light::of(e);
-                showTrayLight(false);
-                sendLightMidi(false);
-            } else if (kind == "devices") {
+            if (kind == "devices") {
                 // Each change, as the original Faider logged it; connected and gone as notices too.
                 for (const auto& line : e.value("log", control::Json::array())) {
                     const String l = String::fromUTF8(line.get<std::string>().c_str());
@@ -356,6 +353,7 @@ public:
             else if (kind == "scene") {
                 log_.add("Scene " + text("name"));
                 notice("scenes", TRANS("Scene") + ": " + text("name"));
+                if (main_) main_->mixer().showScene(e.value("name", std::string()));
             } else if (kind == "undo" || kind == "redo") {
                 notice("undo", (kind == "undo" ? TRANS("Undo") : TRANS("Redo")) + ": " + text("label"));
             } else if (kind == "clip") {
@@ -376,13 +374,7 @@ public:
         content->setAudioSystem(&audio_);
         content->devices().logTail = [this](int lines) { return log_.tail(lines); };
         content->settings().restartNow = audio_.restartNow;
-        content->lightPage().midiOutputs = [] { return windows::MidiOutput::devices(); };
-        content->lightPage().onScreen = [this](bool on) { showLight(on); };
-        content->lightPage().onTray = [this] { showTrayLight(true); };
-        content->lightPage().onVr = [this] {
-            if (steamVr_) steamVr_->setShowLight(ui::lightSettings::vr());
-        };
-        content->lightPage().onMidi = [this] { openLightMidi(); };
+        content->appearance().restartNow = audio_.restartNow;
         main_ = content;
         main_->settings().onNewVersion = [this](const String& version) {
             if (main_) main_->notices().add("updates", TRANS("Faider %1 is out").replace("%1", version));
@@ -429,17 +421,7 @@ public:
         pluginWindows_ = std::make_unique<ui::PluginWindows>(*model_);
         model_->openWindow = [this](uint32_t node, uint32_t slot) { return pluginWindows_->open(node, slot); };
         makeTray();
-        steamVr_ = std::make_unique<ui::SteamVr>(*model_);
-        steamVr_->onRunning = [this](bool running) {
-            log_.add(running ? "SteamVR overlay on" : "SteamVR closed");
-            if (controller_) controller_->steamVrChanged(running);
-            if (main_) main_->notices().add("devices", running ? TRANS("SteamVR overlay on") : TRANS("SteamVR closed"));
-        };
-        steamVr_->setShowLight(ui::lightSettings::vr());
         if (ui::settings::getInt("overlay", 0) != 0) toggleOverlay();
-        if (ui::lightSettings::screen()) showLight(true);
-        openLightMidi();
-        showTrayLight(true);
         startTimer(5);
     }
 
@@ -458,14 +440,10 @@ public:
             log_.add("Closed");
         }
         hotkeys_.clear();
-        if (steamVr_) steamVr_->onRunning = nullptr;  // (closing: no SteamVR triggers)
-        steamVr_.reset();
         tray_.reset();
         mini_.reset();
         miniView_.reset();
         overlay_.reset();
-        lightDot_.reset();
-        lightOut_.close();
         if (model_) model_->openWindow = nullptr;
         pluginWindows_.reset();
         main_ = nullptr;
@@ -609,83 +587,6 @@ public:
         ui::settings::set("overlay", 1);
     }
 
-    // The activation light on screen: a dot on top of everything (as the overlay: no keyboard).
-    void showLight(bool on) {
-        if (!model_) return;
-        if (!on) {
-            lightDot_.reset();
-            return;
-        }
-        if (lightDot_) return;
-        lightDot_ = std::make_unique<ui::LightDot>(*model_);
-        lightDot_->onMoved = [](Point<int> p) {
-            ui::settings::set("lightX", p.x);
-            ui::settings::set("lightY", p.y);
-        };
-        const auto& displays = Desktop::getInstance().getDisplays();
-        Point<int> at{ui::settings::getInt("lightX", INT_MIN), ui::settings::getInt("lightY", INT_MIN)};
-        if (at.x == INT_MIN || displays.getDisplayForPoint(at) == nullptr)
-            if (const auto* d = displays.getPrimaryDisplay()) at = d->userArea.getTopRight() + Point<int>(-24 - ui::LightDot::kSize, 24);
-        lightDot_->setTopLeftPosition(at);
-        lightDot_->setVisible(true);
-        lightDot_->addToDesktop(ComponentPeer::windowIsTemporary | ComponentPeer::windowIgnoresKeyPresses | ComponentPeer::windowIsSemiTransparent);
-        if (auto* peer = lightDot_->getPeer()) {
-            if (const int software = peer->getAvailableRenderingEngines().indexOf("Software Renderer"); software >= 0)
-                peer->setCurrentRenderingEngine(software);
-            const auto hwnd = static_cast<HWND>(peer->getNativeHandle());
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
-            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
-    }
-
-    // The tray icon with the light in its corner (or plain, with Tray icon off).
-    void showTrayLight(bool always) {
-        if (!tray_) return;
-        const bool on = ui::lightSettings::tray();
-        const ui::Light shown = on ? light_ : ui::Light{};
-        if (!always && shown == trayShown_) return;
-        trayShown_ = shown;
-        Image icon = ImageCache::getFromMemory(FaiderAssets::faider_png, FaiderAssets::faider_pngSize);
-        if (on) {
-            icon = icon.createCopy();
-            Graphics g(icon);
-            const float s = static_cast<float>(icon.getWidth());
-            const juce::Rectangle<float> corner(s * 0.5f, s * 0.5f, s * 0.5f, s * 0.5f);
-            g.setColour(Colours::black.withAlpha(0.6f));
-            g.fillEllipse(corner);
-            ui::paintLight(g, corner.reduced(s * 0.02f), shown);
-        }
-        tray_->setIconImage(icon, icon);
-        String tip = "Faider";
-        if (on) tip << " - " << (shown.talking ? TRANS("Talking") : shown.live ? TRANS("Live") : TRANS("Off")) << (shown.recording ? ", " + TRANS("Recording") : String());
-        tray_->setIconTooltip(tip);
-    }
-
-    // A controller's LEDs: a note each signal (Settings > Light), on at full velocity, off at 0.
-    void openLightMidi() {
-        const String name = ui::lightSettings::midiDevice();
-        if (lightOut_.isOpen()) {
-            lightMidiSent_ = {};
-            sendLightMidi(true, true);  // (what was lit goes out before it closes)
-        }
-        lightOut_.close();
-        if (name.isNotEmpty() && !lightOut_.open(name.toStdString())) log_.add("Light: MIDI output " + name + " not opened", true);
-        sendLightMidi(true);
-    }
-    void sendLightMidi(bool all, bool dark = false) {
-        if (!lightOut_.isOpen()) return;
-        const bool now[] = {light_.live, light_.talking, light_.recording, light_.held};
-        const bool was[] = {lightMidiSent_.live, lightMidiSent_.talking, lightMidiSent_.recording, lightMidiSent_.held};
-        const char* signals[] = {"live", "talking", "recording", "held"};
-        for (size_t i = 0; i < 4; ++i) {
-            const int note = ui::lightSettings::note(signals[i]);
-            const bool lit = now[i] && !dark;
-            if (note < 0 || (!all && lit == was[i])) continue;
-            lightOut_.send(0x90, static_cast<uint8_t>(note), lit ? 127 : 0);
-        }
-        lightMidiSent_ = dark ? ui::Light{} : light_;
-    }
-
     void savePlugins() {
         std::string why;
         if (!control::savePlugins(catalog_, pluginsFile().getFullPathName().toStdString(), why) && model_) model_->report(why);
@@ -822,12 +723,8 @@ private:
     std::unique_ptr<ui::PluginWindows> pluginWindows_;  // (plugins' own windows; before window_ goes)
     std::unique_ptr<Tray> tray_;
     std::unique_ptr<ui::MiniMixer> miniView_;
-    std::unique_ptr<ui::SteamVr> steamVr_;  // (made after the window; gone before the model)
     std::unique_ptr<MiniWindow> mini_;
     std::unique_ptr<ui::Overlay> overlay_;
-    std::unique_ptr<ui::LightDot> lightDot_;  // the activation light on screen
-    windows::MidiOutput lightOut_;
-    ui::Light light_, trayShown_, lightMidiSent_;
     uint64_t ticks_ = 0;
     ui::SessionStore store_{sessionFile().getParentDirectory()};
     ui::EventLog log_{sessionFile().getParentDirectory().getChildFile("logs")};

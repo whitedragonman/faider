@@ -34,13 +34,6 @@ void showAsioLogo(ImageComponent& c) {
 }
 }  // namespace
 
-Colour colours::forKind(const std::string& kind) {
-    if (kind == "source") return source;
-    if (kind == "channel") return channel;
-    if (kind == "bus") return bus;
-    return output;
-}
-
 const std::vector<std::pair<const char*, const char*>>& colours::themes() {
     static const std::vector<std::pair<const char*, const char*>> list{
         {"dark", NEEDS_TRANS("Dark")}, {"midnight", NEEDS_TRANS("Midnight")}, {"graphite", NEEDS_TRANS("Graphite")}, {"contrast", NEEDS_TRANS("High contrast")}};
@@ -53,7 +46,7 @@ void colours::useTheme(const String& id) {
         uint32 background, panel, raised, line, text, dim, accent;
     };
     static const Set sets[] = {
-        {"dark", 0xff16181c, 0xff1f2228, 0xff2a2e36, 0xff3a3f49, 0xffdfe3ea, 0xff8b93a1, 0xffe8b04a},
+        {"dark", 0xff1c1e20, 0xff282b2e, 0xff3b4045, 0xff555b61, 0xfff1f0ec, 0xffb0b4b8, 0xffe9e4d6},
         {"midnight", 0xff0f1420, 0xff161d2c, 0xff1f2839, 0xff2e3a50, 0xffdde6f3, 0xff8593ab, 0xff5aa9e6},
         {"graphite", 0xff1a1a1a, 0xff232323, 0xff2e2e2e, 0xff404040, 0xffe6e6e6, 0xff9a9a9a, 0xff3bb7b0},
         {"contrast", 0xff000000, 0xff0d0d0d, 0xff1c1c1c, 0xff5a5a5a, 0xffffffff, 0xffbdbdbd, 0xffffc83d},
@@ -73,8 +66,15 @@ void colours::useTheme(const String& id) {
 Colour colours::forNode(const Json& node) {
     const std::string c = node.value("colour", std::string());
     if (c.size() == 7 && c[0] == '#') return Colour::fromString("ff" + String(c.substr(1)));
-    return forKind(node.value("kind", std::string()));
+    static const uint32 channels[] = {0xfff08a65, 0xff7fb2f2, 0xffcf9bee, 0xffe5c75b, 0xff9ccf7a, 0xfff291b5, 0xff62c6cf, 0xffd7a879};
+    static const uint32 mixes[] = {0xffe9e4d6, 0xff86d3c0, 0xffe7a3b4, 0xffa9c7ea, 0xffc9d684, 0xffdcb98c};
+    const std::string kind = node.value("kind", std::string());
+    const size_t place = node.value("place", size_t{0});
+    if (kind == "source") return Colour(0xff9aa1a8);
+    return Colour(kind == "channel" ? channels[place % std::size(channels)] : mixes[place % std::size(mixes)]);
 }
+
+Colour colours::on(Colour c) { return c.getPerceivedBrightness() > 0.5f ? Colour(0xff17181a) : Colours::white; }
 
 const std::vector<std::pair<const char*, const char*>>& colours::palette() {
     static const std::vector<std::pair<const char*, const char*>> list{
@@ -92,13 +92,11 @@ const std::pair<const char*, const char*> kTips[] = {
     {"mixer", NEEDS_TRANS("Ctrl+K finds any setting, scene or macro. Ctrl+Z undoes, Ctrl+L maps MIDI.")},
     {"general", NEEDS_TRANS("Boost helps Windows devices that crackle. It needs Faider installed for all users.")},
     {"preflight", NEEDS_TRANS("Each problem found has a button that fixes it.")},
-    {"mixminus", NEEDS_TRANS("Tick Minus on a guest's strip: their feed has everything but them.")},
     {"audio", NEEDS_TRANS("The clock runs the audio. ASIO gives the lowest latency.")},
     {"devices", NEEDS_TRANS("Volume, mute, default roles and format for every device, in one list.")},
     {"plugins", NEEDS_TRANS("Scan once after installing plugins. Failed plugins are listed, not loaded.")},
     {"midi", NEEDS_TRANS("Learn, then move a control. Esc or Cancel stops learning.")},
     {"hotkeys", NEEDS_TRANS("Hotkeys work while a game has focus. Delete clears a key.")},
-    {"light", NEEDS_TRANS("Choose a MIDI output and a note per signal to light a controller's buttons.")},
 };
 }  // namespace
 
@@ -189,27 +187,50 @@ void ask(Component* owner, const String& question, const String& yes, std::funct
 // do): translated where they're shown, listed here so the translations check knows them.
 [[maybe_unused]] static const char* const kShownWords[] = {
     NEEDS_TRANS("source"), NEEDS_TRANS("channel"), NEEDS_TRANS("bus"), NEEDS_TRANS("output"), NEEDS_TRANS("playback"),
-    NEEDS_TRANS("recording"), NEEDS_TRANS("fader"), NEEDS_TRANS("pan"), NEEDS_TRANS("mute"), NEEDS_TRANS("bypass"),
-    NEEDS_TRANS("param"), NEEDS_TRANS("pad"), NEEDS_TRANS("sections"), NEEDS_TRANS("colour"), NEEDS_TRANS("strip order"), NEEDS_TRANS("switch"), NEEDS_TRANS("spacer"),
+    NEEDS_TRANS("recording"), NEEDS_TRANS("fader"), NEEDS_TRANS("pan"), NEEDS_TRANS("mix level"), NEEDS_TRANS("mute"), NEEDS_TRANS("bypass"),
+    NEEDS_TRANS("param"), NEEDS_TRANS("pad"), NEEDS_TRANS("plugins"), NEEDS_TRANS("colour"), NEEDS_TRANS("strip order"), NEEDS_TRANS("switch"), NEEDS_TRANS("spacer"),
     NEEDS_TRANS("routing"),
 };
 
 // ---------------------------------------------------------------- Look
 
-Look::Look() { applyColours(); }
+Look::Look()
+    : regular_(Typeface::createSystemTypefaceFor(FaiderAssets::BarlowSemiCondensedMedium_ttf, FaiderAssets::BarlowSemiCondensedMedium_ttfSize)),
+      bold_(Typeface::createSystemTypefaceFor(FaiderAssets::BarlowSemiCondensedSemiBold_ttf, FaiderAssets::BarlowSemiCondensedSemiBold_ttfSize)) {
+    applyColours();
+}
+
+Typeface::Ptr Look::getTypefaceForFont(const Font& font) {
+    if (font.getTypefaceName() != Font::getDefaultSansSerifFontName()) return LookAndFeel_V4::getTypefaceForFont(font);
+    return font.isBold() ? bold_ : regular_;
+}
+
+Font Look::getTextButtonFont(TextButton&, int height) { return Font(FontOptions(std::min(16.0f, static_cast<float>(height) * 0.62f), Font::bold)); }
+
+void Look::drawButtonBackground(Graphics& g, Button& b, const Colour& colour, bool over, bool down) {
+    const Colour c = colour.withMultipliedAlpha(b.isEnabled() ? 1.0f : 0.5f);
+    g.setColour(down ? c.contrasting(0.15f) : over ? c.contrasting(0.07f) : c);
+    g.fillRoundedRectangle(b.getLocalBounds().toFloat().reduced(0.5f), 4.0f);
+}
+
+int Look::getSliderThumbRadius(Slider& s) {
+    return s.isHorizontal() ? 6 : LookAndFeel_V4::getSliderThumbRadius(s);
+}
 
 void Look::applyColours() {
     setColour(ResizableWindow::backgroundColourId, colours::background);
     setColour(TextButton::buttonColourId, colours::raised);
     setColour(TextButton::buttonOnColourId, colours::accent);
     setColour(TextButton::textColourOffId, colours::text);
-    setColour(TextButton::textColourOnId, colours::background);
-    setColour(ComboBox::backgroundColourId, colours::raised);
+    setColour(TextButton::textColourOnId, colours::on(colours::accent));
+    setColour(ComboBox::backgroundColourId, colours::background);
+    setColour(ComboBox::arrowColourId, colours::text);
     setColour(ComboBox::textColourId, colours::text);
     setColour(ComboBox::outlineColourId, colours::line);
     setColour(PopupMenu::backgroundColourId, colours::panel);
     setColour(PopupMenu::textColourId, colours::text);
     setColour(PopupMenu::highlightedBackgroundColourId, colours::accent);
+    setColour(PopupMenu::highlightedTextColourId, colours::on(colours::accent));
     setColour(Label::textColourId, colours::text);
     setColour(Slider::textBoxTextColourId, colours::text);
     setColour(Slider::textBoxOutlineColourId, colours::line);
@@ -227,41 +248,27 @@ void Look::applyColours() {
 
 void Look::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float pos, float min, float max, Slider::SliderStyle style,
                             Slider& s) {
-    if (style != Slider::LinearVertical) return LookAndFeel_V4::drawLinearSlider(g, x, y, w, h, pos, min, max, style, s);
-    // A console fader: a slot and a flat cap.
-    const float cx = static_cast<float>(x) + static_cast<float>(w) * 0.5f;
-    g.setColour(colours::background);
-    g.fillRoundedRectangle(cx - 2.0f, static_cast<float>(y), 4.0f, static_cast<float>(h), 2.0f);
-    const Rectangle<float> cap(cx - 13.0f, pos - 7.0f, 26.0f, 14.0f);
-    g.setColour(colours::raised.brighter(0.3f));
-    g.fillRoundedRectangle(cap, 2.0f);
-    g.setColour(colours::accent);
-    g.fillRect(cap.withSizeKeepingCentre(22.0f, 2.0f));
-}
-
-void Look::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float start, float end, Slider& s) {
-    const auto area = Rectangle<int>(x, y, w, h).toFloat().reduced(2.0f);
-    const float radius = std::min(area.getWidth(), area.getHeight()) * 0.5f;
-    const auto centre = area.getCentre();
-    const float angle = start + pos * (end - start), middle = (start + end) * 0.5f;
-    // The ring.
-    Path ring;
-    ring.addCentredArc(centre.x, centre.y, radius - 2.0f, radius - 2.0f, 0.0f, start, end, true);
-    g.setColour(colours::background);
-    g.strokePath(ring, PathStrokeType(3.0f, PathStrokeType::curved, PathStrokeType::rounded));
-    // Lit from the middle to the value.
-    if (std::fabs(angle - middle) > 0.01f) {
-        Path lit;
-        lit.addCentredArc(centre.x, centre.y, radius - 2.0f, radius - 2.0f, 0.0f, std::min(middle, angle), std::max(middle, angle), true);
-        g.setColour(s.isEnabled() ? colours::accent : colours::dim);
-        g.strokePath(lit, PathStrokeType(3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+    const Colour cap = s.findColour(Slider::thumbColourId).withMultipliedAlpha(s.isEnabled() ? 1.0f : 0.35f);
+    const Colour slot = colours::background.darker(0.6f);
+    const auto area = Rectangle<int>(x, y, w, h).toFloat();
+    if (style == Slider::LinearHorizontal) {
+        g.setColour(slot);
+        g.fillRoundedRectangle(area.withSizeKeepingCentre(area.getWidth() + 8.0f, 4.0f), 2.0f);
+        g.setColour(cap);
+        g.fillRoundedRectangle(Rectangle<float>(10.0f, std::min(18.0f, area.getHeight())).withCentre({pos, area.getCentreY()}), 2.0f);
+        return;
     }
-    // The cap and its pointer.
-    g.setColour(s.isEnabled() ? colours::raised.brighter(0.3f) : colours::raised);
-    g.fillEllipse(area.withSizeKeepingCentre((radius - 5.0f) * 2.0f, (radius - 5.0f) * 2.0f));
-    const Point<float> tip = centre.getPointOnCircumference(radius - 6.0f, angle);
-    g.setColour(s.isEnabled() ? colours::text : colours::dim);
-    g.drawLine(centre.x, centre.y, tip.x, tip.y, 2.0f);
+    if (style != Slider::LinearVertical) return LookAndFeel_V4::drawLinearSlider(g, x, y, w, h, pos, min, max, style, s);
+    // A console fader: a slot, and a wide cap with a line across.
+    g.setColour(slot);
+    g.fillRoundedRectangle(area.withSizeKeepingCentre(5.0f, area.getHeight() + 12.0f), 2.0f);
+    const auto r = Rectangle<float>(std::min(40.0f, area.getWidth()), 22.0f).withCentre({area.getCentreX(), pos});
+    g.setColour(Colours::black.withAlpha(0.35f));
+    g.fillRoundedRectangle(r.translated(0.0f, 2.0f), 3.0f);
+    g.setColour(cap);
+    g.fillRoundedRectangle(r, 3.0f);
+    g.setColour(Colour(0xff17181a));
+    g.fillRect(r.withSizeKeepingCentre(r.getWidth(), 3.0f));
 }
 
 // ---------------------------------------------------------------- LedMeter
@@ -333,24 +340,24 @@ void StripMeter::paint(Graphics& g) {
     b.removeFromTop(3);
     auto readout = b.removeFromBottom(14);
     b.removeFromBottom(3);
-    auto bars = b.removeFromLeft(14);
-    b.removeFromLeft(3);
+    auto bars = b.removeFromLeft(21);
+    b.removeFromLeft(5);
     const auto scale = b;
     const int sides = stereo_ ? 2 : 1;
-    const int barWidth = stereo_ ? 6 : 14;
+    const int barWidth = stereo_ ? 9 : 21;
     const struct {
         float from, to;
         Colour colour;
     } zones[] = {{-60.0f, -18.0f, colours::good}, {-18.0f, -6.0f, colours::warn}, {-6.0f, 0.0f, colours::hot}};
     for (int i = 0; i < sides; ++i) {
-        const auto bar = bars.withX(bars.getX() + i * (barWidth + 2)).withWidth(barWidth).toFloat();
-        const auto light = lights.withX(bars.getX() + i * (barWidth + 2)).withWidth(barWidth).toFloat().reduced(0.0f, 1.0f);
+        const auto bar = bars.withX(bars.getX() + i * (barWidth + 3)).withWidth(barWidth).toFloat();
+        const auto light = lights.withX(bars.getX() + i * (barWidth + 3)).withWidth(barWidth).toFloat().reduced(0.0f, 1.0f);
         auto y = [&](float db) { return bar.getBottom() - position(db) * bar.getHeight(); };
         // The clip light, the track, then the bar in its zones' colours.
         g.setColour(clipped_[i] ? colours::hot : colours::hot.withAlpha(0.15f));
         g.fillRoundedRectangle(light, 2.0f);
-        g.setColour(Colour(0xff0e0f12));
-        g.fillRoundedRectangle(bar, 2.0f);
+        g.setColour(colours::background.darker(0.6f));
+        g.fillRect(bar);
         const float db = toDb(level_[i]);
         for (const auto& z : zones) {
             if (db <= z.from) break;
@@ -365,2095 +372,21 @@ void StripMeter::paint(Graphics& g) {
             g.fillRect(bar.getX(), y(holdDb_[i]) - 1.0f, bar.getWidth(), 2.0f);
         }
     }
-    // The scale: a mark and its number; L and R under a stereo pair.
+    // The scale.
     const auto barsF = bars.toFloat();
     auto y = [&](float db) { return barsF.getBottom() - position(db) * barsF.getHeight(); };
-    g.setFont(Font(FontOptions(9.0f)));
+    g.setFont(Font(FontOptions(12.0f)));
+    const float room = barsF.getHeight();
     for (const int mark : {0, -6, -12, -18, -24, -36, -48, -60}) {
+        if (room < 170.0f && (mark == -6 || mark == -18 || mark == -48)) continue;  // (a short meter: fewer marks)
         const float at = y(static_cast<float>(mark));
-        g.setColour(colours::line);
-        g.fillRect(static_cast<float>(scale.getX()) - 2.0f, at - 0.5f, 3.0f, 1.0f);
         g.setColour(colours::dim);
-        g.drawText(String(-mark), scale.withY(roundToInt(at) - 6).withHeight(12).withTrimmedLeft(3), Justification::centredLeft, false);
+        g.drawText(String(-mark), scale.withY(roundToInt(at) - 7).withHeight(14).withTrimmedLeft(3), Justification::centredLeft, false);
     }
     // The highest since a click: red at or over 0 dB.
-    g.setFont(Font(FontOptions(10.0f)));
+    g.setFont(Font(FontOptions(12.0f)));
     g.setColour(maxDb_ >= -0.05f ? colours::hot : colours::dim);
-    g.drawText(maxDb_ <= -119.0f ? String("-inf") : String(maxDb_, 1), readout, Justification::centred, false);
-}
-// ---------------------------------------------------------------- MixerView (the desk)
-namespace {
-constexpr int kLane = 64;          // above the strips: where the wires between them run
-constexpr int kSourceWidth = 150;  // a source's block
-constexpr int kSourceHeight = 46;
-constexpr int kGroupGap = 56;      // between sources, channels, buses and outputs
-constexpr int kTrack = 9;          // between the tracks the wires run along
-constexpr int kSpacer = 24;        // a spacer's gap after a strip
-constexpr int kMinStrip = 108;     // a strip: room for M S R, the meter and the fader's value
-constexpr int kMaxStrip = 150;     // (a longer name is shrunk to fit)
-constexpr int kDrawerWidth = 470;  // a strip's sections, slid out beside it
-
-// A jack: where a wire leaves (or arrives). Click an output jack to start a route.
-struct Jack : Component, SettableTooltipClient {
-    bool lit = false, output = true;
-    std::function<void()> onClick;
-    void paint(Graphics& g) override {
-        const auto r = getLocalBounds().toFloat().reduced(2.0f);
-        g.setColour(lit ? colours::accent : colours::background);
-        g.fillEllipse(r);
-        g.setColour(lit ? colours::accent.brighter(0.3f) : colours::line.brighter(0.4f));
-        g.drawEllipse(r, 1.5f);
-    }
-    void mouseUp(const MouseEvent& e) override {
-        if (e.mouseWasClicked() && !e.mods.isPopupMenu() && onClick) onClick();
-    }
-};
-}  // namespace
-
-// A small-format strip: its jacks and name, FX (its sections in a popout) with a dot per section
-// (lit: in), pan, meter and fader, an output's loudness, mute and record. Right-click: its menu;
-// drag it sideways: it moves among its kind.
-struct MixerView::Strip : Component, SettableTooltipClient, DragAndDropTarget, FileDragAndDropTarget {
-    // Something dropped on it: a section from the list, or plugin files from Explorer.
-    std::function<void(const std::string& modifierId)> onSection;
-    std::function<void(const StringArray& files)> onFiles;
-    bool hover = false;
-    bool isInterestedInDragSource(const SourceDetails& d) override { return d.description.toString().startsWith("section:"); }
-    void itemDragEnter(const SourceDetails&) override { setHover(true); }
-    void itemDragExit(const SourceDetails&) override { setHover(false); }
-    void itemDropped(const SourceDetails& d) override {
-        setHover(false);
-        if (onSection) onSection(d.description.toString().fromFirstOccurrenceOf("section:", false, false).toStdString());
-    }
-    bool isInterestedInFileDrag(const StringArray& files) override;
-    void fileDragEnter(const StringArray&, int, int) override { setHover(true); }
-    void fileDragExit(const StringArray&) override { setHover(false); }
-    void filesDropped(const StringArray& files, int, int) override {
-        setHover(false);
-        if (onFiles) onFiles(files);
-    }
-    void setHover(bool on) {
-        hover = on;
-        repaint();
-    }
-    void paintOverChildren(Graphics& g) override {
-        if (!hover) return;
-        g.setColour(colours::accent.withAlpha(0.12f));
-        g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1.0f), 3.0f);
-        g.setColour(colours::accent);
-        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1.0f), 3.0f, 2.0f);
-    }
-
-    uint32_t id = 0;
-    std::string kind;
-    Colour colour;
-    Jack in, out;
-    Label name;
-    TextButton fx{"FX"};
-    Slider pan{Slider::RotaryHorizontalVerticalDrag, Slider::NoTextBox};
-    StripMeter meter;
-    Slider fader{Slider::LinearVertical, Slider::TextBoxBelow};
-    Label loudness;
-    TextButton mute{"M"}, solo{"S"}, rec{"R"};
-    Label state;
-    int width = 96;  // fitted to its name (fitWidth)
-    // As wide as its name needs between its jacks, and never narrower than its M S R keys and its
-    // fader's value need; a long name stops at kMaxStrip (and is shrunk to fit).
-    void fitWidth() {
-        const int text = GlyphArrangement::getStringWidthInt(name.getFont(), name.getText());
-        width = std::clamp(text + 2 * 14 + 2 * 4 + 12, kMinStrip, kMaxStrip);
-    }              // Simple: what it's doing
-    bool simple = false;
-    std::vector<bool> sections;  // in (true) or out, in order
-    bool selected = false, dragging = false;
-    Rectangle<int> dots;
-    std::function<void()> onPick, onMenu;
-    std::function<void(int x)> onDrag, onDrop;  // x in the strip's parent
-
-    void paint(Graphics& g) override {
-        g.setColour(selected ? colours::raised.brighter(0.15f) : colours::panel);
-        g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1.0f), 3.0f);
-        if (dragging) {
-            g.setColour(colours::accent);
-            g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1.0f), 3.0f, 1.5f);
-        }
-        g.setColour(colour);
-        g.fillRect(getLocalBounds().reduced(1).removeFromTop(3));
-        // A dot per section, five to a row (two rows: the FX count says if there are more).
-        const float d = 7.0f;
-        for (size_t i = 0; i < sections.size() && i < 10 && !simple; ++i) {
-            const float x = static_cast<float>(dots.getX()) + static_cast<float>(i % 5) * (d + 3.0f);
-            const float y = static_cast<float>(dots.getY()) + static_cast<float>(i / 5) * (d + 3.0f);
-            g.setColour(sections[i] ? colours::good : colours::line);
-            g.fillEllipse(x, y, d, d);
-        }
-    }
-    void resized() override {
-        auto b = getLocalBounds().reduced(4);
-        b.removeFromTop(3);
-        auto top = b.removeFromTop(20);
-        in.setBounds(top.removeFromLeft(14).withSizeKeepingCentre(14, 14));
-        out.setBounds(top.removeFromRight(14).withSizeKeepingCentre(14, 14));
-        name.setBounds(top);
-        if (simple) {  // On/Off, what it's doing, the volume
-            b.removeFromTop(6);
-            mute.setBounds(b.removeFromTop(32).reduced(2, 0));
-            b.removeFromTop(4);
-            state.setBounds(b.removeFromTop(18));
-            b.removeFromTop(6);
-            meter.setBounds(b.removeFromLeft(StripMeter::kWidth));
-            fader.setBounds(b);
-            return;
-        }
-        fx.setBounds(b.removeFromTop(22).reduced(2, 0));
-        b.removeFromTop(4);
-        // Always room for two rows of dots, the pan and the loudness, so every strip's fader lines up.
-        dots = b.removeFromTop(20).withTrimmedLeft(std::max(0, (b.getWidth() - 50) / 2));
-        b.removeFromTop(2);
-        pan.setBounds(b.removeFromTop(30).withSizeKeepingCentre(30, 30));
-        b.removeFromTop(2);
-        auto buttons = b.removeFromBottom(22);
-        const int third = buttons.getWidth() / 3;
-        mute.setBounds(buttons.removeFromLeft(third).reduced(1, 0));
-        solo.setBounds(buttons.removeFromLeft(third).reduced(1, 0));
-        rec.setBounds(buttons.reduced(1, 0));
-        loudness.setBounds(b.removeFromBottom(16));
-        b.removeFromBottom(2);
-        meter.setBounds(b.removeFromLeft(StripMeter::kWidth));
-        fader.setBounds(b);
-    }
-    void mouseDown(const MouseEvent& e) override {
-        if (e.mods.isPopupMenu() && onMenu) onMenu();
-    }
-    void mouseDrag(const MouseEvent& e) override {
-        if (e.mods.isPopupMenu()) return;
-        if (!dragging && std::abs(e.getDistanceFromDragStartX()) > 8) {
-            dragging = true;
-            toFront(false);
-            repaint();
-        }
-        if (dragging && onDrag) onDrag(e.getEventRelativeTo(getParentComponent()).x);
-    }
-    void mouseUp(const MouseEvent& e) override {
-        if (dragging) {
-            dragging = false;
-            repaint();
-            if (onDrop) onDrop(e.getEventRelativeTo(getParentComponent()).x);
-            return;
-        }
-        if (e.mouseWasClicked() && !e.mods.isPopupMenu() && onPick) onPick();  // a click on the strip (its name, its top) picks it
-    }
-};
-
-// A source's block: where sound comes from (a device, an app, what a device plays, pads, tape).
-// Click it to start a route from it; a Pads or Tape source opens its controls from its button.
-struct MixerView::Source : Component, SettableTooltipClient {
-    uint32_t id = 0;
-    String device, state;  // state: Simple shows it in place of the device
-    // (SettableTooltipClient: its node number)
-    Colour colour;
-    bool armed = false, selected = false, dragging = false, simple = false, playing = false;
-    Label name;
-    Jack out;
-    TextButton open;
-    std::function<void()> onClick, onMenu;
-    std::function<void(int y)> onDrag, onDrop;  // y in the block's parent
-    void paint(Graphics& g) override {
-        const auto r = getLocalBounds().toFloat().reduced(1.0f);
-        g.setColour(armed ? colours::raised.brighter(0.25f) : selected ? colours::raised.brighter(0.12f) : colours::raised);
-        g.fillRoundedRectangle(r, 5.0f);
-        g.setColour(colour);
-        g.fillRoundedRectangle(r.withWidth(5.0f), 2.0f);
-        if (armed || dragging) {
-            g.setColour(colours::accent);
-            g.drawRoundedRectangle(r, 5.0f, armed ? 2.0f : 1.5f);
-        }
-        g.setColour(simple && playing ? colours::good : colours::dim);
-        g.setFont(Font(FontOptions(11.0f)));
-        g.drawText(simple ? state : device, getLocalBounds().reduced(12, 4).withTrimmedRight(open.isVisible() ? 60 : 16), Justification::bottomLeft, true);
-    }
-    void resized() override {
-        auto b = getLocalBounds().reduced(10, 4);
-        out.setBounds(b.removeFromRight(14).withSizeKeepingCentre(14, 14).translated(8, 0));
-        if (open.isVisible()) open.setBounds(b.removeFromRight(52).withSizeKeepingCentre(52, 22));
-        name.setBounds(b.removeFromTop(20));
-    }
-    void mouseDown(const MouseEvent& e) override {
-        if (e.mods.isPopupMenu() && onMenu) onMenu();
-    }
-    // Dragged up or down: it moves among the sources.
-    void mouseDrag(const MouseEvent& e) override {
-        if (e.mods.isPopupMenu()) return;
-        if (!dragging && std::abs(e.getDistanceFromDragStartY()) > 6) {
-            dragging = true;
-            toFront(false);
-            repaint();
-        }
-        if (dragging && onDrag) onDrag(e.getEventRelativeTo(getParentComponent()).y);
-    }
-    void mouseUp(const MouseEvent& e) override {
-        if (dragging) {
-            dragging = false;
-            repaint();
-            if (onDrop) onDrop(e.getEventRelativeTo(getParentComponent()).y);
-            return;
-        }
-        if (e.mouseWasClicked() && !e.mods.isPopupMenu() && onClick) onClick();
-    }
-};
-
-// What the viewport scrolls: the blocks and strips, the group titles, a hint.
-struct MixerView::Desk : Component {
-    MixerView& owner;
-    struct Group {
-        String title;
-        int x = 0, width = 0;
-    };
-    std::vector<Group> groups;
-    std::map<std::string, int> groupX;
-    explicit Desk(MixerView& o) : owner(o) {}
-    void paint(Graphics& g) override {
-        g.fillAll(colours::background);
-        g.setFont(Font(FontOptions(12.0f, Font::bold)));
-        for (const auto& grp : groups) {
-            g.setColour(colours::dim);
-            g.drawText(grp.title, grp.x, 6, std::max(grp.width, 120), 16, Justification::left);
-        }
-        g.setFont(Font(FontOptions(13.0f)));
-        if (owner.sources_.empty() && owner.strips_.empty()) {
-            g.setColour(colours::dim);
-            g.drawFittedText(TRANS("No strips"),
-                             getLocalBounds().reduced(40), Justification::centred, 3);
-        } else if (owner.armed_) {
-            g.setColour(colours::accent);
-            g.drawText(TRANS("Select a destination"), getLocalBounds().withHeight(22).withY(2).reduced(8, 0),
-                       Justification::centredRight);
-        }
-    }
-    void mouseDown(const MouseEvent& e) override {
-        if (e.mods.isPopupMenu() || !owner.armed_) return;
-        owner.armed_ = 0;  // a click on nothing: no route started
-        owner.rebuild();
-    }
-};
-
-// The routes, over everything (it takes no clicks): from each node's output to what it feeds.
-struct MixerView::Wires : Component {
-    MixerView& owner;
-    explicit Wires(MixerView& o) : owner(o) { setInterceptsMouseClicks(false, false); }
-    void paint(Graphics& g) override {
-        const Json graph = owner.model_.graph();
-        for (const Json& e : graph["edges"]) {
-            const uint32_t from = e["from"], to = e["to"];
-            if (!owner.view(from) || !owner.view(to)) continue;
-            const Path p = owner.wirePath(from, to);
-            const auto p1 = owner.inPoint(to);
-            const bool lit = owner.armed_ && (from == owner.armed_ || to == owner.armed_);
-            const bool picked = owner.model_.selected() && (from == owner.model_.selected() || to == owner.model_.selected());
-            Colour c = colours::forNode(owner.model_.node(from).value_or(Json::object()));
-            if (lit) c = colours::accent;
-            // Simple: lit while it carries sound, dim while it doesn't.
-            const float alpha = owner.simple_ ? (owner.carrying(from) ? 1.0f : 0.2f) : lit || picked ? 1.0f : 0.6f;
-            g.setColour(c.withAlpha(alpha));
-            if (e.value("key", false)) {
-                Path dashed;
-                const float dashes[] = {5.0f, 4.0f};
-                PathStrokeType(1.5f).createDashedStroke(dashed, p, dashes, 2);
-                g.fillPath(dashed);
-            } else {
-                g.strokePath(p, PathStrokeType(lit || picked ? 2.4f : 1.6f, PathStrokeType::curved, PathStrokeType::rounded));
-            }
-            g.fillEllipse(p1.x - 3.0f, p1.y - 3.0f, 6.0f, 6.0f);
-        }
-    }
-};
-
-namespace {
-// A plugin file's format by its name (an LV2 plugin is a folder ending .lv2).
-std::optional<hosts::Format> pluginFormat(const File& f) {
-    const String ext = f.getFileExtension().toLowerCase();
-    if (ext == ".vst3") return hosts::Format::Vst3;
-    if (ext == ".clap") return hosts::Format::Clap;
-    if (ext == ".lv2" && f.isDirectory()) return hosts::Format::Lv2;
-    return std::nullopt;
-}
-}  // namespace
-
-bool MixerView::Strip::isInterestedInFileDrag(const StringArray& files) {
-    for (const String& f : files)
-        if (pluginFormat(File(f))) return true;
-    return false;
-}
-
-// The Sections list: what can go on a strip, searchable; each row drags.
-struct MixerView::Palette : Component, ListBoxModel, FileDragAndDropTarget {
-    MixerView& owner;
-    Label title;
-    TextEditor search;
-    TextButton scan;
-    ListBox list;
-    struct Item {
-        std::string id;
-        String name, tag;
-    };
-    std::vector<Item> all, shown;
-    std::string signature;
-    bool hover = false;
-
-    explicit Palette(MixerView& o) : owner(o) {
-        title.setText(TRANS("SECTIONS"), dontSendNotification);
-        title.setFont(Font(FontOptions(12.0f, Font::bold)));
-        title.setColour(Label::textColourId, colours::dim);
-        search.setTextToShowWhenEmpty(TRANS("Search..."), colours::dim);
-        search.setColour(TextEditor::backgroundColourId, colours::raised);
-        search.setColour(TextEditor::textColourId, colours::text);
-        search.setColour(TextEditor::outlineColourId, colours::line);
-        search.onTextChange = [this] { filter(); };
-        scan.setButtonText(TRANS("Scan"));
-        scan.onClick = [this] {
-            if (owner.onScan) owner.onScan();
-        };
-        list.setModel(this);
-        list.setRowHeight(26);
-        list.setColour(ListBox::backgroundColourId, colours::panel);
-        for (Component* c : std::initializer_list<Component*>{&title, &search, &scan, &list}) addAndMakeVisible(c);
-    }
-    // Read again what's there to add (only rebuilt when it changed).
-    void refresh() {
-        const Json mods = owner.model_.modifiers();
-        std::string sig;
-        for (const Json& m : mods) sig += m["id"].get<std::string>() + ";";
-        if (sig == signature) return;
-        signature = sig;
-        all.clear();
-        for (const Json& m : mods) {
-            const String format = str(m, "format");
-            String tag = m.value("builtin", true) ? String() : format == "extension" ? String("EXT") : format.toUpperCase();
-            all.push_back({m["id"], TRANS(str(m, "name")), tag});
-        }
-        filter();
-    }
-    void filter() {
-        const String q = search.getText().trim();
-        shown.clear();
-        for (const auto& i : all)
-            if (q.isEmpty() || i.name.containsIgnoreCase(q) || i.tag.containsIgnoreCase(q) || String(i.id).containsIgnoreCase(q)) shown.push_back(i);
-        list.updateContent();
-        list.repaint();
-    }
-    int getNumRows() override { return static_cast<int>(shown.size()); }
-    void paintListBoxItem(int row, Graphics& g, int w, int h, bool selected) override {
-        if (row < 0 || static_cast<size_t>(row) >= shown.size()) return;
-        const auto& i = shown[static_cast<size_t>(row)];
-        if (selected) g.fillAll(colours::raised);
-        g.setColour(colours::good);
-        g.fillEllipse(8.0f, static_cast<float>(h) * 0.5f - 3.0f, 6.0f, 6.0f);  // (a grip: it drags)
-        g.setColour(colours::text);
-        g.setFont(Font(FontOptions(13.0f)));
-        g.drawText(i.name, 22, 0, w - 70, h, Justification::centredLeft, true);
-        g.setColour(colours::dim);
-        g.setFont(Font(FontOptions(11.0f)));
-        g.drawText(i.tag, w - 52, 0, 46, h, Justification::centredRight);
-    }
-    var getDragSourceDescription(const SparseSet<int>& rows) override {
-        if (rows.isEmpty() || static_cast<size_t>(rows[0]) >= shown.size()) return {};
-        return "section:" + String(shown[static_cast<size_t>(rows[0])].id);
-    }
-    bool isInterestedInFileDrag(const StringArray& files) override {
-        for (const String& f : files)
-            if (pluginFormat(File(f))) return true;
-        return false;
-    }
-    void fileDragEnter(const StringArray&, int, int) override {
-        hover = true;
-        repaint();
-    }
-    void fileDragExit(const StringArray&) override {
-        hover = false;
-        repaint();
-    }
-    void filesDropped(const StringArray& files, int, int) override {
-        hover = false;
-        repaint();
-        owner.addPluginFiles(0, files);
-    }
-    void paint(Graphics& g) override {
-        g.setColour(colours::panel);
-        g.fillRoundedRectangle(getLocalBounds().toFloat(), 4.0f);
-    }
-    void paintOverChildren(Graphics& g) override {
-        if (!hover) return;
-        g.setColour(colours::accent);
-        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1.0f), 4.0f, 2.0f);
-    }
-    void resized() override {
-        auto b = getLocalBounds().reduced(8);
-        title.setBounds(b.removeFromTop(18));
-        search.setBounds(b.removeFromTop(26));
-        b.removeFromTop(6);
-        scan.setBounds(b.removeFromBottom(28));
-        b.removeFromBottom(4);
-        list.setBounds(b);
-    }
-};
-
-// A dropped plugin file being scanned in its own process, off the message thread.
-struct MixerView::Scan {
-    uint32_t node = 0;
-    std::string path;
-    hosts::Format format = hosts::Format::Vst3;
-    std::vector<hosts::PluginInfo> found;
-    std::string error;
-    std::atomic<bool> done{false};
-    std::thread thread;
-    ~Scan() {
-        if (thread.joinable()) thread.join();
-    }
-};
-
-std::string MixerView::dropSection(uint32_t node, const std::string& modifierId) {
-    const auto n = model_.node(node);
-    if (!n || (*n)["kind"] == "source") {
-        model_.report(TRANS("No sections").toStdString());
-        return model_.lastError();
-    }
-    const std::string why = model_.addSection(node, modifierId);
-    if (why.empty()) model_.select(node);
-    return why;
-}
-
-void MixerView::addPluginFiles(uint32_t node, const StringArray& files) {
-    for (const String& f : files) {
-        const auto format = pluginFormat(File(f));
-        if (!format) continue;
-        auto s = std::make_unique<Scan>();
-        s->node = node;
-        s->path = f.toStdString();
-        s->format = *format;
-        Scan* raw = s.get();
-        const std::string tool = scanTool;
-        model_.note(TRANS("Adding %1...").replace("%1", File(f).getFileNameWithoutExtension()).toStdString());
-        s->thread = std::thread([raw, tool] {
-            raw->found = hosts::scanOutOfProcess(raw->format, raw->path, tool, raw->error);
-            raw->done = true;
-        });
-        scans_.push_back(std::move(s));
-    }
-}
-
-bool MixerView::scanning() const { return !scans_.empty(); }
-
-void MixerView::pollScans() {
-    for (auto it = scans_.begin(); it != scans_.end();) {
-        Scan& s = **it;
-        if (!s.done) {
-            ++it;
-            continue;
-        }
-        if (s.thread.joinable()) s.thread.join();
-        const String name = File(String::fromUTF8(s.path.c_str())).getFileNameWithoutExtension();
-        if (s.found.empty()) {
-            model_.report(TRANS("%1: not a plugin (%2)").replace("%1", name).replace("%2", String::fromUTF8(s.error.c_str())).toStdString());
-        } else {
-            for (const auto& p : s.found) model_.addPlugin(p);
-            const std::string first = std::string(hosts::toString(s.found[0].format)) + ":" + s.found[0].id;
-            if (s.node && s.found.size() == 1) {
-                dropSection(s.node, first);
-            } else if (s.found.size() > 1) {
-                model_.note(TRANS("%1: %2 plugins added")
-                                .replace("%1", name).replace("%2", String(static_cast<int>(s.found.size()))).toStdString());
-            } else {
-                model_.note(TRANS("%1 added").replace("%1", String::fromUTF8(s.found[0].name.c_str())).toStdString());
-            }
-        }
-        it = scans_.erase(it);
-    }
-}
-
-DragAndDropTarget* MixerView::dropTarget(uint32_t node) {
-    for (auto& s : strips_)
-        if (s->id == node) return s.get();
-    return nullptr;
-}
-
-FileDragAndDropTarget* MixerView::fileTarget(uint32_t node) {
-    if (node == 0) return palette_.get();
-    for (auto& s : strips_)
-        if (s->id == node) return s.get();
-    return nullptr;
-}
-
-TextEditor& MixerView::searchBox() { return palette_->search; }
-
-std::vector<std::string> MixerView::listedSections() const {
-    std::vector<std::string> out;
-    for (const auto& i : palette_->shown) out.push_back(i.id);
-    return out;
-}
-
-// MIDI map mode: over the desk, every fader, pan and mute outlined (amber with its control's name
-// when it has one); click one, move a control, and it's mapped. Click it again or Esc: cancelled;
-// right-click: Learn or Clear; Esc with nothing being learnt (or Ctrl+L): done.
-struct MixerView::MapOverlay : Component, private Timer {
-    explicit MapOverlay(MixerView& view) : view_(view) {
-        setWantsKeyboardFocus(true);
-        startTimerHz(10);
-        read();
-    }
-    struct Target {
-        Json target;  // {action, node}
-        Rectangle<int> area;
-        String bound;  // its control ("CC 7"), if it has one
-        int mapping = -1;
-    };
-    std::vector<Target> targets() const {
-        std::vector<Target> out;
-        for (uint32_t node : view_.stripOrder())
-            for (const char* action : {"fader", "pan", "mute"}) {
-                Component* c = std::string(action) == "fader" ? static_cast<Component*>(view_.fader(node))
-                               : std::string(action) == "pan" ? static_cast<Component*>(view_.pan(node))
-                                                               : static_cast<Component*>(view_.mute(node));
-                if (c == nullptr || !c->isVisible() || c->getWidth() <= 0) continue;
-                const auto area = getLocalArea(c, c->getLocalBounds()).getIntersection(getLocalBounds().withTrimmedBottom(kBar));
-                if (area.isEmpty()) continue;
-                Target t{Json{{"action", action}, {"node", node}}, area, {}, -1};
-                for (size_t i = 0; i < mappings_.size(); ++i)
-                    if (mappings_[i].value("target", Json()) == t.target) {
-                        const Json s = mappings_[i].value("source", Json::object());
-                        t.bound = (s.value("kind", "cc") == "note" ? TRANS("Note") : String("CC")) + " " + String(s.value("number", 0));
-                        t.mapping = static_cast<int>(i);
-                    }
-                out.push_back(std::move(t));
-            }
-        return out;
-    }
-    const Target* at(Point<int> p, const std::vector<Target>& list) const {
-        for (const auto& t : list)
-            if (t.area.expanded(2).contains(p)) return &t;
-        return nullptr;
-    }
-    // A target clicked: learnt (again: cancelled); right-click: its menu.
-    void pick(const Json& target, bool menu) {
-        auto& model = view_.model_;
-        if (!menu) {
-            if (learning_ == target) model.run(Json{{"cmd", "midiCancelLearn"}});
-            else model.run(Json{{"cmd", "midiLearn"}, {"target", target}});
-            read();
-            return;
-        }
-        int mapping = -1;
-        for (size_t i = 0; i < mappings_.size(); ++i)
-            if (mappings_[i]["target"] == target) mapping = static_cast<int>(i);
-        PopupMenu m;
-        m.addItem(1, TRANS("Learn"));
-        m.addItem(2, TRANS("Clear"), mapping >= 0);
-        m.showMenuAsync(PopupMenu::Options(), [self = SafePointer<MapOverlay>(this), target, mapping](int r) {
-            if (!self) return;
-            if (r == 1) self->view_.model_.run(Json{{"cmd", "midiLearn"}, {"target", target}});
-            if (r == 2) self->view_.model_.run(Json{{"cmd", "midiUnmap"}, {"index", mapping}});
-            self->read();
-        });
-    }
-    void mouseDown(const MouseEvent& e) override {
-        const auto list = targets();
-        if (const Target* t = at(e.getPosition(), list)) pick(t->target, e.mods.isPopupMenu());
-    }
-    void mouseWheelMove(const MouseEvent& e, const MouseWheelDetails& w) override {
-        // The desk scrolls under it; no control turns.
-        view_.viewport_.mouseWheelMove(e.getEventRelativeTo(&view_.viewport_), w);
-    }
-    bool keyPressed(const KeyPress& key) override {
-        if (key != KeyPress::escapeKey) return false;
-        if (!learning_.is_null()) {
-            view_.model_.run(Json{{"cmd", "midiCancelLearn"}});
-            read();
-        } else {
-            view_.setMapping(false);
-        }
-        return true;
-    }
-    void read() {
-        const Json reply = view_.model_.controller().handle(Json{{"cmd", "midiMappings"}});
-        mappings_ = reply.value("mappings", Json::array());
-        learning_ = reply.value("learning", false) ? reply.value("learningTarget", Json()) : Json();
-        repaint();
-    }
-    void timerCallback() override {
-        pulse_ = (pulse_ + 1) % 10;
-        read();
-        if (isShowing() && !hasKeyboardFocus(true) && Component::getCurrentlyFocusedComponent() == nullptr) grabKeyboardFocus();
-    }
-    void paint(Graphics& g) override {
-        g.fillAll(Colours::black.withAlpha(0.45f));
-        g.setFont(FontOptions(12.0f));
-        for (const auto& t : targets()) {
-            const bool learning = t.target == learning_;
-            const auto r = t.area.toFloat().reduced(0.5f);
-            const Colour c = learning ? colours::good : t.mapping >= 0 ? colours::accent : Colour(0xff4ac6e8);
-            if (learning) {
-                g.setColour(c.withAlpha(0.2f + 0.04f * static_cast<float>(pulse_)));
-                g.fillRoundedRectangle(r, 3.0f);
-            }
-            g.setColour(c);
-            g.drawRoundedRectangle(r, 3.0f, 1.5f);
-            const String tag = learning ? TRANS("Move a control") : t.bound;
-            if (tag.isNotEmpty()) {
-                const auto box = t.area.withHeight(16).withY(t.area.getY() - 16).withSizeKeepingCentre(
-                    std::max(t.area.getWidth(), GlyphArrangement::getStringWidthInt(g.getCurrentFont(), tag) + 8), 16);
-                g.setColour(c);
-                g.fillRoundedRectangle(box.toFloat(), 2.0f);
-                g.setColour(Colours::black);
-                g.drawText(tag, box, Justification::centred, false);
-            }
-        }
-        auto bar = getLocalBounds().removeFromBottom(kBar);
-        g.setColour(colours::panel);
-        g.fillRect(bar);
-        g.setColour(colours::text);
-        g.setFont(FontOptions(14.0f));
-        const String text = !learning_.is_null() ? TRANS("MIDI map: move a control. Esc: cancel")
-                                                 : TRANS("MIDI map: click a control. Right-click: clear. Esc: done");
-        g.drawText(text, bar.reduced(10, 0), Justification::centredLeft, true);
-    }
-    static constexpr int kBar = 30;
-    MixerView& view_;
-    Json mappings_ = Json::array(), learning_;
-    int pulse_ = 0;
-};
-
-MixerView::MixerView(Model& model)
-    : model_(model), desk_(std::make_unique<Desk>(*this)), wires_(std::make_unique<Wires>(*this)) {
-    model_.addChangeListener(this);
-    save_.setButtonText(TRANS("Save scene..."));
-    recall_.setButtonText(TRANS("Recall"));
-    undo_.setButtonText(TRANS("Undo"));
-    redo_.setButtonText(TRANS("Redo"));
-    tools_.setButtonText(TRANS("Tools"));
-    addSource_.setButtonText(TRANS("+ Source"));
-    addChannel_.setButtonText(TRANS("+ Channel"));
-    addBus_.setButtonText(TRANS("+ Bus"));
-    addOutput_.setButtonText(TRANS("+ Output"));
-    scene_.setTextWhenNothingSelected(TRANS("Scene..."));
-    glide_.addItemList({TRANS("At once"), TRANS("Glide 1 s"), TRANS("Glide 3 s"), TRANS("Glide 5 s")}, 1);
-    glide_.setSelectedId(1, dontSendNotification);
-    recall_.addMouseListener(this, false);
-    scene_.addMouseListener(this, false);
-    recall_.onClick = [this] {
-        if (scene_.getSelectedId() <= 0) return model_.report(TRANS("choose a scene").toStdString());
-        static const double seconds[] = {0.0, 1.0, 3.0, 5.0};
-        model_.run(Json{{"cmd", "sceneRecall"}, {"name", scene_.getText().toStdString()},
-                        {"glide", seconds[std::max(0, glide_.getSelectedItemIndex())]}});
-    };
-    save_.onClick = [this] {
-        auto* w = new AlertWindow(TRANS("Save scene"), String(),
-                                  MessageBoxIconType::NoIcon);
-        w->addTextEditor("name", TRANS("Scene") + " " + String(scene_.getNumItems() + 1));
-        w->addButton(TRANS("Save"), 1);
-        w->addButton(TRANS("Cancel"), 0);
-        w->enterModalState(true, ModalCallbackFunction::create([this, w](int ok) {
-            if (ok) saveScene(w->getTextEditorContents("name").toStdString());
-        }), true);
-    };
-    undo_.onClick = [this] { model_.undo(); };
-    redo_.onClick = [this] { model_.redo(); };
-    addSource_.onClick = [this] { showAddMenu("source"); };
-    addChannel_.onClick = [this] { showAddMenu("channel"); };
-    addBus_.onClick = [this] { showAddMenu("bus"); };
-    addOutput_.onClick = [this] { showAddMenu("output"); };
-    tools_.onClick = [this] {
-        PopupMenu menu;
-        menu.addItem(4, TRANS("Settings..."));
-        menu.addSeparator();
-        menu.addItem(5, TRANS("Audio"));
-        menu.addItem(1, TRANS("Devices"));
-        menu.addItem(2, TRANS("Plugins"));
-        menu.addItem(3, TRANS("MIDI"));
-        menu.addItem(6, TRANS("Hotkeys"));
-        menu.addSeparator();
-        menu.addItem(12, TRANS("Manual"));
-        PopupMenu::Item find(TRANS("Find"));  // (the palette)
-        find.itemID = 14;
-        find.shortcutKeyDescription = "Ctrl+K";
-        menu.addItem(find);
-        menu.addSeparator();
-        menu.addItem(7, TRANS("Mini mixer"));
-        menu.addItem(8, TRANS("Overlay"));
-        menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tools_), [this](int r) {
-            static const char* names[] = {"", "devices", "plugins", "midi", "settings", "audio", "hotkeys", "mini", "overlay", "", "", "", "manual", "", "find"};
-            if (r > 0 && r < 15 && onTool) onTool(names[r]);
-        });
-    };
-    simpleKey_.setButtonText(TRANS("Simple"));
-    proKey_.setButtonText(TRANS("Pro"));
-    for (TextButton* k : {&simpleKey_, &proKey_}) {  // (lit by setSimple: exactly one)
-        k->setColour(TextButton::buttonOnColourId, colours::accent);
-        k->setColour(TextButton::textColourOnId, colours::background);
-    }
-    simpleKey_.setConnectedEdges(Button::ConnectedOnRight);
-    proKey_.setConnectedEdges(Button::ConnectedOnLeft);
-    simple_ = settings::get("mode") == "simple";
-    simpleKey_.setToggleState(simple_, dontSendNotification);
-    proKey_.setToggleState(!simple_, dontSendNotification);
-    simpleKey_.onClick = [this] { setSimple(true); };
-    proKey_.onClick = [this] { setSimple(false); };
-    for (Component* c : std::initializer_list<Component*>{&simpleKey_, &proKey_, &undo_, &redo_, &addSource_, &addChannel_, &addBus_, &addOutput_,
-                                                          &scene_, &glide_, &save_, &recall_, &tools_})
-        addAndMakeVisible(c);
-    viewport_.setViewedComponent(desk_.get(), false);
-    viewport_.setScrollBarsShown(false, true);
-    addAndMakeVisible(viewport_);
-    palette_ = std::make_unique<Palette>(*this);
-    addAndMakeVisible(*palette_);
-    palette_->refresh();
-    refreshScenes();
-    rebuild();
-    startTimerHz(30);
-}
-
-void MixerView::updateHistory() {
-    const std::string u = model_.nextUndo(), r = model_.nextRedo();
-    undo_.setEnabled(!u.empty());
-    redo_.setEnabled(!r.empty());
-    undo_.setTooltip(u.empty() ? String() : TRANS("Undo") + ": " + TRANS(String::fromUTF8(u.c_str())));
-    redo_.setTooltip(r.empty() ? String() : TRANS("Redo") + ": " + TRANS(String::fromUTF8(r.c_str())));
-}
-
-std::vector<uint32_t> MixerView::stripOrder() const {
-    std::vector<uint32_t> out;
-    for (auto& s : strips_) out.push_back(s->id);
-    return out;
-}
-
-std::vector<uint32_t> MixerView::sourceOrder() const {
-    std::vector<uint32_t> out;
-    for (auto& b : sources_) out.push_back(b->id);
-    return out;
-}
-
-void MixerView::moveStrip(uint32_t node, int index) {
-    const auto n = model_.node(node);
-    if (!n) return;
-    const std::string kind = (*n)["kind"];
-    auto ofKind = [&](const std::string& k) {
-        std::vector<uint32_t> ids;
-        if (k == "source") ids = sourceOrder();
-        else
-            for (auto& s : strips_)
-                if (s->kind == k) ids.push_back(s->id);
-        return ids;
-    };
-    std::vector<uint32_t> same = ofKind(kind);
-    std::erase(same, node);
-    index = std::clamp(index, 0, static_cast<int>(same.size()));
-    same.insert(same.begin() + index, node);
-    if (same == ofKind(kind)) return;
-    // The whole order: each kind in turn, this kind's as moved.
-    std::vector<uint32_t> order;
-    for (const char* k : {"source", "channel", "bus", "output"}) {
-        const auto ids = kind == k ? same : ofKind(k);
-        order.insert(order.end(), ids.begin(), ids.end());
-    }
-    model_.setOrder(order);
-}
-
-int MixerView::trackOf(uint32_t from, uint32_t to) const {
-    auto it = tracks_.find({from, to});
-    return it == tracks_.end() ? -1 : it->second;
-}
-
-// A route's wire, squared off: up from the output jack (a source's: out to its own riser first)
-// to its track, along it, and down into the input jack, corners rounded.
-Path MixerView::wirePath(uint32_t from, uint32_t to) const {
-    const Point<float> p0 = outPoint(from), p1 = inPoint(to);
-    const float y = static_cast<float>(stripTop_ - 12 - std::max(0, trackOf(from, to)) * kTrack);
-    Path p;
-    p.startNewSubPath(p0);
-    if (auto r = risers_.find(from); r != risers_.end()) {
-        const float x = static_cast<float>(r->second);
-        p.lineTo(x, p0.y);
-        p.lineTo(x, y);
-    } else {
-        p.lineTo(p0.x, y);
-    }
-    p.lineTo(p1.x, y);
-    p.lineTo(p1);
-    return p.createPathWithRoundedCorners(6.0f);
-}
-
-std::string MixerView::click(uint32_t node) {
-    if (!model_.node(node)) return "no such node";
-    if (simple_) {  // (no routing in Simple: a click picks)
-        armed_ = 0;
-        model_.select(node);
-        return {};
-    }
-    if (armed_ == 0 || armed_ == node) {
-        armed_ = armed_ == node ? 0 : node;
-        model_.select(node);
-        rebuild();
-        return {};
-    }
-    const uint32_t from = armed_;
-    armed_ = 0;
-    const std::string why = model_.toggleRoute(from, node);
-    rebuild();
-    return why;
-}
-
-void MixerView::showStripMenu(uint32_t node) {
-    const auto n = model_.node(node);
-    if (!n) return;
-    const std::string kind = (*n)["kind"];
-    PopupMenu menu, colours, keys;
-    menu.addItem(1, TRANS("Rename..."));
-    int item = 100;
-    const std::string chosen = n->value("colour", std::string());
-    colours.addItem(item++, TRANS("Default"), true, chosen.empty());
-    for (const auto& [name, hex] : colours::palette())
-        colours.addColouredItem(item++, TRANS(name), Colour::fromString("ff" + String(hex + 1)), true, chosen == hex);
-    menu.addSubMenu(TRANS("Colour"), colours);
-    std::vector<uint32_t> keyIds, duckKeys;
-    if (kind != "source") {
-        std::vector<uint32_t> same;
-        for (auto& s : strips_)
-            if (s->kind == kind) same.push_back(s->id);
-        const auto at = static_cast<int>(std::find(same.begin(), same.end(), node) - same.begin());
-        menu.addItem(2, TRANS("Move left"), at > 0);
-        menu.addItem(3, TRANS("Move right"), at + 1 < static_cast<int>(same.size()));
-        // A sidechain key: any other node's sound into this one's detectors (an output's: what the
-        // speakers play, for Echo cancel).
-        const auto key = model_.keyOf(node);
-        for (const Json& other : model_.graph()["nodes"])
-            if (other["id"].get<uint32_t>() != node) {
-                keyIds.push_back(other["id"]);
-                keys.addItem(1000 + static_cast<int>(keyIds.size()) - 1, str(other, "name"), true, key && *key == keyIds.back());
-            }
-        menu.addSubMenu(TRANS("Sidechain"), keys, !keyIds.empty());
-        menu.addItem(5, TRANS("Clear sidechain"), key.has_value());
-        {  // A combinator: one more path.
-            const Json combinators = model_.controller().handle(Json{{"cmd", "combinators"}}).value("combinators", Json::array());
-            if (std::any_of(combinators.begin(), combinators.end(), [&](const Json& k) { return k["node"].get<uint32_t>() == node; }))
-                menu.addItem(11, TRANS("Add path"));
-        }
-        // Ducking: this strip down while another sounds, and by how much.
-        PopupMenu duckUnder, duckBy;
-        const Json ducks = model_.controller().handle(Json{{"cmd", "ducks"}}).value("ducks", Json::array());
-        float duckDb = 0.0f;
-        for (const Json& d : ducks)
-            if (d["target"].get<uint32_t>() == node) duckDb = d["db"].get<float>();
-        for (const Json& other : model_.graph()["nodes"])
-            if (other["id"].get<uint32_t>() != node && other["kind"] != "output") {
-                duckKeys.push_back(other["id"]);
-                const bool on = std::any_of(ducks.begin(), ducks.end(), [&](const Json& d) {
-                    return d["target"].get<uint32_t>() == node && d["key"].get<uint32_t>() == duckKeys.back();
-                });
-                duckUnder.addItem(2000 + static_cast<int>(duckKeys.size()) - 1, str(other, "name"), true, on);
-            }
-        for (int a = 0; a < 4; ++a) duckBy.addItem(3000 + a, String(-6 * (a + 1)) + " dB", duckDb < 0.0f, duckDb == -6.0f * static_cast<float>(a + 1));
-        menu.addSubMenu(TRANS("Duck under"), duckUnder, !duckKeys.empty());
-        menu.addSubMenu(TRANS("Duck by"), duckBy, duckDb < 0.0f);
-        if (kind == "output") menu.addItem(4, TRANS("Reset loudness"));
-        if (kind == "output") menu.addItem(12, TRANS("Mix-minus and stems..."));
-        if (kind == "output") menu.addItem(13, TRANS("Headphone EQ..."));
-        {  // Instant replay: the last while of this strip kept, saved on request.
-            const Json replay = model_.controller().handle(Json{{"cmd", "replay"}});
-            const bool here = replay.value("armed", false) && replay.value("node", 0u) == node;
-            const double keeps = here ? replay.value("seconds", 0.0) : 0.0;
-            PopupMenu instant;
-            instant.addItem(4000, TRANS("Off"), true, !here);
-            const std::pair<int, String> lengths[] = {{30, "30 s"}, {60, "1 min"}, {120, "2 min"}, {300, "5 min"}};
-            for (const auto& [sec, label] : lengths) instant.addItem(4000 + sec, label, true, here && keeps == sec);
-            instant.addSeparator();
-            instant.addItem(4999, TRANS("Save instant replay"), here);
-            menu.addSubMenu(TRANS("Instant replay"), instant);
-        }
-        menu.addItem(8, TRANS("In mini mixer"), true, MiniMixer::isChosen(node));
-        menu.addItem(9, n->value("active", true) ? TRANS("Switch off") : TRANS("Switch on"));
-        menu.addItem(10, TRANS("Space after"), true, n->value("spacer", false));
-    } else if (n->value("device", "") == "pads" || n->value("device", "") == "tape") {
-        menu.addItem(6, TRANS("Open..."));
-    }
-    menu.addSeparator();
-    menu.addItem(7, TRANS("Remove"));
-    menu.showMenuAsync(PopupMenu::Options(), [this, node, keyIds, duckKeys](int r) {
-        if (r == 1) {
-            const auto now = model_.node(node);
-            auto* w = new AlertWindow(TRANS("Rename"), {}, MessageBoxIconType::NoIcon);
-            w->addTextEditor("name", now ? str(*now, "name") : String());
-            w->addButton(TRANS("Rename"), 1);
-            w->addButton(TRANS("Cancel"), 0);
-            w->enterModalState(true, ModalCallbackFunction::create([this, w, node](int ok) {
-                const std::string name = w->getTextEditorContents("name").trim().toStdString();
-                if (ok && !name.empty()) model_.rename(node, name);
-            }), true);
-        } else if (r == 2 || r == 3) {
-            std::vector<uint32_t> same;
-            const auto now = model_.node(node);
-            for (auto& s : strips_)
-                if (now && s->kind == (*now)["kind"].get<std::string>()) same.push_back(s->id);
-            const auto at = static_cast<int>(std::find(same.begin(), same.end(), node) - same.begin());
-            moveStrip(node, at + (r == 2 ? -1 : 1));
-        } else if (r == 4) {
-            model_.run(Json{{"cmd", "loudnessReset"}, {"node", node}});
-        } else if (r == 5) {
-            model_.clearKey(node);
-        } else if (r == 4999) {
-            model_.run(Json{{"cmd", "replaySave"}});
-        } else if (r == 4000) {
-            model_.run(Json{{"cmd", "replayDisarm"}});
-        } else if (r > 4000 && r < 4999) {
-            model_.run(Json{{"cmd", "replayArm"}, {"node", node}, {"seconds", r - 4000}});
-        } else if (r == 11) {
-            model_.run(Json{{"cmd", "combinatorPath"}, {"node", node}});
-        } else if (r == 12) {
-            if (onTool) onTool("mixminus:" + String(node));
-        } else if (r == 13) {  // AutoEq's ParametricEQ.txt for these headphones
-            chooser_ = std::make_unique<FileChooser>(TRANS("Headphone EQ"), File(), "*.txt");
-            chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, node](const FileChooser& fc) {
-                const File f = fc.getResult();
-                if (!f.existsAsFile()) return;
-                const std::string error = model_.run(Json{{"cmd", "headphoneEq"}, {"node", node}, {"text", f.loadFileAsString().toStdString()}});
-                if (!error.empty()) AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, TRANS("Headphone EQ"), String::fromUTF8(error.c_str()));
-            });
-        } else if (r == 6) {
-            openPlayer(node);
-        } else if (r == 9) {
-            const auto now = model_.node(node);
-            model_.run(Json{{"cmd", "setActive"}, {"node", node}, {"active", now && !now->value("active", true)}});
-        } else if (r == 10) {
-            const auto now = model_.node(node);
-            model_.run(Json{{"cmd", "setSpacer"}, {"node", node}, {"spacer", !(now && now->value("spacer", false))}});
-        } else if (r == 8) {
-            MiniMixer::choose(node, !MiniMixer::isChosen(node));
-            model_.sync();
-        } else if (r == 7) {
-            if (armed_ == node) armed_ = 0;
-            model_.removeNode(node);
-        } else if (r == 100) {
-            model_.setColour(node, "");
-        } else if (r > 100 && r <= 100 + static_cast<int>(colours::palette().size())) {
-            model_.setColour(node, colours::palette()[static_cast<size_t>(r - 101)].second);
-        } else if (r >= 1000 && r < 2000 && static_cast<size_t>(r - 1000) < keyIds.size()) {
-            model_.setKey(keyIds[static_cast<size_t>(r - 1000)], node);
-        } else if (r >= 2000 && r < 3000 && static_cast<size_t>(r - 2000) < duckKeys.size()) {
-            toggleDuck(duckKeys[static_cast<size_t>(r - 2000)], node);
-        } else if (r >= 3000 && r < 3004) {
-            setDuckDepth(node, -6.0f * static_cast<float>(r - 2999));
-        }
-    });
-}
-
-void MixerView::toggleDuck(uint32_t key, uint32_t target) {
-    const Json ducks = model_.controller().handle(Json{{"cmd", "ducks"}}).value("ducks", Json::array());
-    float db = -12.0f;  // (as deep as its other ducks, if it has any)
-    for (size_t i = 0; i < ducks.size(); ++i) {
-        if (ducks[i]["target"].get<uint32_t>() != target) continue;
-        if (ducks[i]["key"].get<uint32_t>() == key) {
-            model_.run(Json{{"cmd", "duckRemove"}, {"index", i}});
-            return;
-        }
-        db = ducks[i]["db"].get<float>();
-    }
-    model_.run(Json{{"cmd", "duckAdd"}, {"duck", {{"key", key}, {"target", target}, {"db", db}}}});
-}
-
-void MixerView::setDuckDepth(uint32_t target, float db) {
-    const Json ducks = model_.controller().handle(Json{{"cmd", "ducks"}}).value("ducks", Json::array());
-    for (size_t i = ducks.size(); i-- > 0;)  // (this strip's ducks again, as deep as asked)
-        if (ducks[i]["target"].get<uint32_t>() == target) {
-            Json d = ducks[i];
-            d["db"] = db;
-            model_.run(Json{{"cmd", "duckRemove"}, {"index", i}});
-            model_.run(Json{{"cmd", "duckAdd"}, {"duck", d}});
-        }
-}
-
-void MixerView::showAddMenu(const std::string& kind) {
-    PopupMenu menu;
-    struct Choice {
-        String label;       // what the menu says
-        std::string name;   // the new node's name
-        std::string device;
-        uint32_t channels = 2;
-        bool app = false;  // (in the apps submenu)
-    };
-    std::vector<Choice> choices;
-    auto device = [](const Json& d) { return d["name"].get<std::string>(); };
-    if (kind == "source") {
-        choices.push_back({TRANS("Microphone"), TRANS("Microphone").toStdString(), "default"});
-        choices.push_back({TRANS("Pads"), TRANS("Pads").toStdString(), "pads"});
-        choices.push_back({TRANS("Tape"), TRANS("Tape").toStdString(), "tape"});
-        for (const Json& d : model_.devices())
-            if (d.value("present", false)) {
-                if (d["flow"] == "recording") choices.push_back({String::fromUTF8(device(d).c_str()), device(d), d["id"]});
-                else {
-                    const String what = String::fromUTF8(device(d).c_str());
-                    choices.push_back({what, what.toStdString(), "loopback:" + d["id"].get<std::string>()});
-                }
-            }
-        // The apps using audio now, by name; or one typed (an app that isn't running yet).
-        for (const auto& [name, exe] : appChoices()) {
-            const String label = String::fromUTF8(name.c_str()) + "   (" + String::fromUTF8(exe.c_str()) + ")";
-            choices.push_back({label, name, "app:" + exe, 2, true});
-        }
-        choices.push_back({TRANS("Other..."), "", "app:", 2, true});
-    } else if (kind == "output") {
-        choices.push_back({TRANS("Master"), TRANS("Master").toStdString(), "master"});
-        for (const Json& d : model_.devices())
-            if (d.value("present", false) && d["flow"] == "playback") choices.push_back({String::fromUTF8(device(d).c_str()), device(d), d["id"]});
-    } else {
-        const String n = (kind == "channel" ? TRANS("Channel %1") : TRANS("Bus %1")).replace("%1", String(static_cast<int>(model_.nodes(kind).size()) + 1));
-        choices.push_back({kind == "channel" ? TRANS("Stereo channel") : TRANS("Stereo bus"), n.toStdString(), "", 2});
-        choices.push_back({kind == "channel" ? TRANS("Mono channel") : TRANS("Mono bus"), n.toStdString(), "", 1});
-        if (kind == "bus")  // (parallel paths, each with its own sections, summed)
-            choices.push_back({TRANS("Combinator"), TRANS("Combinator").toStdString(), "combinator", 2});
-    }
-    PopupMenu apps;
-    for (size_t i = 0; i < choices.size(); ++i) {
-        if (!choices[i].app) {
-            menu.addItem(static_cast<int>(i) + 1, choices[i].label);
-            continue;
-        }
-        if (choices[i].device == "app:") {
-            if (apps.getNumItems() == 0) apps.addItem(-1, TRANS("No apps playing audio"), false);
-            apps.addSeparator();
-        }
-        apps.addItem(static_cast<int>(i) + 1, choices[i].label);
-    }
-    if (kind == "source") menu.addSubMenu(TRANS("An app"), apps);
-    Component* button = kind == "source" ? &addSource_ : kind == "channel" ? &addChannel_ : kind == "bus" ? static_cast<Component*>(&addBus_) : &addOutput_;
-    menu.showMenuAsync(PopupMenu::Options().withTargetComponent(button), [this, kind, choices](int r) {
-        if (r <= 0) return;
-        const Choice& c = choices[static_cast<size_t>(r - 1)];
-        if (c.device == "app:") {
-            auto* w = new AlertWindow(TRANS("App"), TRANS("Program name"), MessageBoxIconType::NoIcon);
-            w->addTextEditor("exe", "Spotify.exe");
-            w->addButton(TRANS("Add"), 1);
-            w->addButton(TRANS("Cancel"), 0);
-            w->enterModalState(true, ModalCallbackFunction::create([this, w](int ok) {
-                const std::string exe = w->getTextEditorContents("exe").toStdString();
-                if (ok && !exe.empty()) model_.addNode("source", exe, 2, "app:" + exe);
-            }), true);
-            return;
-        }
-        if (c.device == "combinator") {
-            model_.run(Json{{"cmd", "combinatorAdd"}, {"name", c.name}, {"paths", 2}});
-            return;
-        }
-        model_.addNode(kind, c.name, c.channels, c.device);
-    });
-}
-
-std::vector<std::pair<std::string, std::string>> MixerView::appChoices() {
-    std::vector<std::pair<std::string, std::string>> out;
-    for (const Json& a : model_.controller().handle(Json{{"cmd", "apps"}}).value("apps", Json::array()))
-        out.push_back({a.value("name", a.value("exe", "")), a.value("exe", "")});
-    return out;
-}
-
-void MixerView::saveScene(const std::string& name) {
-    if (model_.run(Json{{"cmd", "sceneSave"}, {"name", name}}).empty()) {
-        refreshScenes();
-        for (int i = 0; i < scene_.getNumItems(); ++i)
-            if (scene_.getItemText(i) == String::fromUTF8(name.c_str())) scene_.setSelectedItemIndex(i, dontSendNotification);
-    }
-}
-
-void MixerView::deleteScene(const std::string& name) {
-    ask(this, TRANS("Delete scene %1?").replace("%1", String::fromUTF8(name.c_str())), TRANS("Delete scene"), [self = SafePointer<MixerView>(this), name] {
-        if (!self) return;
-        self->model_.run(Json{{"cmd", "sceneDelete"}, {"name", name}});
-        self->refreshScenes();
-    });
-}
-
-void MixerView::mouseDown(const MouseEvent& e) {
-    // Right-click Recall (or the scene list): delete the scene chosen.
-    if (!e.mods.isPopupMenu() || (e.eventComponent != &recall_ && e.eventComponent != &scene_) || scene_.getSelectedId() <= 0) return;
-    PopupMenu m;
-    m.addItem(1, TRANS("Delete scene"));
-    m.showMenuAsync(PopupMenu::Options().withTargetComponent(e.eventComponent),
-                    [self = SafePointer<MixerView>(this), name = scene_.getText().toStdString()](int r) {
-                        if (self && r == 1) self->deleteScene(name);
-                    });
-}
-
-void MixerView::refreshScenes() {
-    const String was = scene_.getText();
-    scene_.clear(dontSendNotification);
-    int id = 1;
-    for (const Json& n : model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array()))
-        scene_.addItem(String::fromUTF8(n.get<std::string>().c_str()), id++);
-    for (int i = 0; i < scene_.getNumItems(); ++i)
-        if (scene_.getItemText(i) == was) scene_.setSelectedItemIndex(i, dontSendNotification);
-}
-
-MixerView::~MixerView() {
-    players_.clear();
-    map_.reset();
-    model_.removeChangeListener(this);
-    strips_.clear();
-    sources_.clear();
-}
-
-void MixerView::rebuild() {
-    updateHistory();
-    if (drawerNode_ && !model_.node(drawerNode_)) {  // (its strip removed: the sections go too)
-        drawer_.reset();
-        drawerNode_ = 0;
-        drawerShown_ = drawerTarget_ = 0.0f;
-    }
-    if (palette_) palette_->refresh();
-    if (armed_ && !model_.node(armed_)) armed_ = 0;
-    // The strips: channels, then buses, then outputs, each kind in the chosen order.
-    std::string shape;
-    std::vector<Json> nodes;
-    for (const char* kind : {"channel", "bus", "output"})
-        for (uint32_t id : model_.order())
-            if (auto n = model_.node(id); n && (*n)["kind"] == kind) nodes.push_back(*n);
-    std::vector<Json> sources;
-    for (uint32_t id : model_.order())
-        if (auto n = model_.node(id); n && (*n)["kind"] == "source") sources.push_back(*n);
-    for (const auto& list : {sources, nodes})
-        for (const Json& n : list) shape += n["id"].dump() + n["name"].dump() + n.value("colour", std::string()) + n.value("device", std::string()) + ";";
-    if (shape == shape_) {
-        // Same strips: just the values (a control isn't moved under a drag).
-        for (auto& s : strips_)
-            if (auto n = model_.node(s->id)) {
-                if (!s->fader.isMouseButtonDown()) s->fader.setValue(n->value("fader", 0.0), dontSendNotification);
-                if (!s->pan.isMouseButtonDown()) s->pan.setValue(n->value("pan", 0.0), dontSendNotification);
-                s->mute.setToggleState(n->value("muted", false), dontSendNotification);
-                s->solo.setToggleState(n->value("solo", false), dontSendNotification);
-                s->setAlpha(n->value("active", true) ? 1.0f : 0.4f);
-                styleMute(*s);
-                s->selected = model_.selected() == s->id;
-                s->out.lit = armed_ == s->id;
-                s->out.repaint();
-                updateSections(*s);
-                s->repaint();
-            }
-        for (auto& b : sources_) {
-            b->armed = armed_ == b->id;
-            b->out.lit = b->armed;
-            b->selected = model_.selected() == b->id;
-            b->repaint();
-        }
-        applyMode();
-        layOut();  // (the routes may have changed: their tracks are worked out again)
-        return;
-    }
-    shape_ = shape;
-    strips_.clear();
-    sources_.clear();
-    for (const Json& n : sources) {
-        auto b = std::make_unique<Source>();
-        b->id = n["id"];
-        b->colour = colours::forNode(n);
-        const std::string device = n.value("device", "");
-        b->device = device == "default" ? TRANS("Microphone")
-                    : device == "pads"  ? TRANS("Pads")
-                    : device == "tape"  ? TRANS("Tape")
-                    : device.rfind("app:", 0) == 0 ? String::fromUTF8(device.substr(4).c_str())
-                                                   : String();
-        b->name.setText(str(n, "name"), dontSendNotification);
-        b->setTooltip(TRANS("Node %1").replace("%1", String(n["id"].get<uint32_t>())));
-        b->name.setFont(Font(FontOptions(14.0f)));
-        b->name.setInterceptsMouseClicks(false, false);
-        b->addAndMakeVisible(b->name);
-        const uint32_t id = b->id;
-        b->out.onClick = [this, id] { click(id); };
-        b->onClick = [this, id] { click(id); };
-        b->onMenu = [this, id] { showStripMenu(id); };
-        b->onDrag = [this, id](int y) {
-            if (auto* v = view(id)) v->setTopLeftPosition(v->getX(), y - kSourceHeight / 2);
-        };
-        b->onDrop = [this, id](int y) {
-            const int to = std::max(0, (y - stripTop_) / (kSourceHeight + 8));
-            layOut();
-            moveStrip(id, to);
-        };
-        b->addAndMakeVisible(b->out);
-        if (device == "pads" || device == "tape") {
-            b->open.setButtonText(TRANS("Open..."));
-            b->open.onClick = [this, id] { openPlayer(id); };
-            b->addAndMakeVisible(b->open);
-        }
-        b->armed = armed_ == id;
-        b->out.lit = b->armed;
-        b->selected = model_.selected() == id;
-        desk_->addAndMakeVisible(*b);
-        sources_.push_back(std::move(b));
-    }
-    for (const Json& n : nodes) {
-        auto s = std::make_unique<Strip>();
-        s->id = n["id"];
-        s->kind = n["kind"];
-        s->colour = colours::forNode(n);
-        s->name.setText(str(n, "name"), dontSendNotification);
-        s->setTooltip(TRANS("Node %1").replace("%1", String(n["id"].get<uint32_t>())));
-        s->name.setJustificationType(Justification::centred);
-        s->name.setFont(Font(FontOptions(13.0f)));
-        s->name.setMinimumHorizontalScale(0.6f);
-        s->fitWidth();
-        s->name.setInterceptsMouseClicks(false, false);
-        s->fx.setColour(TextButton::buttonColourId, colours::raised.brighter(0.1f));
-        const uint32_t pick = n["id"];
-        s->fx.onClick = [this, pick] { openSections(pick); };
-        s->fx.setColour(TextButton::buttonOnColourId, colours::accent);
-        s->fx.setToggleState(drawerNode_ == pick && drawerTarget_ > 0.0f, dontSendNotification);
-        // A click on the strip picks it, or, with a route started, ends the route here.
-        s->onPick = [this, pick] {
-            if (armed_ && armed_ != pick) click(pick);
-            else model_.select(pick);
-        };
-        s->onMenu = [this, pick] { showStripMenu(pick); };
-        s->onSection = [this, pick](const std::string& id) { dropSection(pick, id); };
-        s->onFiles = [this, pick](const StringArray& files) { addPluginFiles(pick, files); };
-        s->in.output = false;
-        s->in.onClick = [this, pick] {
-            if (armed_ && armed_ != pick) click(pick);
-        };
-        s->out.onClick = [this, pick] { click(pick); };
-        s->out.lit = armed_ == pick;
-        s->onDrag = [this, pick](int x) {
-            if (auto* v = view(pick)) v->setTopLeftPosition(x - v->getWidth() / 2, v->getY());
-        };
-        s->onDrop = [this, pick](int x) {
-            const auto n2 = model_.node(pick);
-            const int left = n2 ? desk_->groupX[(*n2)["kind"].get<std::string>()] : 0;
-            // (among its kind: past how many of their middles it was let go)
-            int to = 0;
-            if (n2)
-                for (auto& other : strips_)
-                    if (other->kind == (*n2)["kind"].get<std::string>() && other->id != pick && x > other->getX() + other->width / 2) ++to;
-            (void) left;
-            layOut();
-            moveStrip(pick, to);
-        };
-        s->addAndMakeVisible(s->in);
-        s->addAndMakeVisible(s->out);
-        s->out.setVisible(s->kind != "output");  // (an output feeds nothing in Faider)
-        s->addAndMakeVisible(s->fx);
-        s->pan.setRange(-1.0, 1.0, 0.01);
-        s->pan.setValue(n.value("pan", 0.0), dontSendNotification);
-        s->pan.setDoubleClickReturnValue(true, 0.0);
-        s->pan.setRotaryParameters(MathConstants<float>::pi * 1.25f, MathConstants<float>::pi * 2.75f, true);
-        s->pan.setEnabled(n.value("channels", 2) == 2);  // (balance: stereo only)
-        s->pan.setTooltip(TRANS("Pan"));
-        s->pan.onValueChange = [this, pick, p = &s->pan] { model_.setPan(pick, static_cast<float>(p->getValue())); };
-        s->addAndMakeVisible(s->pan);
-        s->loudness.setJustificationType(Justification::centred);
-        s->loudness.setFont(Font(FontOptions(11.0f)));
-        s->loudness.setColour(Label::textColourId, colours::dim);
-        s->loudness.setInterceptsMouseClicks(false, false);
-        s->addAndMakeVisible(s->loudness);
-        s->fader.setRange(engine::kFaderMin, engine::kFaderMax, 0.1);
-        s->fader.setSkewFactorFromMidPoint(-12.0);
-        s->fader.setDoubleClickReturnValue(true, 0.0);
-        s->fader.setTextValueSuffix(" dB");
-        s->fader.setTextBoxStyle(Slider::TextBoxBelow, false, 58, 16);
-        s->fader.setValue(n.value("fader", 0.0), dontSendNotification);
-        const uint32_t id = s->id;
-        s->fader.onValueChange = [this, id, f = &s->fader] { model_.setFader(id, static_cast<float>(f->getValue())); };
-        s->mute.setClickingTogglesState(true);
-        s->mute.setToggleState(n.value("muted", false), dontSendNotification);
-        s->mute.setColour(TextButton::buttonOnColourId, colours::hot);
-        s->mute.onClick = [this, id, m = &s->mute, st = s.get()] {
-            model_.setMute(id, m->getToggleState());
-            styleMute(*st);
-        };
-        s->solo.setClickingTogglesState(true);
-        s->solo.setToggleState(n.value("solo", false), dontSendNotification);
-        s->solo.setColour(TextButton::buttonOnColourId, colours::warn);
-        s->solo.setColour(TextButton::textColourOnId, colours::background);
-        s->solo.setEnabled(s->kind != "output");  // (an output is what you hear: not soloed)
-        s->solo.onClick = [this, id, b = &s->solo] { model_.run(Json{{"cmd", "setSolo"}, {"node", id}, {"solo", b->getToggleState()}}); };
-        s->addAndMakeVisible(s->solo);
-        s->setAlpha(n.value("active", true) ? 1.0f : 0.4f);  // (switched off: dim)
-        s->state.setJustificationType(Justification::centred);
-        s->state.setFont(Font(FontOptions(12.0f)));
-        s->state.setInterceptsMouseClicks(false, false);
-        s->addChildComponent(s->state);
-        s->rec.setClickingTogglesState(true);
-        s->rec.setColour(TextButton::buttonOnColourId, colours::hot);
-        s->rec.onClick = [this, id, name = str(n, "name"), r = &s->rec] {
-            if (!r->getToggleState()) {
-                model_.run(Json{{"cmd", "recordStop"}, {"node", id}});
-                return;
-            }
-            // Music\Faider\<strip> <date time>.wav
-            const File folder = File::getSpecialLocation(File::userMusicDirectory).getChildFile("Faider");
-            folder.createDirectory();
-            const String file = File::createLegalFileName(name + " " + Time::getCurrentTime().formatted("%Y-%m-%d %H-%M-%S") + ".wav");
-            if (!model_.run(Json{{"cmd", "record"}, {"node", id}, {"path", folder.getChildFile(file).getFullPathName().toStdString()}}).empty())
-                r->setToggleState(false, dontSendNotification);
-        };
-        s->addAndMakeVisible(s->rec);
-        s->selected = model_.selected() == id;
-        s->addAndMakeVisible(s->name);
-        s->addAndMakeVisible(s->meter);
-        s->addAndMakeVisible(s->fader);
-        s->addAndMakeVisible(s->mute);
-        updateSections(*s);
-        desk_->addAndMakeVisible(*s);
-        strips_.push_back(std::move(s));
-    }
-    desk_->addAndMakeVisible(*wires_);
-    wires_->toFront(false);
-    applyMode();
-    layOut();
-}
-
-void MixerView::setSimple(bool simple) {
-    simple_ = simple;
-    settings::set("mode", simple ? "simple" : "pro");
-    simpleKey_.setToggleState(simple, dontSendNotification);
-    proKey_.setToggleState(!simple, dontSendNotification);
-    armed_ = 0;
-    if (simple && drawer_) {  // (no sections in Simple)
-        drawer_.reset();
-        drawerNode_ = 0;
-        drawerShown_ = drawerTarget_ = 0.0f;
-    }
-    applyMode();
-    resized();
-}
-
-void MixerView::styleMute(Strip& s) {
-    if (simple_) {
-        // On (not muted) lit; Off dark.
-        const bool off = s.mute.getToggleState();
-        s.mute.setButtonText(off ? TRANS("Off") : TRANS("On"));
-        s.mute.setColour(TextButton::buttonColourId, colours::good);
-        s.mute.setColour(TextButton::buttonOnColourId, colours::raised);
-        s.mute.setColour(TextButton::textColourOffId, colours::background);
-        s.mute.setColour(TextButton::textColourOnId, colours::dim);
-    } else {
-        s.mute.setButtonText("M");
-        s.mute.removeColour(TextButton::buttonColourId);
-        s.mute.setColour(TextButton::buttonOnColourId, colours::hot);
-        s.mute.removeColour(TextButton::textColourOffId);
-        s.mute.removeColour(TextButton::textColourOnId);
-    }
-}
-
-void MixerView::applyMode() {
-    for (Component* c : std::initializer_list<Component*>{&undo_, &redo_, &addSource_, &addChannel_, &addBus_, &addOutput_, &glide_, &save_})
-        c->setVisible(!simple_);
-    if (palette_) palette_->setVisible(!simple_);
-    for (auto& s : strips_) {
-        s->simple = simple_;
-        for (Component* c : std::initializer_list<Component*>{&s->fx, &s->pan, &s->solo, &s->rec, &s->loudness}) c->setVisible(!simple_);
-        s->state.setVisible(simple_);
-        if (simple_) {
-            // The volume as the fader's place along its travel.
-            s->fader.textFromValueFunction = [f = &s->fader](double v) {
-                return String(roundToInt(f->valueToProportionOfLength(v) * 100.0)) + "%";
-            };
-            s->fader.valueFromTextFunction = [f = &s->fader](const String& text) {
-                return f->proportionOfLengthToValue(jlimit(0.0, 1.0, text.retainCharacters("0123456789.").getDoubleValue() / 100.0));
-            };
-            s->fader.setTextValueSuffix({});  // (JUCE adds it after the text function too)
-        } else {
-            s->fader.textFromValueFunction = nullptr;
-            s->fader.valueFromTextFunction = nullptr;
-            s->fader.setTextValueSuffix(" dB");
-        }
-        s->fader.updateText();
-        styleMute(*s);
-        s->resized();
-        s->repaint();
-    }
-    for (auto& b : sources_) {
-        b->simple = simple_;
-        b->repaint();
-    }
-    activity_.clear();
-    updateMeters();
-}
-
-namespace {
-constexpr float kSounding = 0.001f;  // -60 dB: below it, silent
-}
-
-String MixerView::activity(uint32_t node) const {
-    const auto n = model_.node(node);
-    if (!n) return {};
-    if (n->value("muted", false)) return TRANS("Off");
-    const auto it = levels_.find(node);
-    return it != levels_.end() && it->second > kSounding ? TRANS("Playing") : TRANS("Silent");
-}
-
-bool MixerView::carrying(uint32_t from) const {
-    const auto it = levels_.find(from);
-    return it != levels_.end() && it->second > kSounding;  // (a strip's level is after its fader and mute)
-}
-
-Label* MixerView::stateLabel(uint32_t node) {
-    for (auto& s : strips_)
-        if (s->id == node) return &s->state;
-    return nullptr;
-}
-
-void MixerView::layOut() {
-    const int height = std::max(460, viewport_.getHeight() - (viewport_.isHorizontalScrollBarShown() ? viewport_.getScrollBarThickness() : 0));
-    desk_->groups.clear();
-    desk_->groupX.clear();
-    risers_.clear();
-    tracks_.clear();
-
-    // Across first: each column's x (the heights come once the wires' tracks are known).
-    int x = 10;
-    if (!sources_.empty()) {
-        desk_->groups.push_back({TRANS("SOURCES"), x, kSourceWidth});
-        for (auto& b : sources_) b->setBounds(x, 0, kSourceWidth, kSourceHeight);
-        // Each source's wires go up at an x of their own, in the gap after the sources, so a lower
-        // source's never cross a higher one's.
-        int riser = x + kSourceWidth + 14;
-        for (auto& b : sources_) {
-            risers_[b->id] = riser;
-            riser += 7;
-        }
-        x = std::max(x + kSourceWidth + kGroupGap, riser + 24);
-    }
-    const std::pair<const char*, String> kinds[] = {{"channel", TRANS("CHANNELS")}, {"bus", TRANS("BUSES")}, {"output", TRANS("OUTPUTS")}};
-    for (const auto& [kind, title] : kinds) {
-        desk_->groupX[kind] = x;
-        int count = 0;
-        int at = x;
-        for (auto& s : strips_)
-            if (s->kind == kind) {
-                s->setBounds(at, 0, s->width, 400);
-                at += s->width + 2;
-                if (auto n = model_.node(s->id); n && n->value("spacer", false)) at += kSpacer;  // (a gap after it)
-                ++count;
-                // The sections slid out of this strip: the room for them, beside it.
-                if (drawer_ && s->id == drawerNode_) at += static_cast<int>(std::round(drawerShown_ * (kDrawerWidth + 6)));
-            }
-        if (count == 0) continue;
-        desk_->groups.push_back({title, x, at - x});
-        x = at + kGroupGap;
-    }
-
-    // The tracks: the shortest wires nearest the strips; each goes on the lowest track where it
-    // overlaps no other wire's stretch.
-    struct Stretch {
-        std::pair<uint32_t, uint32_t> edge;
-        float from, to;
-    };
-    std::vector<Stretch> stretches;
-    for (const Json& e : model_.graph()["edges"]) {
-        const uint32_t from = e["from"], to = e["to"];
-        if (!view(from) || !view(to)) continue;
-        const float a = risers_.count(from) ? static_cast<float>(risers_[from]) : outPoint(from).x, b = inPoint(to).x;
-        stretches.push_back({{from, to}, std::min(a, b) - 4.0f, std::max(a, b) + 4.0f});
-    }
-    std::stable_sort(stretches.begin(), stretches.end(), [](const Stretch& a, const Stretch& b) { return a.to - a.from < b.to - b.from; });
-    std::vector<std::vector<std::pair<float, float>>> used;
-    for (const auto& s : stretches) {
-        size_t t = 0;
-        for (; t < used.size(); ++t)
-            if (std::none_of(used[t].begin(), used[t].end(), [&](const auto& u) { return s.from < u.second && u.first < s.to; })) break;
-        if (t == used.size()) used.emplace_back();
-        used[t].push_back({s.from, s.to});
-        tracks_[s.edge] = static_cast<int>(t);
-    }
-    stripTop_ = std::max(kLane, 30 + std::max<int>(1, static_cast<int>(used.size())) * kTrack + 12);
-
-    // Then down: sources and strips below the tracks.
-    int y = stripTop_;
-    for (auto& b : sources_) {
-        b->setTopLeftPosition(b->getX(), y);
-        y += kSourceHeight + 8;
-    }
-    for (auto& s : strips_) s->setBounds(s->getX(), stripTop_, s->width, std::max(300, height - stripTop_ - 8));
-    if (drawer_)
-        if (auto* v = view(drawerNode_)) {
-            const int width = static_cast<int>(std::round(drawerShown_ * kDrawerWidth));
-            drawer_->setVisible(width > 8);
-            drawer_->setBounds(v->getRight() + 4, stripTop_, std::max(1, width), v->getHeight());
-        }
-    desk_->setSize(std::max(x, viewport_.getMaximumVisibleWidth()), std::max(height, y + 8));
-    wires_->setBounds(desk_->getLocalBounds());
-    wires_->repaint();
-    desk_->repaint();
-}
-Component* MixerView::view(uint32_t node) const {
-    for (auto& s : strips_)
-        if (s->id == node) return s.get();
-    for (auto& b : sources_)
-        if (b->id == node) return b.get();
-    return nullptr;
-}
-
-Point<float> MixerView::outPoint(uint32_t node) const {
-    for (auto& s : strips_)
-        if (s->id == node) return s->getBounds().getPosition().toFloat() + s->out.getBounds().getCentre().toFloat();
-    for (auto& b : sources_)
-        if (b->id == node) return b->getBounds().getPosition().toFloat() + b->out.getBounds().getCentre().toFloat();
-    return {};
-}
-
-Point<float> MixerView::inPoint(uint32_t node) const {
-    for (auto& s : strips_)
-        if (s->id == node) return s->getBounds().getPosition().toFloat() + s->in.getBounds().getCentre().toFloat();
-    return {};
-}
-
-Rectangle<int> MixerView::nodeBounds(uint32_t node) const {
-    const Component* v = view(node);
-    return v ? getLocalArea(v, v->getLocalBounds()) : Rectangle<int>();
-}
-
-Button* MixerView::playerButton(uint32_t node) {
-    for (auto& b : sources_)
-        if (b->id == node && b->open.isVisible()) return &b->open;
-    return nullptr;
-}
-
-void MixerView::updateSections(Strip& s) {
-    s.sections.clear();
-    int in = 0;
-    for (const Json& slot : model_.stack(s.id).value("slots", Json::array())) {
-        const bool on = !slot.value("bypassed", false);
-        s.sections.push_back(on);
-        in += on ? 1 : 0;
-    }
-    s.fx.setButtonText(s.sections.empty() ? String("FX") : "FX " + String(in) + "/" + String(static_cast<int>(s.sections.size())));
-    s.resized();
-}
-
-void MixerView::openSections(uint32_t node) {
-    if (drawerNode_ == node && drawerTarget_ > 0.0f) return closeSections();  // (FX again: shut)
-    model_.select(node);
-    drawer_ = std::make_unique<StackView>(model_, node);
-    drawer_->setOnClose([this] { closeSections(); });
-    desk_->addAndMakeVisible(*drawer_);
-    wires_->toFront(false);
-    // Another strip's open: this one's comes out already open (no slide from shut).
-    drawerShown_ = drawerNode_ && drawerTarget_ > 0.0f ? 1.0f : 0.0f;
-    drawerNode_ = node;
-    drawerTarget_ = 1.0f;
-    for (auto& s : strips_) s->fx.setToggleState(s->id == node, dontSendNotification);
-    layOut();
-    // Shown whole: scrolled to if it would be off to the right.
-    if (auto* v = view(node))
-        if (v->getRight() + kDrawerWidth > viewport_.getViewPositionX() + viewport_.getViewWidth())
-            viewport_.setViewPosition(std::max(0, v->getX() - 20), 0);
-}
-
-void MixerView::closeSections() {
-    drawerTarget_ = 0.0f;
-    for (auto& s : strips_) s->fx.setToggleState(false, dontSendNotification);
-}
-
-void MixerView::stepDrawer(float by) {
-    if (!drawer_ || drawerShown_ == drawerTarget_) return;
-    drawerShown_ = drawerTarget_ > drawerShown_ ? std::min(drawerTarget_, drawerShown_ + by) : std::max(drawerTarget_, drawerShown_ - by);
-    if (drawerShown_ <= 0.0f) {  // shut: gone
-        drawer_.reset();
-        drawerNode_ = 0;
-    }
-    layOut();
-}
-
-void MixerView::settle() { stepDrawer(1.0f); }
-struct MixerView::PlayerWindow : DocumentWindow {
-    SafePointer<MixerView> owner;
-    uint32_t node;
-    String key;  // "window.pads" / "window.tape": where it was
-    PlayerWindow(MixerView& o, uint32_t n, const String& kind, const String& title, std::unique_ptr<Component> content)
-        : DocumentWindow(title, colours::background, DocumentWindow::closeButton), owner(&o), node(n), key("window." + kind) {
-        setUsingNativeTitleBar(true);
-        setContentOwned(content.release(), true);
-        setResizable(true, false);
-        setResizeLimits(420, 300, 4000, 3000);
-        const String was = settings::get(key);
-        if (was.isEmpty() || !restoreWindowStateFromString(was)) centreWithSize(getWidth(), getHeight());
-        themeTitleBar(*this);
-    }
-    ~PlayerWindow() override { settings::set(key, getWindowStateAsString()); }
-    void closeButtonPressed() override {
-        MessageManager::callAsync([o = owner, n = node] {  // (not while in its own handler)
-            if (o) o->closePlayer(n);
-        });
-    }
-};
-
-void MixerView::closePlayer(uint32_t node) { players_.erase(node); }
-
-void MixerView::openPlayer(uint32_t node) {
-    const auto n = model_.node(node);
-    if (!n) return;
-    if (auto it = players_.find(node); it != players_.end()) {
-        it->second->setVisible(true);
-        it->second->toFront(true);
-        return;
-    }
-    std::unique_ptr<Component> content;
-    if (n->value("device", "") == "pads") {
-        content = std::make_unique<PadsView>(model_, node);
-        content->setSize(840, 580);
-    } else if (n->value("device", "") == "tape") {
-        content = std::make_unique<TapeView>(model_, node);
-        content->setSize(640, 520);
-    } else {
-        return;
-    }
-    model_.select(node);
-    Rectangle<int> area;
-    if (auto* v = view(node)) area = v->getScreenBounds();
-    if (showPopout) return showPopout(std::move(content), area);
-    const String kind = String::fromUTF8(n->value("device", "").c_str());
-    const String title = String::fromUTF8(n->value("name", "").c_str());
-    auto w = std::make_unique<PlayerWindow>(*this, node, kind, title.isNotEmpty() ? title : kind, std::move(content));
-    w->setVisible(true);
-    players_[node] = std::move(w);
-}
-
-Button* MixerView::fxButton(uint32_t node) {
-    for (auto& s : strips_)
-        if (s->id == node) return &s->fx;
-    return nullptr;
-}
-
-void MixerView::resized() {
-    auto b = getLocalBounds().reduced(6);
-    auto bar = b.removeFromTop(30).reduced(0, 2);
-    // Buttons as wide as their words (they're longer in some languages).
-    auto fit = [&](TextButton& t, int least) { return std::max(least, t.getBestWidthForHeight(bar.getHeight()) + 8); };
-    simpleKey_.setBounds(bar.removeFromLeft(fit(simpleKey_, 64)));
-    proKey_.setBounds(bar.removeFromLeft(fit(proKey_, 52)));
-    bar.removeFromLeft(16);
-    undo_.setBounds(bar.removeFromLeft(fit(undo_, 64)));
-    bar.removeFromLeft(4);
-    redo_.setBounds(bar.removeFromLeft(fit(redo_, 64)));
-    bar.removeFromLeft(16);
-    for (TextButton* t : {&addSource_, &addChannel_, &addBus_, &addOutput_}) {
-        t->setBounds(bar.removeFromLeft(fit(*t, 70)));
-        bar.removeFromLeft(4);
-    }
-    tools_.setBounds(bar.removeFromRight(fit(tools_, 70)));
-    bar.removeFromRight(16);
-    recall_.setBounds(bar.removeFromRight(fit(recall_, 70)));
-    glide_.setBounds(bar.removeFromRight(110).reduced(4, 0));
-    save_.setBounds(bar.removeFromRight(fit(save_, 120) + 8).reduced(4, 0));
-    scene_.setBounds(bar.removeFromRight(std::min(180, std::max(100, bar.getWidth()))));
-    b.removeFromTop(4);
-    if (!simple_) {  // (Simple has no Sections list: the desk takes the room)
-        palette_->setBounds(b.removeFromRight(240));
-        b.removeFromRight(6);
-    }
-    viewport_.setBounds(b);
-    layOut();
-    if (map_) map_->setBounds(viewport_.getBounds());
-}
-
-void MixerView::setMapping(bool on) {
-    if (on == (map_ != nullptr)) return;
-    if (on) {
-        map_ = std::make_unique<MapOverlay>(*this);
-        addAndMakeVisible(*map_);
-        map_->setBounds(viewport_.getBounds());
-        if (isShowing()) map_->grabKeyboardFocus();
-    } else {
-        model_.run(Json{{"cmd", "midiCancelLearn"}});
-        map_.reset();
-    }
-}
-
-void MixerView::mapPick(uint32_t node, const std::string& action, bool menu) {
-    if (map_) map_->pick(Json{{"action", action}, {"node", node}}, menu);
-}
-
-size_t MixerView::mapTargets() const { return map_ ? map_->targets().size() : 0; }
-
-void MixerView::paint(Graphics& g) { g.fillAll(colours::background); }
-
-void MixerView::changeListenerCallback(ChangeBroadcaster*) {
-    std::erase_if(players_, [this](const auto& p) { return !model_.node(p.first); });  // (its source gone: its window too)
-    rebuild();
-}
-
-void MixerView::timerCallback() {
-    // A scene gliding moves faders the model hasn't seen: read them again while it does.
-    if (model_.controller().handle(Json{{"cmd", "scenes"}}).value("gliding", false)) model_.sync();
-    pollScans();
-    if (getPeer() != nullptr && !isShowing()) return;  // (minimised or in the tray: no meters to draw)
-    stepDrawer(0.25f);  // (a slide in progress: about 150 ms open or shut)
-    updateMeters();
-}
-
-void MixerView::updateMeters() {
-    const Json meters = model_.meters();
-    levels_.clear();
-    for (auto it = meters.begin(); it != meters.end(); ++it)
-        levels_[static_cast<uint32_t>(std::stoul(it.key()))] = it->value("level", 0.0f);
-    if (simple_) {
-        // What each is doing, and the wires again when what's lit has changed.
-        std::string lit;
-        for (auto& s : strips_) {
-            const String a = activity(s->id);
-            s->state.setText(a, dontSendNotification);
-            s->state.setColour(Label::textColourId, a == TRANS("Playing") ? colours::good : colours::dim);
-            lit += a.toStdString() + ";";
-        }
-        for (auto& b : sources_) {
-            const String a = activity(b->id);
-            const bool playing = a == TRANS("Playing");
-            if (b->state != a || b->playing != playing) {
-                b->state = a;
-                b->playing = playing;
-                b->repaint();
-            }
-            lit += a.toStdString() + ";";
-        }
-        if (lit != activity_) {
-            activity_ = lit;
-            wires_->repaint();
-        }
-    }
-    for (auto& s : strips_) {
-        const std::string key = std::to_string(s->id);
-        // Two sides for a stereo strip (after its pan), one for mono.
-        const Json m = meters.contains(key) ? meters[key] : Json::object();
-        const auto n = model_.node(s->id);
-        if (n && n->value("channels", 2) >= 2) s->meter.setLevels(m.value("left", 0.0f), m.value("right", 0.0f));
-        else s->meter.setLevel(m.value("level", 0.0f));
-        // An output's loudness: short-term on the strip; momentary and integrated in its tooltip.
-        if (meters.contains(key) && meters[key].contains("loudness")) {
-            const Json& l = meters[key]["loudness"];
-            auto text = [](float lufs) { return lufs <= -119.0f ? String("-inf") : String(lufs, 1); };
-            const float s3 = l.value("shortTerm", -120.0f);
-            s->loudness.setText(text(s3) + " LUFS", dontSendNotification);
-            s->loudness.setColour(Label::textColourId, s3 > -9.0f ? colours::hot : s3 > -14.0f ? colours::warn : colours::dim);
-            s->setTooltip(TRANS("Node %1").replace("%1", String(s->id)) + "   " + TRANS("Loudness") + ": M " + text(l.value("momentary", -120.0f)) + "  S " + text(s3) + "  I " +
-                          text(l.value("integrated", -120.0f)) + " LUFS");
-        }
-    }
-}
-
-Slider* MixerView::fader(uint32_t node) {
-    for (auto& s : strips_)
-        if (s->id == node) return &s->fader;
-    return nullptr;
-}
-Slider* MixerView::pan(uint32_t node) {
-    for (auto& s : strips_)
-        if (s->id == node) return &s->pan;
-    return nullptr;
-}
-Label* MixerView::loudness(uint32_t node) {
-    for (auto& s : strips_)
-        if (s->id == node) return &s->loudness;
-    return nullptr;
-}
-Button* MixerView::mute(uint32_t node) {
-    for (auto& s : strips_)
-        if (s->id == node) return &s->mute;
-    return nullptr;
-}
-Button* MixerView::solo(uint32_t node) {
-    for (auto& s : strips_)
-        if (s->id == node) return &s->solo;
-    return nullptr;
-}
-StripMeter* MixerView::meter(uint32_t node) {
-    for (auto& s : strips_)
-        if (s->id == node) return &s->meter;
-    return nullptr;
-}
-
-// ---------------------------------------------------------------- StackView
-
-struct StackView::Slot : Component {
-    uint32_t index = 0;
-    Label title;
-    ToggleButton in{TRANS("In")};
-    TextButton up{"^"}, down{"v"}, remove{"x"}, window{TRANS("Window")};
-    bool hasWindow = false;  // (a plugin with its own editor)
-    LedMeter meter;
-    struct Control {
-        uint32_t param = 0;
-        bool readOnly = false;
-        float min = 0.0f, max = 1.0f;
-        std::unique_ptr<Label> label;
-        std::unique_ptr<Slider> slider;
-        std::unique_ptr<ToggleButton> toggle;
-        std::unique_ptr<ComboBox> choice;
-        std::unique_ptr<Label> reading;
-    };
-    std::vector<Control> controls;
-
-    int heightNeeded() const { return 34 + 26 * static_cast<int>(controls.size()); }
-    void paint(Graphics& g) override {
-        g.setColour(in.getToggleState() ? colours::raised : colours::panel);
-        g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(2.0f), 4.0f);
-    }
-    void resized() override {
-        auto b = getLocalBounds().reduced(6);
-        auto top = b.removeFromTop(24);
-        meter.setBounds(top.removeFromRight(14));
-        remove.setBounds(top.removeFromRight(26));
-        down.setBounds(top.removeFromRight(26));
-        up.setBounds(top.removeFromRight(26));
-        in.setBounds(top.removeFromRight(50));
-        if (hasWindow) window.setBounds(top.removeFromRight(80).reduced(2, 0));
-        title.setBounds(top);
-        for (auto& c : controls) {
-            auto row = b.removeFromTop(26);
-            c.label->setBounds(row.removeFromLeft(140));
-            if (c.slider) c.slider->setBounds(row);
-            if (c.toggle) c.toggle->setBounds(row);
-            if (c.choice) c.choice->setBounds(row.withWidth(std::min(row.getWidth(), 220)));
-            if (c.reading) c.reading->setBounds(row);
-        }
-    }
-};
-
-StackView::StackView(Model& model, uint32_t node) : model_(model), fixed_(node) {
-    model_.addChangeListener(this);
-    title_.setFont(Font(FontOptions(18.0f, Font::bold)));
-    addAndMakeVisible(title_);
-    remove_.setButtonText(TRANS("Remove"));
-    close_.setButtonText(TRANS("Close"));
-    close_.onClick = [this] {
-        if (onClose_) onClose_();
-    };
-    addChildComponent(close_);
-    add_.setTextWhenNothingSelected(TRANS("Add section..."));
-    preset_.setTextWhenNothingSelected(TRANS("Preset..."));
-    key_.setTextWhenNothingSelected(TRANS("No key"));
-    preset_.addItemList({"BROADCAST", "CALLS", "CLEAN"}, 1);
-    add_.onChange = [this] {
-        const int i = add_.getSelectedItemIndex();
-        if (i >= 0 && static_cast<size_t>(i) < modifierIds_.size() && target())
-            model_.addSection(target(), modifierIds_[static_cast<size_t>(i)]);
-        add_.setSelectedId(0, dontSendNotification);
-    };
-    preset_.onChange = [this] {
-        if (preset_.getSelectedId() > 0 && target()) model_.applyPreset(target(), preset_.getText().toStdString());
-        preset_.setSelectedId(0, dontSendNotification);
-    };
-    key_.onChange = [this] {
-        const int i = key_.getSelectedItemIndex();
-        if (!target() || i < 0) return;
-        if (i == 0) model_.clearKey(target());
-        else model_.setKey(static_cast<uint32_t>(std::stoul(keyIds_[static_cast<size_t>(i - 1)])), target());
-    };
-    remove_.onClick = [this] {
-        if (target()) model_.removeNode(target());
-    };
-    for (Component* c : std::initializer_list<Component*>{&add_, &preset_, &key_, &remove_}) addAndMakeVisible(c);
-    viewport_.setViewedComponent(&content_, false);
-    viewport_.setScrollBarsShown(true, false);
-    addAndMakeVisible(viewport_);
-    rebuild();
-    startTimerHz(15);
-}
-
-StackView::~StackView() { model_.removeChangeListener(this); }
-
-void StackView::setOnClose(std::function<void()> close) {
-    onClose_ = std::move(close);
-    close_.setVisible(onClose_ != nullptr);
-    resized();
-}
-
-void StackView::rebuild() {
-    const uint32_t node = target();
-    const auto n = node ? model_.node(node) : std::nullopt;
-    const bool hasStack = n && (*n)["kind"] != "source";
-    Json stack = hasStack ? model_.stack(node) : Json::object();
-    const Json slots = stack.value("slots", Json::array());
-
-    std::string shape = std::to_string(node) + ":";
-    for (const Json& s : slots) shape += s.value("modifier", std::string()) + (s.value("bypassed", false) ? "-" : "+");
-    if (n) shape += "/" + n->value("name", std::string()) + "/" + model_.graph().value("edges", Json::array()).dump();
-    const auto mods = model_.modifiers();
-    shape += "/" + std::to_string(mods.size()) + (model_.openWindow ? "w" : "");
-    if (shape == shape_) return;
-    shape_ = shape;
-
-    title_.setText(n ? str(*n, "name") + "  (" + TRANS(str(*n, "kind")) + ")" : TRANS("Select a strip"), dontSendNotification);
-    for (Component* c : std::initializer_list<Component*>{&add_, &preset_, &key_}) c->setEnabled(hasStack);
-    remove_.setEnabled(n.has_value());
-
-    add_.clear(dontSendNotification);
-    modifierIds_.clear();
-    for (const Json& m : mods) {
-        add_.addItem(str(m, "name") + (m.value("builtin", true) ? "" : "  [" + str(m, "format") + "]"), static_cast<int>(modifierIds_.size()) + 1);
-        modifierIds_.push_back(m["id"]);
-    }
-    key_.clear(dontSendNotification);
-    keyIds_.clear();
-    key_.addItem(TRANS("No key"), 1);
-    for (const Json& other : model_.graph()["nodes"])
-        if (other["id"] != node && other["kind"] != "output") {
-            key_.addItem(TRANS("Key:") + " " + str(other, "name"), static_cast<int>(keyIds_.size()) + 2);
-            keyIds_.push_back(other["id"].dump());
-        }
-    if (auto key = n ? model_.keyOf(node) : std::nullopt) {
-        for (size_t i = 0; i < keyIds_.size(); ++i)
-            if (keyIds_[i] == std::to_string(*key)) key_.setSelectedItemIndex(static_cast<int>(i) + 1, dontSendNotification);
-    } else {
-        key_.setSelectedItemIndex(0, dontSendNotification);
-    }
-
-    slots_.clear();
-    for (size_t i = 0; i < slots.size(); ++i) {
-        const Json& s = slots[i];
-        auto slot = std::make_unique<Slot>();
-        slot->index = static_cast<uint32_t>(i);
-        slot->title.setText(TRANS(str(s, "name")), dontSendNotification);
-        slot->title.setFont(Font(FontOptions(15.0f, Font::bold)));
-        slot->in.setToggleState(!s["bypassed"].get<bool>(), dontSendNotification);
-        const uint32_t index = slot->index;
-        slot->in.onClick = [this, index, b = &slot->in] { model_.setBypassed(target(), index, !b->getToggleState()); };
-        slot->up.onClick = [this, index] { model_.moveSection(target(), index, -1); };
-        slot->down.onClick = [this, index] { model_.moveSection(target(), index, +1); };
-        slot->remove.onClick = [this, index] { model_.removeSection(target(), index); };
-        slot->hasWindow = s.value("editor", false) && model_.openWindow != nullptr;
-        if (slot->hasWindow) {
-            slot->window.onClick = [this, index] {
-                if (model_.openWindow) model_.openWindow(target(), index);
-            };
-            slot->addAndMakeVisible(slot->window);
-        }
-        for (Component* c : std::initializer_list<Component*>{&slot->title, &slot->in, &slot->up, &slot->down, &slot->remove, &slot->meter})
-            slot->addAndMakeVisible(c);
-        for (const Json& p : s["params"]) {
-            Slot::Control c;
-            c.param = p["id"];
-            c.readOnly = p.value("readOnly", false);
-            c.min = p["min"];
-            c.max = p["max"];
-            String unit = str(p, "unit");
-            c.label = std::make_unique<Label>();
-            c.label->setText(TRANS(str(p, "name")), dontSendNotification);
-            c.label->setColour(Label::textColourId, colours::dim);
-            slot->addAndMakeVisible(*c.label);
-            const uint32_t param = c.param;
-            if (c.readOnly) {
-                c.reading = std::make_unique<Label>();
-                c.reading->setColour(Label::textColourId, colours::accent);
-                slot->addAndMakeVisible(*c.reading);
-            } else if (p.contains("choices")) {
-                c.choice = std::make_unique<ComboBox>();
-                int item = 1;
-                for (const Json& label : p["choices"]) c.choice->addItem(TRANS(String::fromUTF8(label.get<std::string>().c_str())), item++);
-                c.choice->setSelectedItemIndex(static_cast<int>(std::lround(p["value"].get<float>() - c.min)), dontSendNotification);
-                c.choice->onChange = [this, index, param, min = c.min, box = c.choice.get()] {
-                    model_.setParam(target(), index, param, min + static_cast<float>(box->getSelectedItemIndex()));
-                };
-                slot->addAndMakeVisible(*c.choice);
-            } else if (p.value("switch", false)) {
-                c.toggle = std::make_unique<ToggleButton>();
-                c.toggle->setToggleState(p["value"].get<float>() >= 0.5f, dontSendNotification);
-                c.toggle->onClick = [this, index, param, t = c.toggle.get()] {
-                    model_.setParam(target(), index, param, t->getToggleState() ? 1.0f : 0.0f);
-                };
-                slot->addAndMakeVisible(*c.toggle);
-            } else {
-                c.slider = std::make_unique<Slider>(Slider::LinearHorizontal, Slider::TextBoxRight);
-                c.slider->setRange(c.min, c.max, p.value("stepped", false) ? 1.0 : 0.0);
-                if (unit == "Hz" && c.min > 0.0f) c.slider->setSkewFactorFromMidPoint(std::sqrt(static_cast<double>(c.min) * c.max));
-                c.slider->setValue(p["value"].get<float>(), dontSendNotification);
-                c.slider->setDoubleClickReturnValue(true, p["default"].get<float>());
-                if (unit.isNotEmpty()) c.slider->setTextValueSuffix(" " + unit);
-                c.slider->setNumDecimalPlacesToDisplay(p.value("stepped", false) ? 0 : 1);
-                c.slider->setTextBoxStyle(Slider::TextBoxRight, false, 80, 20);
-                c.slider->onValueChange = [this, index, param, sl = c.slider.get()] {
-                    model_.setParam(target(), index, param, static_cast<float>(sl->getValue()));
-                };
-                slot->addAndMakeVisible(*c.slider);
-            }
-            slot->controls.push_back(std::move(c));
-        }
-        content_.addAndMakeVisible(*slot);
-        slots_.push_back(std::move(slot));
-    }
-    resized();
-}
-
-void StackView::resized() {
-    auto b = getLocalBounds().reduced(8);
-    auto head = b.removeFromTop(28);
-    if (close_.isVisible()) {
-        close_.setBounds(head.removeFromRight(70));
-        head.removeFromRight(6);
-    }
-    remove_.setBounds(head.removeFromRight(110));
-    title_.setBounds(head);
-    auto row = b.removeFromTop(30).reduced(0, 3);
-    const int w = row.getWidth() / 3;
-    add_.setBounds(row.removeFromLeft(w).reduced(2, 0));
-    preset_.setBounds(row.removeFromLeft(w).reduced(2, 0));
-    key_.setBounds(row.reduced(2, 0));
-    viewport_.setBounds(b);
-    int y = 0;
-    const int width = std::max(200, viewport_.getMaximumVisibleWidth());
-    for (auto& s : slots_) {
-        s->setBounds(0, y, width, s->heightNeeded());
-        y += s->heightNeeded() + 4;
-    }
-    content_.setSize(width, std::max(y, 1));
-}
-
-void StackView::paint(Graphics& g) { g.fillAll(colours::panel); }
-
-void StackView::changeListenerCallback(ChangeBroadcaster*) { rebuild(); }
-
-void StackView::timerCallback() {
-    if (!target() || slots_.empty() || (getPeer() != nullptr && !isShowing())) return;
-    const Json stack = model_.stack(target());
-    const Json slots = stack.value("slots", Json::array());
-    for (auto& s : slots_) {
-        if (s->index >= slots.size()) continue;
-        const Json& js = slots[s->index];
-        s->meter.setLevel(js.value("level", 0.0f));
-        for (auto& c : s->controls) {
-            for (const Json& p : js["params"]) {
-                if (p["id"] != c.param) continue;
-                const float v = p["value"].get<float>();
-                // Changed elsewhere (undo, MIDI, a scene): followed, unless it's in hand.
-                if (c.reading)
-                    c.reading->setText(p.contains("text") ? TRANS(str(p, "text")) : String(v, 1) + " " + str(p, "unit"), dontSendNotification);
-                if (c.slider && !c.slider->isMouseButtonDown() && std::fabs(c.slider->getValue() - v) > 1.0e-4)
-                    c.slider->setValue(v, dontSendNotification);
-                if (c.toggle) c.toggle->setToggleState(v >= 0.5f, dontSendNotification);
-                if (c.choice && !c.choice->isPopupActive()) c.choice->setSelectedItemIndex(static_cast<int>(std::lround(v - c.min)), dontSendNotification);
-            }
-        }
-    }
-}
-
-Slider* StackView::paramSlider(uint32_t slot, uint32_t param) {
-    for (auto& s : slots_)
-        if (s->index == slot)
-            for (auto& c : s->controls)
-                if (c.param == param) return c.slider.get();
-    return nullptr;
-}
-
-ComboBox* StackView::paramChoice(uint32_t slot, uint32_t param) {
-    for (auto& s : slots_)
-        if (s->index == slot)
-            for (auto& c : s->controls)
-                if (c.param == param) return c.choice.get();
-    return nullptr;
-}
-
-Button* StackView::windowButton(uint32_t slot) {
-    for (auto& s : slots_)
-        if (s->index == slot) return s->hasWindow ? &s->window : nullptr;
-    return nullptr;
-}
-
-Button* StackView::bypassButton(uint32_t slot) {
-    for (auto& s : slots_)
-        if (s->index == slot) return &s->in;
-    return nullptr;
+    g.drawText(maxDb_ <= -119.0f ? String("-inf") : String(maxDb_, 1), readout.withWidth(28).withX(readout.getX() - 3), Justification::centred, false);
 }
 
 // ---------------------------------------------------------------- DevicesView
@@ -2829,10 +762,10 @@ String midiSourceText(const Json& s) {
 }  // namespace
 
 MidiView::MidiView(Model& model) : model_(model) {
-    action_.addItemList({TRANS("Fader"), TRANS("Pan"), TRANS("Mute"), TRANS("Section in/out"), TRANS("Parameter"), TRANS("Pad")}, 1);
+    action_.addItemList({TRANS("Fader"), TRANS("Pan"), TRANS("Mute"), TRANS("Plugin in/out"), TRANS("Parameter"), TRANS("Pad")}, 1);
     action_.setSelectedId(1, dontSendNotification);
     node_.setTextWhenNothingSelected(TRANS("Strip..."));
-    slot_.setTextWhenNothingSelected(TRANS("Section..."));
+    slot_.setTextWhenNothingSelected(TRANS("Plugin..."));
     param_.setTextWhenNothingSelected(TRANS("Parameter..."));
     node_.onChange = [this] { fillSlots(); };
     action_.onChange = [this] { fillTargets(); };  // (a pad's list is the Pads sources)
@@ -3016,7 +949,7 @@ void MidiView::refresh() {
             const Json t = m.value("target", Json::object());
             String target = TRANS(str(t, "action")) + ": ";
             if (auto n = model_.node(t.value("node", 0u))) target += str(*n, "name");
-            if (t.contains("slot")) target += ", " + TRANS("section %1").replace("%1", String(t.value("slot", 0) + 1));
+            if (t.contains("slot")) target += ", " + TRANS("plugin %1").replace("%1", String(t.value("slot", 0) + 1));
             if (t.value("action", std::string()) == "pad") target += ", " + TRANS("Pad %1").replace("%1", String(t.value("param", 0) + 1));
             else if (t.contains("param")) target += ", " + TRANS("parameter %1").replace("%1", String(t["param"].get<int>()));
             row->text.setText(midiSourceText(m["source"]) + "  ->  " + target, dontSendNotification);
@@ -3649,27 +1582,30 @@ void TapeView::paint(Graphics& g) {
 namespace {
 void sectionTitle(Label& l, const String& text) {
     l.setText(text, dontSendNotification);
-    l.setFont(Font(FontOptions(12.0f, Font::bold)));
-    l.setColour(Label::textColourId, colours::dim);
+    l.setFont(Font(FontOptions(19.0f, Font::bold)));
+    l.setBorderSize({});
 }
 }  // namespace
 
 AudioView::AudioView(AudioSystem& system) : system_(system) {
-    sectionTitle(clockTitle_, TRANS("CLOCK"));
-    sectionTitle(streamsTitle_, TRANS("STREAMS"));
+    sectionTitle(streamsTitle_, TRANS("Streams"));
+    clockLabel_.setText(TRANS("Clock"), dontSendNotification);
     sectionTitle(cableTitle_, TRANS("VB-CABLE"));
     rateLabel_.setText(TRANS("Rate"), dontSendNotification);
     blockLabel_.setText(TRANS("Block"), dontSendNotification);
     asioLabel_.setText(TRANS("Buffer"), dontSendNotification);
-    for (Label* l : {&rateLabel_, &blockLabel_, &asioLabel_}) l->setJustificationType(Justification::centredRight);
+    for (Label* l : {&clockLabel_, &rateLabel_, &blockLabel_, &asioLabel_}) {
+        l->setColour(Label::textColourId, colours::dim);
+        l->setBorderSize({});
+    }
     showAsioLogo(asioLogo_);
     addAndMakeVisible(asioLogo_);
     note_.setColour(Label::textColourId, colours::dim);
     cableNote_.setColour(Label::textColourId, colours::dim);
 
     fillClocks();
-    for (int r : {44100, 48000, 88200, 96000}) rate_.addItem(String(r) + " Hz", r);
-    for (int b : {64, 128, 256, 480, 512, 1024}) block_.addItem(String(b), b);
+    for (int r : {44100, 48000, 88200, 96000, 176400, 192000}) rate_.addItem(String(r) + " Hz", r);
+    for (int b : {32, 64, 128, 256, 480, 512, 1024, 2048}) block_.addItem(String(b), b);
     rate_.setSelectedId(settings::getInt("builtinRate", 48000), dontSendNotification);
     block_.setSelectedId(settings::getInt("builtinBlock", 480), dontSendNotification);
     clock_.onChange = [this] { choose(); };
@@ -3683,6 +1619,12 @@ AudioView::AudioView(AudioSystem& system) : system_(system) {
     };
     asioBuffer_.onChange = [this] {
         if (asioBuffer_.getSelectedId() > 0) settings::set("asioBuffer", asioBuffer_.getSelectedId());
+        choose();
+    };
+    asioAuto_.setButtonText(TRANS("Use its ASIO driver"));
+    asioAuto_.setToggleState(settings::getInt("asioAuto", 1) != 0, dontSendNotification);
+    asioAuto_.onClick = [this] {
+        settings::set("asioAuto", asioAuto_.getToggleState() ? 1 : 0);
         choose();
     };
     panel_.setButtonText(TRANS("Control panel"));
@@ -3710,9 +1652,9 @@ AudioView::AudioView(AudioSystem& system) : system_(system) {
         cableChecks_ = 30;  // (watched for a while: when the values land, it says so)
     };
 
-    for (Component* c : std::initializer_list<Component*>{&clockTitle_, &streamsTitle_, &cableTitle_, &note_, &cableNote_, &rateLabel_, &blockLabel_,
+    for (Component* c : std::initializer_list<Component*>{&clockLabel_, &streamsTitle_, &cableTitle_, &note_, &cableNote_, &rateLabel_, &blockLabel_,
                                                           &asioLabel_, &clock_, &rate_, &block_, &asioBuffer_, &cableRate_, &cableLatency_, &panel_,
-                                                          &restart_, &cableApply_})
+                                                          &restart_, &cableApply_, &asioAuto_})
         addAndMakeVisible(c);
     refresh();
     startTimer(500);
@@ -3756,6 +1698,7 @@ void AudioView::refresh() {
     const bool builtin = key == "builtin", asio = key.rfind("asio:", 0) == 0;
     for (Component* c : std::initializer_list<Component*>{&rateLabel_, &rate_, &blockLabel_, &block_}) c->setVisible(builtin);
     asioLabel_.setVisible(asio);
+    asioAuto_.setVisible(key == "default");
     asioBuffer_.setVisible(asio);
     panel_.setVisible(asio);
     // ASIO's sizes are the driver's own: known while it runs.
@@ -3786,6 +1729,7 @@ void AudioView::refresh() {
         updateCable();
     }
     streams_ = system_.streams();
+    now_ = system_.now();
     resized();
     repaint();
 }
@@ -3815,6 +1759,8 @@ void AudioView::timerCallback() {
     }
     streams_ = system_.streams();
     repaint(streamsArea_);
+    now_ = system_.now();
+    repaint(headArea_);
     if (++ticks_ % 4 == 0 && !clock_.isPopupActive()) {  // (every 2 s) devices connected or gone
         const int before = clock_.getNumItems();
         fillClocks();
@@ -3823,82 +1769,129 @@ void AudioView::timerCallback() {
 }
 
 void AudioView::resized() {
-    auto b = getLocalBounds().reduced(12);
-    asioLogo_.setBounds(b.withHeight(80).removeFromRight(86));
-    clockTitle_.setBounds(b.removeFromTop(18).withTrimmedRight(98));  // (the logo)
-    auto row = b.removeFromTop(28);
-    clock_.setBounds(row.removeFromLeft(380));
-    row.removeFromLeft(8);
+    auto b = getLocalBounds().reduced(28, 20);
+    // What runs the audio now, large; Steinberg's logo beside it.
+    auto head = b.removeFromTop(104);
+    asioLogo_.setBounds(head.removeFromRight(112));
+    head.removeFromRight(12);
+    headArea_ = head;
+    b.removeFromTop(12);
+    // What will: the clock, and its rate and block (or its buffer), each under its name.
+    cardArea_ = b.removeFromTop(116);
+    auto card = cardArea_.reduced(16, 12);
+    auto names = card.removeFromTop(20);
+    auto boxes = card.removeFromTop(34);
+    auto place = [&](Label& name, Component& box, int width) {
+        name.setBounds(names.removeFromRight(width));
+        box.setBounds(boxes.removeFromRight(width));
+        names.removeFromRight(10);
+        boxes.removeFromRight(10);
+    };
+    if (panel_.isVisible()) {
+        panel_.setBounds(boxes.removeFromRight(130));
+        names.removeFromRight(140);
+        boxes.removeFromRight(10);
+        place(asioLabel_, asioBuffer_, 130);
+    }
     if (rate_.isVisible()) {
-        rateLabel_.setBounds(row.removeFromLeft(50));
-        rate_.setBounds(row.removeFromLeft(110));
-        blockLabel_.setBounds(row.removeFromLeft(56));
-        block_.setBounds(row.removeFromLeft(80));
+        place(blockLabel_, block_, 100);
+        place(rateLabel_, rate_, 130);
     }
-    if (asioBuffer_.isVisible()) {
-        asioLabel_.setBounds(row.removeFromLeft(60));
-        asioBuffer_.setBounds(row.removeFromLeft(170));
-        row.removeFromLeft(8);
-        panel_.setBounds(row.removeFromLeft(170));
+    if (asioAuto_.isVisible()) {
+        asioAuto_.setBounds(boxes.removeFromRight(210));
+        boxes.removeFromRight(10);
     }
-    b.removeFromTop(4);
-    auto noteRow = b.removeFromTop(26);
-    noteRow.removeFromRight(98);  // (the logo)
-    if (restart_.isVisible()) restart_.setBounds(noteRow.removeFromRight(120));
-    note_.setBounds(noteRow);
-    b.removeFromTop(10);
+    clockLabel_.setBounds(names);
+    clock_.setBounds(boxes);
+    card.removeFromTop(8);
+    if (restart_.isVisible()) restart_.setBounds(card.removeFromRight(130));
+    note_.setBounds(card);
+    b.removeFromTop(18);
     // VB-CABLE at the bottom; the streams fill what's between.
-    auto cable = b.removeFromBottom(58);
-    cableTitle_.setBounds(cable.removeFromTop(18));
-    auto crow = cable.removeFromTop(28);
-    cableRate_.setBounds(crow.removeFromLeft(130));
-    crow.removeFromLeft(6);
-    cableLatency_.setBounds(crow.removeFromLeft(170));
-    crow.removeFromLeft(6);
-    cableApply_.setBounds(crow.removeFromLeft(90));
-    crow.removeFromLeft(10);
-    cableNote_.setBounds(crow);
-    b.removeFromBottom(10);
-    streamsTitle_.setBounds(b.removeFromTop(18));
+    auto cable = b.removeFromBottom(34);
+    cableTitle_.setBounds(cable.removeFromLeft(110));
+    cableRate_.setBounds(cable.removeFromLeft(130));
+    cable.removeFromLeft(10);
+    cableLatency_.setBounds(cable.removeFromLeft(180));
+    cable.removeFromLeft(10);
+    cableApply_.setBounds(cable.removeFromLeft(100));
+    cable.removeFromLeft(10);
+    cableNote_.setBounds(cable);
+    b.removeFromBottom(18);
+    streamsTitle_.setBounds(b.removeFromTop(24));
+    b.removeFromTop(6);
     streamsArea_ = b;
 }
 
 void AudioView::paint(Graphics& g) {
     g.fillAll(colours::background);
-    // The streams: each open device, which way, how its buffer is doing.
-    auto area = streamsArea_;
-    g.setColour(colours::panel);
-    g.fillRoundedRectangle(area.toFloat(), 4.0f);
-    area.reduce(8, 4);
-    const std::pair<String, int> columns[] = {{TRANS("Stream"), 200}, {TRANS("Device"), 250}, {TRANS("Dir"), 50},
-                                              {TRANS("Drift"), 90},   {TRANS("Under / over / resync"), 170}, {TRANS("State"), 0}};
-    auto rowAt = [&](int r) { return Rectangle<int>(area.getX(), area.getY() + r * 22, area.getWidth(), 22); };
-    auto cells = [&](Rectangle<int> row, const std::array<String, 6>& texts) {
-        for (size_t c = 0; c < 6; ++c) {
-            const int w = columns[c].second ? columns[c].second : row.getWidth();
-            g.drawText(texts[c], row.removeFromLeft(w).reduced(2, 0), Justification::centredLeft, true);
-        }
+    auto head = headArea_.withSizeKeepingCentre(headArea_.getWidth(), 72);
+    g.setColour(colours::text);
+    g.setFont(Font(FontOptions(32.0f, Font::bold)));
+    g.drawFittedText(String::fromUTF8(now_.name.c_str()), head.removeFromTop(40), Justification::centredLeft, 1, 0.6f);
+    const Colour state = now_.running ? colours::good : colours::hot;
+    auto line = head.removeFromTop(28);
+    g.setFont(Font(FontOptions(18.0f)));
+    g.setColour(state);
+    g.fillEllipse(line.removeFromLeft(12).toFloat().withSizeKeepingCentre(10.0f, 10.0f));
+    line.removeFromLeft(6);
+    auto say = [&](const String& text) {
+        const int w = GlyphArrangement::getStringWidthInt(g.getCurrentFont(), text) + 22;
+        g.drawText(text, line.removeFromLeft(w), Justification::centredLeft, false);
     };
-    g.setFont(Font(FontOptions(12.0f, Font::bold)));
+    say(now_.running ? TRANS("Running") : TRANS("Not running"));
+    if (now_.running && now_.rate > 0) {
+        g.setColour(colours::text);
+        say(String(now_.rate / 1000.0, now_.rate % 1000 == 0 ? 0 : 1) + " kHz");
+        say(TRANS("%1 samples").replace("%1", String(now_.block)));
+        say(String(1000.0 * now_.block / now_.rate, 1) + " ms");
+    }
+    g.setColour(colours::panel);
+    g.fillRoundedRectangle(cardArea_.toFloat(), 6.0f);
+
+    // The streams: each open device, how far it drifts and how its buffer is doing.
+    constexpr int kLine = 32;
+    auto area = streamsArea_;
+    const int rows = std::min(1 + std::max(1, static_cast<int>(streams_.size())), area.getHeight() / kLine);
+    g.fillRect(area.withHeight(rows * kLine));
+    auto cells = [&](int r, const std::array<String, 5>& texts, Colour last) {
+        auto row = area.withHeight(kLine).translated(0, r * kLine).reduced(12, 0);
+        const int w = row.getWidth();
+        const auto ink = g.getCurrentFont();
+        row.removeFromLeft(20);
+        g.drawText(texts[0], row.removeFromLeft(w * 24 / 100), Justification::centredLeft, true);
+        g.drawText(texts[1], row.removeFromLeft(w * 30 / 100), Justification::centredLeft, true);
+        g.drawText(texts[2], row.removeFromLeft(w * 12 / 100), Justification::centredRight, true);
+        g.drawText(texts[3], row.removeFromLeft(w * 13 / 100), Justification::centredRight, true);
+        row.removeFromLeft(24);
+        g.setColour(last);
+        g.setFont(ink);
+        g.drawText(texts[4], row, Justification::centredLeft, true);
+    };
+    g.setFont(Font(FontOptions(15.0f, Font::bold)));
     g.setColour(colours::dim);
-    cells(rowAt(0), {columns[0].first, columns[1].first, columns[2].first, columns[3].first, columns[4].first, columns[5].first});
-    g.setFont(Font(FontOptions(13.0f)));
-    if (streams_.empty()) {
-        g.drawText(TRANS("No active streams"), rowAt(1), Justification::centredLeft);
+    cells(0, {TRANS("Stream"), TRANS("Device"), TRANS("Drift"), TRANS("Dropouts"), TRANS("State")}, colours::dim);
+    g.setFont(Font(FontOptions(15.0f)));
+    if (streams_.empty() && rows > 1) {
+        g.setColour(colours::dim);
+        g.drawText(TRANS("No active streams"), area.withHeight(kLine).translated(0, kLine).reduced(12, 0), Justification::centredLeft);
         return;
     }
-    int r = 1;
-    for (const auto& s : streams_) {
-        const bool trouble = !s.open || s.lost || s.underruns || s.overruns || s.resyncs;
-        g.setColour(trouble ? colours::hot : colours::text);
-        const String state = !s.open ? String::fromUTF8(s.error.c_str()) : s.lost ? TRANS("lost") : s.direct ? TRANS("clock") : TRANS("ok");
-        cells(rowAt(r++), {String::fromUTF8(s.name.c_str()), String::fromUTF8(s.device.c_str()), s.input ? TRANS("in") : TRANS("out"),
-                           s.direct || !s.open ? String() : String(s.ppm, 1) + " ppm",
-                           s.direct || !s.open ? String()
-                                               : String(static_cast<int>(s.underruns)) + " / " + String(static_cast<int>(s.overruns)) + " / " +
-                                                     String(static_cast<int>(s.resyncs)),
-                           state});
-        if (rowAt(r).getBottom() > area.getBottom()) break;
+    for (int r = 1; r < rows; ++r) {
+        const auto& s = streams_[static_cast<size_t>(r - 1)];
+        const String name = String::fromUTF8(s.name.c_str());
+        const auto row = area.withHeight(kLine).translated(0, r * kLine);
+        g.setColour(colours::background);
+        g.fillRect(row.withHeight(1));
+        g.setColour(colourOf ? colourOf(name) : colours::dim);
+        g.fillRoundedRectangle(row.withTrimmedLeft(12).withWidth(10).withSizeKeepingCentre(10, 10).toFloat(), 2.0f);
+        const uint32_t dropouts = s.underruns + s.overruns + s.resyncs;
+        const bool broken = !s.open || s.lost;
+        const String state = !s.open ? String::fromUTF8(s.error.c_str()) : s.lost ? TRANS("lost") : TRANS("ok");
+        g.setColour(colours::text);
+        cells(r, {name, String::fromUTF8(s.device.c_str()), !s.open ? String("-") : s.direct ? TRANS("clock") : String(s.ppm, 1) + " ppm",
+                  !s.open || s.direct ? String("-") : String(static_cast<int>(dropouts)), state},
+              broken ? colours::hot : dropouts ? colours::warn : colours::good);
     }
 }
 
@@ -4330,21 +2323,7 @@ Overlay::~Overlay() { model_.removeChangeListener(this); }
 Button* Overlay::sceneKey(size_t i) { return i < scenes_.size() ? scenes_[i].get() : nullptr; }
 
 void Overlay::refresh() {
-    // Mic channels: those a source on an input device feeds (not pads, tape or an app).
-    std::set<uint32_t> inputs;
-    for (const Json& n : model_.graph()["nodes"])
-        if (n["kind"] == "source") {
-            const std::string d = n.value("device", "");
-            if (!d.empty() && d != "pads" && d != "tape" && d.rfind("app:", 0) != 0) inputs.insert(n["id"].get<uint32_t>());
-        }
-    std::vector<uint32_t> mics;
-    for (uint32_t id : model_.order())
-        if (auto n = model_.node(id); n && (*n)["kind"] == "channel")
-            for (const Json& e : model_.graph()["edges"])
-                if (e["to"].get<uint32_t>() == id && inputs.count(e["from"].get<uint32_t>())) {
-                    mics.push_back(id);
-                    break;
-                }
+    const std::vector<uint32_t> mics = model_.micChannels();
     const Json scenes = model_.controller().handle(Json{{"cmd", "scenes"}}).value("scenes", Json::array());
     const std::string shape = Json(mics).dump() + scenes.dump();
     if (shape == shape_ && getWidth() > 0) {
@@ -4365,7 +2344,7 @@ void Overlay::refresh() {
         scenes_.push_back(std::move(k));
     }
     const int rows = static_cast<int>(std::max<size_t>(1, mics_.size()));
-    setSize(kOverlayWidth, top() + kOverlayPad + rows * (kOverlayRow + 4) + (scenes_.empty() ? 0 : kOverlayKey + 4));
+    setSize(kOverlayWidth, kOverlayPad + kOverlayPad + rows * (kOverlayRow + 4) + (scenes_.empty() ? 0 : kOverlayKey + 4));
     resized();
     repaint();
 }
@@ -4387,22 +2366,8 @@ void Overlay::readLevels() {
             changed = true;
         }
     }
-    if (showLight_) {
-        const Light l = Light::now(model_);
-        changed = changed || !(l == light_);
-        light_ = l;
-    }
     // (a layered window on top: each repaint is copied to the screen whole, so only when it shows something new)
     if (changed) repaint();
-}
-
-int Overlay::top() const { return kOverlayPad + (showLight_ ? kOverlayRow + 4 : 0); }
-
-void Overlay::setShowLight(bool on) {
-    if (on == showLight_) return;
-    showLight_ = on;
-    shape_.clear();
-    refresh();
 }
 
 void Overlay::paint(Graphics& g) {
@@ -4411,25 +2376,14 @@ void Overlay::paint(Graphics& g) {
     g.fillRoundedRectangle(r, 6.0f);
     g.setColour(colours::line);
     g.drawRoundedRectangle(r.reduced(0.5f), 6.0f, 1.0f);
-    if (showLight_) {
-        auto row = Rectangle<int>(kOverlayPad, kOverlayPad, getWidth() - 2 * kOverlayPad, kOverlayRow);
-        paintLight(g, row.removeFromLeft(kOverlayRow).toFloat().reduced(2.0f), light_);
-        row.removeFromLeft(8);
-        String words = light_.talking ? TRANS("Talking") : light_.live ? TRANS("Live") : TRANS("Off");
-        if (light_.held) words << "  " << TRANS("Push to talk");
-        if (light_.recording) words << "  " << TRANS("Recording");
-        g.setColour(colours::text);
-        g.setFont(Font(FontOptions(13.0f, Font::bold)));
-        g.drawFittedText(words, row, Justification::centredLeft, 1, 0.8f);
-    }
     if (mics_.empty()) {
         g.setColour(colours::dim);
         g.setFont(Font(FontOptions(12.0f)));
-        g.drawText(TRANS("No mic channels"), Rectangle<int>(kOverlayPad, top(), getWidth() - 2 * kOverlayPad, kOverlayRow),
+        g.drawText(TRANS("No mic channels"), Rectangle<int>(kOverlayPad, kOverlayPad, getWidth() - 2 * kOverlayPad, kOverlayRow),
                    Justification::centredLeft);
         return;
     }
-    int y = top();
+    int y = kOverlayPad;
     for (size_t i = 0; i < mics_.size(); ++i) {
         auto row = Rectangle<int>(kOverlayPad, y, getWidth() - 2 * kOverlayPad, kOverlayRow);
         y += kOverlayRow + 4;
@@ -4462,7 +2416,7 @@ void Overlay::paint(Graphics& g) {
 
 void Overlay::resized() {
     const int rows = static_cast<int>(std::max<size_t>(1, mics_.size()));
-    auto b = Rectangle<int>(kOverlayPad, top() + rows * (kOverlayRow + 4), getWidth() - 2 * kOverlayPad, kOverlayKey);
+    auto b = Rectangle<int>(kOverlayPad, kOverlayPad + rows * (kOverlayRow + 4), getWidth() - 2 * kOverlayPad, kOverlayKey);
     const int n = static_cast<int>(scenes_.size());
     if (n == 0) return;
     const int w = (b.getWidth() - (n - 1) * 4) / n;
@@ -4486,267 +2440,7 @@ Light Light::of(const Json& j) {
 
 Light Light::now(Model& model) { return of(model.controller().handle(Json{{"cmd", "light"}})); }
 
-void paintLight(Graphics& g, Rectangle<float> area, const Light& l) {
-    const float d = std::min(area.getWidth(), area.getHeight());
-    auto dot = area.withSizeKeepingCentre(d, d);
-    if (l.recording) {
-        g.setColour(colours::hot);
-        g.drawEllipse(dot.reduced(1.0f), 2.5f);
-    }
-    dot = dot.reduced(d * 0.18f);
-    g.setColour(l.talking ? colours::good : l.live ? colours::good.withAlpha(0.4f) : colours::dim.withAlpha(0.35f));
-    g.fillEllipse(dot);
-    if (l.held) {
-        g.setColour(Colour(0xff4a90d9));
-        g.fillEllipse(dot.withSizeKeepingCentre(dot.getWidth() * 0.4f, dot.getHeight() * 0.4f));
-    }
-}
-
-bool lightSettings::screen() { return settings::getInt("light.screen", 0) != 0; }
-bool lightSettings::tray() { return settings::getInt("light.tray", 1) != 0; }
-bool lightSettings::vr() { return settings::getInt("light.vr", 1) != 0; }
-String lightSettings::midiDevice() { return settings::get("light.midi"); }
-int lightSettings::note(const char* signal) { return jlimit(-1, 127, settings::getInt("light.note." + String(signal), -1)); }
-
-LightDot::LightDot(Model& model) : model_(model) {
-    setOpaque(false);
-    setAlwaysOnTop(true);
-    setWantsKeyboardFocus(false);
-    setSize(kSize, kSize);
-    tick();
-    startTimerHz(20);
-}
-
-void LightDot::tick() {
-    const Light l = Light::now(model_);
-    if (l == light_) return;
-    light_ = l;
-    repaint();  // (only when it changes: a layered window is copied whole)
-}
-
-void LightDot::paint(Graphics& g) {
-    const auto r = getLocalBounds().toFloat();
-    g.setColour(colours::panel.withAlpha(0.85f));
-    g.fillEllipse(r);
-    paintLight(g, r.reduced(2.0f), light_);
-}
-
-void LightDot::mouseDown(const MouseEvent& e) { dragger_.startDraggingComponent(this, e); }
-void LightDot::mouseDrag(const MouseEvent& e) { dragger_.dragComponent(this, e, nullptr); }
-void LightDot::mouseUp(const MouseEvent&) {
-    if (onMoved) onMoved(getScreenPosition());
-}
-
-namespace {
-const char* const kSignals[] = {"live", "talking", "recording", "held"};
-}
-
-LightView::LightView(Model& model) : model_(model) {
-    title_.setFont(Font(FontOptions(15.0f, Font::bold)));
-    showLabel_.setText(TRANS("Show"), dontSendNotification);
-    midiLabel_.setText(TRANS("MIDI LEDs"), dontSendNotification);
-    screen_.setButtonText(TRANS("On screen"));
-    tray_.setButtonText(TRANS("Tray icon"));
-    vr_.setButtonText(TRANS("In SteamVR"));
-    screen_.setToggleState(lightSettings::screen(), dontSendNotification);
-    tray_.setToggleState(lightSettings::tray(), dontSendNotification);
-    vr_.setToggleState(lightSettings::vr(), dontSendNotification);
-    screen_.onClick = [this] {
-        settings::set("light.screen", screen_.getToggleState() ? 1 : 0);
-        if (onScreen) onScreen(screen_.getToggleState());
-    };
-    tray_.onClick = [this] {
-        settings::set("light.tray", tray_.getToggleState() ? 1 : 0);
-        if (onTray) onTray();
-    };
-    vr_.onClick = [this] {
-        settings::set("light.vr", vr_.getToggleState() ? 1 : 0);
-        if (onVr) onVr();
-    };
-    midi_.onChange = [this] {
-        settings::set("light.midi", midi_.getSelectedId() > 1 ? midi_.getText() : String());
-        if (onMidi) onMidi();
-    };
-    const String names[] = {TRANS("Live"), TRANS("Talking"), TRANS("Recording"), TRANS("Push to talk")};
-    for (size_t i = 0; i < 4; ++i) {
-        noteLabels_[i] = std::make_unique<Label>(String(), names[i]);
-        noteLabels_[i]->setJustificationType(Justification::centredRight);
-        notes_[i] = std::make_unique<TextEditor>();
-        auto& box = *notes_[i];
-        box.setInputRestrictions(3, "0123456789");
-        box.setJustification(Justification::centred);
-        box.setTextToShowWhenEmpty(TRANS("Note"), colours::dim);
-        const int n = lightSettings::note(kSignals[i]);
-        if (n >= 0) box.setText(String(n), dontSendNotification);
-        box.onTextChange = [this, i] {
-            const String s = notes_[i]->getText().trim();
-            settings::set("light.note." + String(kSignals[i]), s.isEmpty() ? -1 : jlimit(0, 127, s.getIntValue()));
-            if (onMidi) onMidi();
-        };
-        addAndMakeVisible(*noteLabels_[i]);
-        addAndMakeVisible(box);
-    }
-    for (Component* c : std::initializer_list<Component*>{&title_, &showLabel_, &midiLabel_, &screen_, &tray_, &vr_, &midi_}) addAndMakeVisible(c);
-    refresh();
-    startTimerHz(10);
-}
-
-void LightView::refresh() {
-    midi_.clear(dontSendNotification);
-    midi_.addItem(TRANS("None"), 1);
-    const String chosen = lightSettings::midiDevice();
-    int id = 2;
-    bool found = chosen.isEmpty();
-    for (const auto& name : midiOutputs ? midiOutputs() : std::vector<std::string>{}) {
-        midi_.addItem(String::fromUTF8(name.c_str()), id);
-        if (chosen == String::fromUTF8(name.c_str())) {
-            midi_.setSelectedId(id, dontSendNotification);
-            found = true;
-        }
-        ++id;
-    }
-    if (!found) {  // (saved, but not here now: kept)
-        midi_.addItem(chosen, id);
-        midi_.setSelectedId(id, dontSendNotification);
-    }
-    if (midi_.getSelectedId() == 0) midi_.setSelectedId(1, dontSendNotification);
-    timerCallback();
-}
-
-void LightView::timerCallback() {
-    if (!isShowing() && title_.getText().isNotEmpty()) return;
-    const Light l = Light::now(model_);
-    if (l == shown_ && title_.getText().isNotEmpty()) return;
-    shown_ = l;
-    String words = l.talking ? TRANS("Talking") : l.live ? TRANS("Live") : TRANS("Off");
-    if (l.held) words << ", " << TRANS("Push to talk");
-    if (l.recording) words << ", " << TRANS("Recording");
-    title_.setText(words, dontSendNotification);
-    repaint(preview_);
-}
-
-void LightView::resized() {
-    auto b = getLocalBounds().reduced(12);
-    auto row = b.removeFromTop(40);
-    preview_ = row.removeFromLeft(40);
-    row.removeFromLeft(12);
-    title_.setBounds(row);
-    b.removeFromTop(16);
-    row = b.removeFromTop(30);
-    showLabel_.setBounds(row.removeFromLeft(160));
-    screen_.setBounds(row.removeFromLeft(150));
-    tray_.setBounds(row.removeFromLeft(150));
-    vr_.setBounds(row.removeFromLeft(150));
-    b.removeFromTop(12);
-    row = b.removeFromTop(30);
-    midiLabel_.setBounds(row.removeFromLeft(160));
-    midi_.setBounds(row.removeFromLeft(300));
-    b.removeFromTop(12);
-    row = b.removeFromTop(30);
-    row.removeFromLeft(160);
-    for (size_t i = 0; i < 4; ++i) {
-        noteLabels_[i]->setBounds(row.removeFromLeft(i == 3 ? 110 : 90));
-        row.removeFromLeft(6);
-        notes_[i]->setBounds(row.removeFromLeft(56));
-        row.removeFromLeft(10);
-    }
-}
-
-void LightView::paint(Graphics& g) {
-    g.fillAll(colours::background);
-    paintLight(g, preview_.toFloat(), shown_);
-}
-
 // ---------------------------------------------------------------- SettingsView (General)
-
-// ---------------------------------------------------------------- MixMinusView
-
-MixMinusView::MixMinusView(Model& model) : model_(model) {
-    mainLabel_.setText(TRANS("Main mix"), dontSendNotification);
-    result_.setColour(Label::textColourId, colours::dim);
-    build_.setButtonText(TRANS("Build"));
-    build_.onClick = [this] {
-        const int m = main_.getSelectedItemIndex();
-        if (m < 0 || static_cast<size_t>(m) >= mains_.size()) return;
-        Json minus = Json::array(), stems = {{"voice", Json::array()}, {"music", Json::array()}, {"game", Json::array()}};
-        const char* kinds[] = {"", "voice", "music", "game"};
-        for (const auto& r : rows_) {
-            if (r->minus.getToggleState()) minus.push_back(r->node);
-            if (const int k = r->stem.getSelectedItemIndex(); k > 0) stems[kinds[k]].push_back(r->node);
-        }
-        const std::string error = model_.run(Json{{"cmd", "mixMinus"}, {"main", mains_[static_cast<size_t>(m)]}, {"minus", minus}, {"stems", stems}});
-        result_.setText(error.empty() ? TRANS("Built") : String::fromUTF8(error.c_str()), dontSendNotification);
-    };
-    for (Component* c : std::initializer_list<Component*>{&mainLabel_, &main_, &build_, &result_}) addAndMakeVisible(c);
-    model_.addChangeListener(this);
-    refresh();
-}
-
-MixMinusView::~MixMinusView() { model_.removeChangeListener(this); }
-
-void MixMinusView::setMain(uint32_t node) {
-    for (size_t i = 0; i < mains_.size(); ++i)
-        if (mains_[i] == node) main_.setSelectedItemIndex(static_cast<int>(i), dontSendNotification);
-}
-
-void MixMinusView::refresh() {
-    // Rebuilt when the strips it lists change (added, removed, renamed): what's ticked is kept.
-    std::string shape;
-    for (const char* kind : {"output", "bus", "channel"})
-        for (const Json& n : model_.nodes(kind)) shape += std::string(kind) + std::to_string(n.value("id", 0u)) + n.value("name", std::string()) + ";";
-    if (shape == shape_) return;
-    shape_ = shape;
-    const int wasIndex = main_.getSelectedItemIndex();
-    const uint32_t was = wasIndex >= 0 && static_cast<size_t>(wasIndex) < mains_.size() ? mains_[static_cast<size_t>(wasIndex)] : 0;
-    std::map<uint32_t, std::pair<bool, int>> kept;
-    for (const auto& r : rows_) kept[r->node] = {r->minus.getToggleState(), r->stem.getSelectedItemIndex()};
-    main_.clear(dontSendNotification);
-    mains_.clear();
-    for (const char* kind : {"output", "bus"})
-        for (const Json& n : model_.nodes(kind)) {
-            mains_.push_back(n["id"]);
-            main_.addItem(String::fromUTF8(n.value("name", "").c_str()), static_cast<int>(mains_.size()));
-        }
-    main_.setSelectedItemIndex(0, dontSendNotification);
-    setMain(was);
-    rows_.clear();
-    for (const char* kind : {"channel", "bus"})
-        for (const Json& n : model_.nodes(kind)) {
-            auto r = std::make_unique<Row>();
-            r->node = n["id"];
-            r->name.setText(String::fromUTF8(n.value("name", "").c_str()), dontSendNotification);
-            r->minus.setButtonText(TRANS("Minus"));
-            r->stem.addItemList({"-", TRANS("Voice"), TRANS("Music"), TRANS("Game")}, 1);
-            r->stem.setSelectedItemIndex(0, dontSendNotification);
-            if (auto k = kept.find(r->node); k != kept.end()) {
-                r->minus.setToggleState(k->second.first, dontSendNotification);
-                r->stem.setSelectedItemIndex(std::max(0, k->second.second), dontSendNotification);
-            }
-            for (Component* c : std::initializer_list<Component*>{&r->name, &r->minus, &r->stem}) addAndMakeVisible(c);
-            rows_.push_back(std::move(r));
-        }
-    result_.setText({}, dontSendNotification);
-    resized();
-}
-
-void MixMinusView::resized() {
-    auto b = getLocalBounds().reduced(12);
-    auto top = b.removeFromTop(28);
-    mainLabel_.setBounds(top.removeFromLeft(120));
-    main_.setBounds(top.removeFromLeft(240));
-    auto bottom = b.removeFromBottom(30);
-    build_.setBounds(bottom.removeFromLeft(140));
-    result_.setBounds(bottom.withTrimmedLeft(12));
-    b.removeFromTop(8);
-    for (auto& r : rows_) {
-        auto row = b.removeFromTop(28);
-        r->name.setBounds(row.removeFromLeft(220));
-        r->minus.setBounds(row.removeFromLeft(100));
-        r->stem.setBounds(row.removeFromLeft(120).reduced(0, 2));
-    }
-}
-
-void MixMinusView::paint(Graphics& g) { g.fillAll(colours::background); }
 
 // ---------------------------------------------------------------- PreflightView
 
@@ -4831,37 +2525,6 @@ void PreflightView::resized() {
 void PreflightView::paint(Graphics& g) { g.fillAll(colours::background); }
 
 SettingsView::SettingsView() {
-    // Recording: the format recordings end up in (WAV while recording), and where ffmpeg is.
-    recordLabel_.setText(TRANS("Recording format"), dontSendNotification);
-    ffmpegLabel_.setText("FFmpeg", dontSendNotification);
-    ffmpegState_.setColour(Label::textColourId, colours::dim);
-    ffmpegState_.setMinimumHorizontalScale(0.6f);
-    for (size_t i = 0; i < encode::formats().size(); ++i) recordFormat_.addItem(encode::formats()[i].label, static_cast<int>(i) + 1);
-    {
-        const auto* f = encode::find(settings::get("recordFormat", "wav"));
-        recordFormat_.setSelectedId(f ? static_cast<int>(f - encode::formats().data()) + 1 : 1, dontSendNotification);
-    }
-    recordFormat_.onChange = [this] {
-        const int i = recordFormat_.getSelectedId() - 1;
-        if (i >= 0) settings::set("recordFormat", String(encode::formats()[static_cast<size_t>(i)].id));
-    };
-    pickFfmpeg_.setButtonText(TRANS("Pick..."));
-    pickFfmpeg_.onClick = [this] {
-        chooser_ = std::make_unique<FileChooser>("ffmpeg.exe", File(), "ffmpeg.exe");
-        chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this](const FileChooser& fc) {
-            if (fc.getResult().existsAsFile()) settings::set("ffmpeg", fc.getResult().getFullPathName());
-            showFfmpeg();
-        });
-    };
-    pathFfmpeg_.setButtonText(TRANS("Use PATH"));
-    pathFfmpeg_.onClick = [this] {
-        settings::set("ffmpeg", String());
-        showFfmpeg();
-    };
-    for (Component* c : std::initializer_list<Component*>{&recordLabel_, &recordFormat_, &ffmpegLabel_, &ffmpegState_, &pickFfmpeg_, &pathFfmpeg_})
-        addAndMakeVisible(c);
-    showFfmpeg();
-
     // Updates.
     updateLabel_.setText(TRANS("Updates"), dontSendNotification);
     showAsioLogo(asioLogo_);
@@ -4941,24 +2604,6 @@ SettingsView::SettingsView() {
         addAndMakeVisible(t);
     }
 
-    themeLabel_.setText(TRANS("Theme"), dontSendNotification);
-    {
-        const String chosen = settings::get("theme", "dark");
-        int id = 1;
-        for (const auto& [key, name] : colours::themes()) {
-            theme_.addItem(TRANS(name), id);
-            if (chosen == key) theme_.setSelectedId(id, dontSendNotification);
-            ++id;
-        }
-        if (theme_.getSelectedId() == 0) theme_.setSelectedId(1, dontSendNotification);
-    }
-    theme_.onChange = [this] {
-        const int i = theme_.getSelectedItemIndex();
-        if (i < 0) return;
-        settings::set("theme", String(colours::themes()[static_cast<size_t>(i)].first));
-        note_.setText(TRANS("Applies after restart"), dontSendNotification);
-        restart_.setVisible(restartNow != nullptr);
-    };
     tips_.setButtonText(TRANS("Tips"));
     tips_.setToggleState(tips::on(), dontSendNotification);
     tips_.onClick = [this] { tips::setOn(tips_.getToggleState()); };
@@ -4967,14 +2612,7 @@ SettingsView::SettingsView() {
         tips::showAgain();
         tips_.setToggleState(true, dontSendNotification);
     };
-    for (Component* c : std::initializer_list<Component*>{&themeLabel_, &theme_, &tips_, &tipsAgain_}) addAndMakeVisible(c);
-    zoomLabel_.setText(TRANS("Zoom"), dontSendNotification);
-    for (int z : {75, 90, 100, 110, 125, 150, 175, 200}) zoom_.addItem(String(z) + "%", z);
-    zoom_.setSelectedId(settings::getInt("zoom", 100), dontSendNotification);
-    zoom_.onChange = [this] {
-        settings::set("zoom", zoom_.getSelectedId());
-        applyZoom();
-    };
+    for (Component* c : std::initializer_list<Component*>{&tips_, &tipsAgain_}) addAndMakeVisible(c);
     startLabel_.setText(TRANS("Start with Windows"), dontSendNotification);
     startWithWindows_.setButtonText(TRANS("In the tray"));
     startWithWindows_.setToggleState(windows::startup::enabled(startupName), dontSendNotification);
@@ -4984,9 +2622,6 @@ SettingsView::SettingsView() {
         if (!windows::startup::set(startupName, command.toWideCharPointer(), startWithWindows_.getToggleState()))
             startWithWindows_.setToggleState(windows::startup::enabled(startupName), dontSendNotification);
     };
-    steamVr_.setButtonText(TRANS("SteamVR overlay"));
-    steamVr_.setToggleState(settings::getInt("steamvr", 1) != 0, dontSendNotification);
-    steamVr_.onClick = [this] { settings::set("steamvr", steamVr_.getToggleState() ? 1 : 0); };
     boostLabel_.setText(TRANS("Windows audio"), dontSendNotification);
     boostState_.setColour(Label::textColourId, colours::dim);
     boost_.setButtonText(TRANS("Boost"));
@@ -5010,7 +2645,7 @@ SettingsView::SettingsView() {
     pin_.setButtonText(TRANS("Pin to one core"));
     pin_.setToggleState(settings::getInt("boostPin", 0) != 0, dontSendNotification);
     pin_.onClick = [this] { settings::set("boostPin", pin_.getToggleState() ? 1 : 0); };  // (from the next Boost)
-    for (Component* c : std::initializer_list<Component*>{&zoomLabel_, &zoom_, &startLabel_, &startWithWindows_, &steamVr_, &boostLabel_, &boostState_, &boost_, &unboost_, &pin_})
+    for (Component* c : std::initializer_list<Component*>{&startLabel_, &startWithWindows_, &boostLabel_, &boostState_, &boost_, &unboost_, &pin_})
         addAndMakeVisible(c);
     showBoost();
 }
@@ -5049,10 +2684,6 @@ void SettingsView::showBoost() {
     unboost_.setEnabled(s.priority != windows::boost::Priority::normal || s.pinnedCore >= 0);
 }
 
-void SettingsView::applyZoom() {
-    Desktop::getInstance().setGlobalScaleFactor(static_cast<float>(jlimit(75, 200, settings::getInt("zoom", 100))) / 100.0f);
-}
-
 void SettingsView::resized() {
     auto b = getLocalBounds().reduced(12);
     auto row = b.removeFromTop(30);
@@ -5077,16 +2708,8 @@ void SettingsView::resized() {
     for (auto* t : notices_) t->setBounds(row.removeFromLeft(130));
     b.removeFromTop(12);
     row = b.removeFromTop(30);
-    zoomLabel_.setBounds(row.removeFromLeft(160));
-    zoom_.setBounds(row.removeFromLeft(120));
-    row.removeFromLeft(40);
-    themeLabel_.setBounds(row.removeFromLeft(70));
-    theme_.setBounds(row.removeFromLeft(180));
-    b.removeFromTop(12);
-    row = b.removeFromTop(30);
     startLabel_.setBounds(row.removeFromLeft(160));
     startWithWindows_.setBounds(row.removeFromLeft(200));
-    steamVr_.setBounds(row.removeFromLeft(200));
     b.removeFromTop(12);
     row = b.removeFromTop(30);
     boostLabel_.setBounds(row.removeFromLeft(160));
@@ -5096,17 +2719,6 @@ void SettingsView::resized() {
     row.removeFromLeft(12);
     pin_.setBounds(row.removeFromLeft(170));
     boostState_.setBounds(row);
-    b.removeFromTop(12);
-    row = b.removeFromTop(30);
-    recordLabel_.setBounds(row.removeFromLeft(160));
-    recordFormat_.setBounds(row.removeFromLeft(240));
-    b.removeFromTop(12);
-    row = b.removeFromTop(30);
-    ffmpegLabel_.setBounds(row.removeFromLeft(160));
-    pathFfmpeg_.setBounds(row.removeFromRight(110));
-    row.removeFromRight(8);
-    pickFfmpeg_.setBounds(row.removeFromRight(90));
-    ffmpegState_.setBounds(row.withTrimmedRight(8));
     b.removeFromTop(12);
     row = b.removeFromTop(30);
     updateLabel_.setBounds(row.removeFromLeft(160));
@@ -5143,11 +2755,6 @@ void SettingsView::showRelease(const update::Release& latest, const String& erro
     }
 }
 
-void SettingsView::showFfmpeg() {
-    const File f = encode::ffmpeg();
-    ffmpegState_.setText(f == File() ? TRANS("Not found") : f.getFullPathName(), dontSendNotification);
-}
-
 void SettingsView::paint(Graphics& g) { g.fillAll(colours::background); }
 
 // ---------------------------------------------------------------- SettingsPanel
@@ -5158,22 +2765,59 @@ SettingsPanel::SettingsPanel() {
     missing_.setJustificationType(Justification::centred);
     addChildComponent(missing_);
     addChildComponent(tip_);
+    find_.setTextToShowWhenEmpty(TRANS("Find"), colours::dim);
+    find_.setFont(Font(FontOptions(15.0f)));
+    find_.setColour(TextEditor::backgroundColourId, colours::background);
+    find_.setColour(TextEditor::outlineColourId, colours::line);
+    find_.onTextChange = [this] { resized(); };
+    find_.onReturnKey = [this] {  // (the first page left)
+        for (auto& p : pages_)
+            if (p.button->isVisible()) return show(p.id);
+    };
+    find_.onEscapeKey = [this] {
+        find_.clear();
+        resized();
+    };
+    addAndMakeVisible(find_);
     tip_.onChange = [this] { resized(); };
 }
 
-void SettingsPanel::addPage(const String& id, const String& title, Component* view) {
+namespace {
+// A page in the Settings list: its name at the left, the chosen one filled.
+struct PageKey : TextButton {
+    using TextButton::TextButton;
+    void paintButton(Graphics& g, bool over, bool) override {
+        const auto box = getLocalBounds().toFloat();
+        if (getToggleState() || over) {
+            g.setColour(getToggleState() ? colours::accent : colours::raised.withAlpha(0.6f));
+            g.fillRoundedRectangle(box, 4.0f);
+        }
+        g.setColour(getToggleState() ? colours::on(colours::accent) : colours::text);
+        g.setFont(Font(FontOptions(16.0f, Font::bold)));
+        g.drawFittedText(getButtonText(), getLocalBounds().reduced(12, 0), Justification::centredLeft, 1, 0.7f);
+    }
+};
+}  // namespace
+
+void SettingsPanel::addPage(const String& group, const String& id, const String& title, const String& words, Component* view) {
     Page p;
+    p.group = group;
     p.id = id;
     p.title = title;
+    p.words = words;
     p.view = view;
-    p.button = std::make_unique<TextButton>(title);
-    p.button->setClickingTogglesState(false);
-    p.button->setColour(TextButton::buttonOnColourId, colours::accent.darker(0.35f));
+    p.button = std::make_unique<PageKey>(title);
     p.button->onClick = [this, id] { show(id); };
     addAndMakeVisible(*p.button);
     pages_.push_back(std::move(p));
     if (current_.isEmpty()) show(id);
     resized();
+}
+
+std::vector<std::array<String, 3>> SettingsPanel::pages() const {
+    std::vector<std::array<String, 3>> out;
+    for (const auto& p : pages_) out.push_back({p.id, p.title, p.words});
+    return out;
 }
 
 void SettingsPanel::setPageView(const String& id, Component* view) {
@@ -5211,21 +2855,38 @@ Button* SettingsPanel::pageButton(const String& id) {
 
 void SettingsPanel::resized() {
     auto b = getLocalBounds();
-    auto side = b.removeFromLeft(170).reduced(10, 12);
+    auto side = b.removeFromLeft(kSide).reduced(12, 14);
+    find_.setBounds(side.removeFromTop(32));
+    find_.setIndents(8, 7);
+    // The pages whose title or words have every word typed, under their group's name.
+    const auto words = StringArray::fromTokens(find_.getText().toLowerCase(), " ", "");
+    headings_.clear();
     for (auto& p : pages_) {
-        p.button->setBounds(side.removeFromTop(32));
-        side.removeFromTop(6);
+        const String hay = (p.title + " " + p.words).toLowerCase();
+        const bool shown = std::all_of(words.begin(), words.end(), [&](const String& w) { return hay.contains(w); });
+        p.button->setVisible(shown);
+        if (!shown) continue;
+        if (headings_.empty() || headings_.back().first != p.group) {
+            side.removeFromTop(12);
+            headings_.push_back({p.group, side.removeFromTop(24).getY()});
+        }
+        p.button->setBounds(side.removeFromTop(34));
+        side.removeFromTop(2);
     }
     if (tip_.isVisible()) tip_.setBounds(b.removeFromBottom(TipBar::kHeight));
     for (auto& p : pages_)
         if (p.id == current_ && p.view) p.view->setBounds(b);
     missing_.setBounds(b);
+    repaint();
 }
 
 void SettingsPanel::paint(Graphics& g) {
     g.fillAll(colours::background);
-    g.setColour(colours::panel);
-    g.fillRect(getLocalBounds().removeFromLeft(170));
+    g.setColour(colours::panel.interpolatedWith(colours::background, 0.35f));
+    g.fillRect(getLocalBounds().removeFromLeft(kSide));
+    g.setColour(colours::dim);
+    g.setFont(Font(FontOptions(14.0f)));
+    for (const auto& [name, y] : headings_) g.drawText(name, 24, y, kSide - 36, 24, Justification::centredLeft);
 }
 
 // ---------------------------------------------------------------- MainComponent
@@ -5259,31 +2920,29 @@ Rectangle<int> MainComponent::toolWindowContentSize(const String& tool) {
 
 MainComponent::MainComponent(Model& model, std::string scanTool, std::string info)
     : model_(model), info_(std::move(info)), mixer_(model), devices_(model),
-      plugins_(model, std::move(scanTool)), midi_(model), hotkeys_(model), mixMinus_(model), preflight_(model), lightPage_(model) {
+      plugins_(model, std::move(scanTool)), midi_(model), recording_(model), hotkeys_(model), preflight_(model) {
     // Settings: a page each (Audio arrives with what it works on: setAudioSystem).
-    settingsPanel_.addPage("general", TRANS("General"), &settings_);
-    settingsPanel_.addPage("preflight", TRANS("Check"), &preflight_);
-    settingsPanel_.addPage("mixminus", TRANS("Mix-minus"), &mixMinus_);
+    const String sound = TRANS("Sound"), control = TRANS("Control");
+    settingsPanel_.addPage(sound, "audio", TRANS("Audio"), "clock asio buffer rate sample built-in streams drift vb-cable cable restart", nullptr);
+    settingsPanel_.addPage(sound, "recording", TRANS("Recording"), "record folder file name format wav flac mp3 ffmpeg", &recording_);
+    settingsPanel_.addPage(sound, "devices", TRANS("Devices"), "volume mute default format sync rate sample windows", &devices_);
+    settingsPanel_.addPage(sound, "preflight", TRANS("Check"), "pre-flight preflight problems fix defaults cable solo", &preflight_);
+    settingsPanel_.addPage(control, "hotkeys", TRANS("Hotkeys"), "keys keyboard push to talk global", &hotkeys_);
+    settingsPanel_.addPage(control, "midi", TRANS("MIDI"), "controller learn mapping", &midi_);
+    settingsPanel_.addPage("Faider", "general", TRANS("General"), "language settings file warn muted talking notices tips updates boost start report", &settings_);
+    settingsPanel_.addPage("Faider", "appearance", TRANS("Appearance"), "theme zoom colours strip width plugin panel height show pan solo record loudness", &appearance_);
+    settingsPanel_.addPage("Faider", "plugins", TRANS("Plugins"), "scan vst3 clap lv2 folders", &plugins_);
+    settingsPanel_.show("general");
+    appearance_.onDesk = [this] { mixer_.applyLook(); };
     preflight_.openPage = [this](const String& page) { openTool(page); };
-    settingsPanel_.addPage("audio", TRANS("Audio"), nullptr);
-    settingsPanel_.addPage("devices", TRANS("Devices"), &devices_);
-    settingsPanel_.addPage("plugins", TRANS("Plugins"), &plugins_);
-    settingsPanel_.addPage("midi", TRANS("MIDI"), &midi_);
     midi_.onMap = [this] {
         mixer_.setMapping(true);
         if (auto* top = getTopLevelComponent()) top->toFront(true);
     };
-    settingsPanel_.addPage("hotkeys", TRANS("Hotkeys"), &hotkeys_);
-    settingsPanel_.addPage("light", TRANS("Light"), &lightPage_);
     settingsPanel_.setSize(toolSize("settings").getWidth(), toolSize("settings").getHeight());
     mixer_.onTool = [this](const String& tool) {
         if (tool == "manual") {  // (the manual's page, in the browser)
             URL(kManualUrl).launchInDefaultBrowser();
-            return;
-        }
-        if (tool.startsWith("mixminus:")) {  // (from an output's menu: that output as the main mix)
-            openTool("mixminus");
-            mixMinus_.setMain(static_cast<uint32_t>(tool.fromFirstOccurrenceOf(":", false, false).getIntValue()));
             return;
         }
         if (tool == "mini" || tool == "overlay") {
@@ -5323,8 +2982,6 @@ void MainComponent::openTool(const String& tool) {
     if (page == "midi") midi_.refresh();
     if (page == "devices") devices_.refresh();
     if (page == "hotkeys") hotkeys_.refresh();
-    if (page == "light") lightPage_.refresh();
-    if (page == "mixminus") mixMinus_.refresh();
     if (page == "preflight") preflight_.run();
     const String title = TRANS("Settings");
     settingsPanel_.tip().offer(page);
@@ -5341,6 +2998,17 @@ void MainComponent::openTool(const String& tool) {
 void MainComponent::setAudioSystem(AudioSystem* system) {
     settingsPanel_.setPageView("audio", nullptr);  // (the old view goes: the panel lets go of it first)
     audio_ = system ? std::make_unique<AudioView>(*system) : nullptr;
+    if (audio_)
+        audio_->colourOf = [this](const String& name) {
+            for (const Json& n : model_.graph()["nodes"])
+                if (str(n, "name") == name) {  // (a source: the strip it feeds)
+                    for (const Json& e : model_.graph()["edges"])
+                        if (n["kind"] == "source" && e["from"] == n["id"] && !e.value("key", false))
+                            if (const auto to = model_.node(e["to"]); to && (*to)["kind"] == "channel") return colours::forNode(*to);
+                    return colours::forNode(n);
+                }
+            return colours::dim;
+        };
     settingsPanel_.setPageView("audio", audio_.get());
 }
 void MainComponent::changeListenerCallback(ChangeBroadcaster*) {
@@ -5497,21 +3165,7 @@ void MainComponent::openPalette() {
     std::vector<Palette::Item> items;
     auto add = [&](const String& title, const String& words, std::function<void()> run) { items.push_back({title, words, std::move(run)}); };
     const String settingsWord = TRANS("Settings");
-    struct Page {
-        const char* id;
-        String title;
-        const char* words;
-    };
-    for (const Page& p : {Page{"general", TRANS("General"), "language settings file warn muted talking notices"},
-                          Page{"preflight", TRANS("Check"), "pre-flight preflight problems fix defaults cable solo"},
-                          Page{"mixminus", TRANS("Mix-minus"), "mix minus stems guest call feed voice music game"},
-                          Page{"audio", TRANS("Audio"), "clock asio buffer rate sample built-in streams drift vb-cable cable restart"},
-                          Page{"devices", TRANS("Devices"), "volume mute default format sync rate sample windows"},
-                          Page{"plugins", TRANS("Plugins"), "scan vst3 clap lv2 folders"},
-                          Page{"midi", TRANS("MIDI"), "controller learn mapping"},
-                          Page{"hotkeys", TRANS("Hotkeys"), "keys keyboard push to talk global"},
-})
-        add(settingsWord + ": " + p.title, p.words, [this, id = String(p.id)] { openTool(id); });
+    for (const auto& [id, title, words] : settingsPanel_.pages()) add(settingsWord + ": " + title, words, [this, page = id] { openTool(page); });
     add(TRANS("Mini mixer"), "tray window", [this] { if (onWindow) onWindow("mini"); });
     add(TRANS("Overlay"), "game window", [this] { if (onWindow) onWindow("overlay"); });
     add(TRANS("Manual"), "help guide", [] { URL(kManualUrl).launchInDefaultBrowser(); });

@@ -33,6 +33,8 @@ public:
     bool connected(uint32_t from, uint32_t to) const;
     std::optional<uint32_t> keyOf(uint32_t node) const;
     uint32_t nextId() const;
+    // The channels a microphone feeds: a source on an input device (not pads, tape or an app).
+    std::vector<uint32_t> micChannels() const;
 
     // ---- the selection the views share ----
     uint32_t selected() const { return selected_; }
@@ -47,6 +49,9 @@ public:
     std::string setKey(uint32_t from, uint32_t to);  // replaces the node's key
     std::string clearKey(uint32_t node);
     std::string setFader(uint32_t node, float db);
+    // What `from` sends to a mix it goes to (dB, as a fader).
+    std::string setSend(uint32_t from, uint32_t to, float db);
+    float send(uint32_t from, uint32_t to) const;
     std::string setPan(uint32_t node, float pan);
     std::string setMute(uint32_t node, bool muted);
     std::string rename(uint32_t node, const std::string& name);
@@ -65,6 +70,13 @@ public:
     std::string removeSection(uint32_t node, uint32_t slot);
     std::string moveSection(uint32_t node, uint32_t slot, int by);
     std::string applyPreset(uint32_t node, const std::string& preset);  // BROADCAST, CALLS, CLEAN
+    // Presets of the user's own: a strip's plugins with all their settings, or (with a slot) one
+    // plugin's. A file each, in the settings' folder. By name; saving over one replaces it.
+    const std::vector<std::string>& presets(const std::string& plugin = {});  // (a plugin's id: that plugin's)
+    std::string savePreset(uint32_t node, const std::string& name, int slot = -1);
+    std::string loadPreset(uint32_t node, const std::string& name, int slot = -1);
+    void deletePreset(const std::string& name, const std::string& plugin = {});
+    std::string resetSection(uint32_t node, uint32_t slot);  // its settings as they come
 
     std::string addPlugin(const hosts::PluginInfo& info);  // to the catalog: then it's a section like any
     // A full scan of `folders` finished: what was found is kept, what was in them before and wasn't
@@ -106,6 +118,7 @@ public:
 
 private:
     void refresh();
+    std::map<std::string, std::vector<std::string>> presets_;  // (by plugin; "": strips') as last read
     Json slotsOf(uint32_t node);  // the setStack form of the current stack
     void logSection(uint32_t node, const std::string& what, const std::string& section);
 

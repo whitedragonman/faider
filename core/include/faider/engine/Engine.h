@@ -60,6 +60,11 @@ struct NodeState {
     std::array<float, graph::kMaxChannels> applied{1, 1, 1, 1, 1, 1, 1, 1};  // (audio thread) each channel's last gain
     std::unique_ptr<Loudness> loudness;  // Outputs only
 };
+// A route into a bus or an output: its level (what one input sends to one mix), ramped as a fader is.
+struct SendState {
+    std::atomic<float> db{0.0f};
+    float applied = 1.0f;  // (audio thread) the last gain
+};
 inline constexpr float kFaderMin = -96.0f;
 inline constexpr float kFaderMax = 12.0f;
 
@@ -80,6 +85,7 @@ struct Program {
         std::shared_ptr<NodeState> state;  // null for a Source
         std::array<std::shared_ptr<OutputPort>, 2> taps;  // copies of what the node passes (after its fader)
         std::vector<std::shared_ptr<DelayLine>> delays;  // one per plan input; null where no delay
+        std::vector<std::shared_ptr<SendState>> sends;   // one per plan input; null into a channel
     };
     std::vector<Step> steps;
 };
@@ -126,6 +132,10 @@ public:
     // A node's fader (dB, kFaderMin..kFaderMax; clamped) and mute; the next block ramps to them.
     EngineError setFader(NodeId node, float db);
     EngineError setMuted(NodeId node, bool muted);
+    // The level of a route into a bus or an output (dB, as a fader; 0: as it is). Kept while both
+    // nodes are there, so a route taken off and made again has it still.
+    EngineError setSend(NodeId from, NodeId to, float db);
+    float send(NodeId from, NodeId to) const;
     // Ducking: a gain on top of the fader (0 dB: none; -60 and below: silence), set by the
     // controller's duck rules so the fader itself (and what it says) never moves.
     EngineError setDuck(NodeId node, float db);
@@ -195,6 +205,7 @@ private:
     std::map<uint32_t, std::shared_ptr<OutputPort>> outputs_;
     std::map<uint32_t, std::array<std::shared_ptr<OutputPort>, kTapSlots>> taps_;
     std::map<std::pair<uint32_t, uint32_t>, std::shared_ptr<DelayLine>> delays_;  // by (from, to)
+    std::map<std::pair<uint32_t, uint32_t>, std::shared_ptr<SendState>> sends_;   // by (from, to)
     graph::Exchange<Program> programs_;
 
     std::array<Command, kQueueSize> queue_{};

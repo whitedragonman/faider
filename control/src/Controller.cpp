@@ -4,6 +4,8 @@
 #include "faider/control/Base64.h"
 #include "faider/control/Plugins.h"
 
+#include <cstring>
+#include <filesystem>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -245,7 +247,10 @@ Json Controller::graphJson() const {
         if (auto it = colours_.find(n.id.value); it != colours_.end()) j["colour"] = it->second;
         nodes.push_back(j);
     }
-    for (const auto& e : engine_.graph().edges()) edges.push_back({{"from", e.from.value}, {"to", e.to.value}, {"key", e.key}});
+    for (const auto& e : engine_.graph().edges()) {
+        edges.push_back({{"from", e.from.value}, {"to", e.to.value}, {"key", e.key}});
+        if (const auto* to = engine_.graph().find(e.to); !e.key && to->kind != NodeKind::Channel) edges.back()["db"] = engine_.send(e.from, e.to);
+    }
     // The order the desk shows nodes in: the chosen one, then the rest (sources, channels, buses,
     // outputs, as added).
     Json order = Json::array();
@@ -325,9 +330,10 @@ std::string Controller::buildStack(const graph::Node& node, const Json& slots, s
         const auto* d = findModifier(id);
         const bool plugin = id.rfind("clap:", 0) == 0 || id.rfind("vst3:", 0) == 0 || id.rfind("lv2:", 0) == 0;
         const std::string label = node.name + ": " + s.value("name", plugin ? id.substr(id.find(':') + 1) : id);
-        // A plugin that has gone or won't load: left out (and said), so the rest of the session
-        // still loads.
-        if (!d && plugin && leftOut) {
+        // A plugin that has gone or won't load, or a built-in one Faider no longer has: left out (and
+        // said), so the rest of the session still loads.
+        static constexpr std::string_view kRetired[] = {"dev.faider.robot", "dev.faider.echo", "dev.faider.radio", "dev.faider.pitch", "dev.faider.tone"};
+        if (!d && leftOut && (plugin || std::find(std::begin(kRetired), std::end(kRetired), id) != std::end(kRetired))) {
             leftOut->push_back(label);
             continue;
         }
@@ -414,6 +420,11 @@ std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) 
         p.step.label = "fader";
         p.step.undo = {{{"cmd", "setFader"}, {"node", n}, {"db", engine_.fader(NodeId{n})}}};
         p.step.merge = "fader:" + std::to_string(n);
+    } else if (cmd == "setSend") {
+        const uint32_t from = nodeIdField(request, "from"), to = nodeIdField(request, "to");
+        p.step.label = "mix level";
+        p.step.undo = {{{"cmd", "setSend"}, {"from", from}, {"to", to}, {"db", engine_.send(NodeId{from}, NodeId{to})}}};
+        p.step.merge = "send:" + std::to_string(from) + ":" + std::to_string(to);
     } else if (cmd == "setPan") {
         const uint32_t n = nodeOf();
         p.step.label = "pan";
@@ -441,7 +452,7 @@ std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) 
         const uint32_t n = nodeOf();
         auto stack = engine_.stack(NodeId{n});
         if (!stack) return std::nullopt;
-        p.step.label = "sections";
+        p.step.label = "plugins";
         p.step.undo = {{{"cmd", "setStack"}, {"node", n}, {"slots", slotsJson(*stack)}}};
     } else if (cmd == "setColour") {
         const uint32_t n = nodeOf();
@@ -471,6 +482,7 @@ std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) 
             std::vector<Duck> ducks;
             std::vector<MidiMapping> midi;
             Json order;
+            std::map<std::pair<uint32_t, uint32_t>, float> sends;
         };
         auto before = std::make_shared<Before>();
         before->graph = engine_.graph();
@@ -478,6 +490,8 @@ std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) 
         before->ducks = ducks_;
         before->midi = midi_;
         before->order = graphJson()["order"];
+        for (const auto& e : before->graph.edges())
+            if (!e.key) before->sends[{e.from.value, e.to.value}] = engine_.send(e.from, e.to);
         for (const auto& n : before->graph.nodes()) {
             if (auto s = engine_.stack(n.id)) before->stacks[n.id.value] = s;
             Json j = Json::object();
@@ -510,8 +524,10 @@ std::optional<Controller::Pending> Controller::prepareUndo(const Json& request) 
                 }
             }
             for (const auto& e : was.edges())
-                if (std::find(now.edges().begin(), now.edges().end(), e) == now.edges().end())
+                if (std::find(now.edges().begin(), now.edges().end(), e) == now.edges().end()) {
                     edits.push_back({{"op", e.key ? "connectKey" : "connect"}, {"from", e.from.value}, {"to", e.to.value}});
+                    if (!e.key) edits.back()["db"] = before->sends[{e.from.value, e.to.value}];
+                }
             if (edits.empty()) return;
             step.undo.push_back({{"cmd", "apply"}, {"edits", edits}});
             // The nodes that came back: as they were.
@@ -680,49 +696,6 @@ Json Controller::handleOne(const Json& request) {
             emit({{"event", "ducks"}});
         } else if (cmd == "preflight") {
             reply["checks"] = preflight();
-        } else if (cmd == "mixMinus") {
-            // A feed per guest: an output with what feeds the main mix, but the guest (and whatever the
-            // guest feeds); and a stem output per kind, fed by the strips given. Outputs on no device
-            // yet (pick theirs). One step.
-            const auto& g = engine_.graph();
-            const uint32_t main = nodeIdField(request, "main");
-            const graph::Node* mainNode = g.find(NodeId{main});
-            if (!mainNode || (mainNode->kind != NodeKind::Output && mainNode->kind != NodeKind::Bus)) return fail("main: an output or bus");
-            uint32_t next = 1;
-            for (const auto& n : g.nodes()) next = std::max(next, n.id.value + 1);
-            Json edits = Json::array(), made = Json::array();
-            auto nameOf = [&](uint32_t id) { const auto* n = g.find(NodeId{id}); return n ? n->name : std::string(); };
-            for (const Json& guest : request.value("minus", Json::array())) {
-                const uint32_t gid = guest.get<uint32_t>();
-                if (!g.find(NodeId{gid})) return fail("no such strip");
-                std::set<uint32_t> fedByGuest{gid};  // (the guest, and anything with the guest in it)
-                std::vector<uint32_t> stack{gid};
-                while (!stack.empty()) {
-                    const uint32_t at = stack.back();
-                    stack.pop_back();
-                    for (const auto& e : g.edges())
-                        if (!e.key && e.from.value == at && fedByGuest.insert(e.to.value).second) stack.push_back(e.to.value);
-                }
-                const uint32_t out = next++;
-                edits.push_back({{"op", "addNode"}, {"id", out}, {"kind", "output"}, {"name", "Minus " + nameOf(gid)}, {"channels", mainNode->channels}});
-                for (const auto& e : g.edges())
-                    if (!e.key && e.to.value == main && !fedByGuest.count(e.from.value)) edits.push_back({{"op", "connect"}, {"from", e.from.value}, {"to", out}});
-                made.push_back(out);
-            }
-            for (const char* kind : {"voice", "music", "game"}) {
-                const Json strips = request.value("stems", Json::object()).value(kind, Json::array());
-                if (strips.empty()) continue;
-                const uint32_t out = next++;
-                std::string title = kind;
-                title[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(title[0])));
-                edits.push_back({{"op", "addNode"}, {"id", out}, {"kind", "output"}, {"name", "Stem " + title}, {"channels", 2}});
-                for (const Json& s : strips) edits.push_back({{"op", "connect"}, {"from", s}, {"to", out}});
-                made.push_back(out);
-            }
-            if (made.empty()) return fail("nothing chosen");
-            Json r = handle(Json{{"cmd", "apply"}, {"edits", edits}});
-            if (!r.value("ok", false)) return r;
-            reply["made"] = made;
         } else if (cmd == "headphoneEq") {
             // AutoEq's ParametricEQ.txt into the node's Headphone EQ (added at the end if it has none). One step.
             const uint32_t node = nodeIdField(request, "node");
@@ -838,6 +811,9 @@ Json Controller::handleOne(const Json& request) {
             if (std::any_of(hotkeys_.begin(), hotkeys_.end(), [&](const Hotkey& h) { return h.node && removed.count(h.node); })) releaseHeld();
             if (auto rejection = engine_.apply(edits))
                 return fail(std::string("edit ") + std::to_string(rejection->editIndex) + ": " + graph::toString(rejection->error));
+            for (const Json& e : list)  // (a route made with its level)
+                if (e.value("op", "") == "connect" && e.contains("db") && e["db"].is_number())
+                    engine_.setSend(NodeId{nodeIdField(e, "from")}, NodeId{nodeIdField(e, "to")}, e["db"].get<float>());
             for (const auto& old : closing) closeEditorsOf(old);
             forgetNodes([&](uint32_t id) { return removed.count(id) > 0 || !engine_.graph().find(NodeId{id}); });
             std::erase_if(colours_, [&](const auto& c) { return !engine_.graph().find(NodeId{c.first}); });
@@ -980,6 +956,10 @@ Json Controller::handleOne(const Json& request) {
             if (cmd == "setFader") emit({{"event", "fader"}, {"node", node}, {"db", engine_.fader(NodeId{node})}});
             else if (cmd == "setPan") emit({{"event", "pan"}, {"node", node}, {"pan", engine_.pan(NodeId{node})}});
             else emit({{"event", "mute"}, {"node", node}, {"muted", engine_.muted(NodeId{node})}});
+        } else if (cmd == "setSend") {
+            const NodeId from{nodeIdField(request, "from")}, to{nodeIdField(request, "to")};
+            if (engine_.setSend(from, to, field<float>(request, "db")) != engine::EngineError::None) return fail("no such route into a mix");
+            emit({{"event", "send"}, {"from", from.value}, {"to", to.value}, {"db", engine_.send(from, to)}});
         } else if (cmd == "modifiers") {
             Json list = Json::array();
             for (const auto* d : builtin::all()) list.push_back({{"id", d->id}, {"name", d->name}, {"vendor", d->vendor}, {"builtin", true}});
@@ -1147,7 +1127,7 @@ Json Controller::handleOne(const Json& request) {
             auto recorder = std::make_shared<engine::Recorder>();
             std::string why;
             std::string path = request.value("path", std::string());
-            if (path.empty()) path = recordPath(node);
+            if (path.empty()) path = recordPath(n->name);
             if (path.empty()) return fail("no path (and no record folder)");
             if (!recorder->start(path, n->channels, engine_.sampleRate(), why)) return fail(why);
             engine_.setTap(NodeId{node}, recorder);
@@ -1221,17 +1201,8 @@ Json Controller::handleOne(const Json& request) {
             const graph::Node* n = engine_.graph().find(NodeId{replayNode_});
             std::string path = request.value("path", std::string());
             if (path.empty()) {
-                std::string folder = recordFolder_;
-                if (folder.empty()) return fail("no path (and no record folder)");
-                std::string name = "Replay " + n->name;
-                for (char& ch : name)
-                    if (std::string_view("<>:\"/\\|?*").find(ch) != std::string_view::npos) ch = '_';
-                const std::time_t now = std::time(nullptr);
-                std::tm local{};
-                localtime_s(&local, &now);
-                char stamp[32];
-                std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H-%M-%S", &local);
-                path = folder + "\\" + name + " " + stamp + ".wav";
+                path = recordPath("Replay " + n->name);
+                if (path.empty()) return fail("no path (and no record folder)");
             }
             std::string why;
             double seconds = 0.0;
@@ -1410,7 +1381,6 @@ void Controller::runDucks() {
         if (engine_.duck(NodeId{target}) != db) engine_.setDuck(NodeId{target}, db);
 }
 
-void Controller::steamVrChanged(bool running) { emit({{"event", "steamvr"}, {"running", running}}); }
 
 namespace {
 // A source that's a microphone (a recording device, or Windows' default one).
@@ -1628,19 +1598,28 @@ Json Controller::followDevices() {
     return result();
 }
 
-std::string Controller::recordPath(uint32_t node) const {
+std::string Controller::recordPath(std::string strip) const {
     if (recordFolder_.empty()) return {};
-    const graph::Node* n = engine_.graph().find(NodeId{node});
-    if (!n) return {};
-    std::string name = n->name;
-    for (char& ch : name)
-        if (std::string_view("<>:\"/\\|?*").find(ch) != std::string_view::npos) ch = '_';
+    for (char& ch : strip)
+        if (static_cast<unsigned char>(ch) < 32 || std::string_view("<>:\"/\\|?*").find(ch) != std::string_view::npos) ch = '_';
+    while (!strip.empty() && (strip.back() == '.' || strip.back() == ' ')) strip.pop_back();  // (Windows drops them)
+    if (strip.empty()) strip = "Strip";
     const std::time_t now = std::time(nullptr);
     std::tm local{};
     localtime_s(&local, &now);
-    char stamp[32];
-    std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H-%M-%S", &local);
-    const std::string base = recordFolder_ + "\\" + name + " " + stamp;
+    char date[16], time[16];
+    std::strftime(date, sizeof date, "%Y-%m-%d", &local);
+    std::strftime(time, sizeof time, "%H-%M-%S", &local);
+    std::string name;
+    for (size_t i = 0; i < recordName_.size();) {
+        const std::pair<const char*, std::string> parts[] = {{"{strip}", strip}, {"{date}", date}, {"{time}", time}};
+        const auto* part = std::find_if(std::begin(parts), std::end(parts), [&](const auto& p) { return recordName_.compare(i, 7, p.first) == 0 || recordName_.compare(i, 6, p.first) == 0; });
+        if (part == std::end(parts)) name += recordName_[i++];
+        else name += part->second, i += std::strlen(part->first);
+    }
+    const std::string base = recordFolder_ + "\\" + name;
+    std::error_code ignored;  // (one that can't be made: the recording says so)
+    std::filesystem::create_directories(std::filesystem::path(std::u8string(base.begin(), base.end())).parent_path(), ignored);
     // (two strips of one name, recorded in the same second: a number on the second)
     auto taken = [&](const std::string& path) {
         return std::any_of(recordings_.begin(), recordings_.end(), [&](const auto& r) { return r.second->recording() && r.second->path() == path; });
@@ -1758,7 +1737,7 @@ void Controller::watchLight() {
             for (const auto& e : g.edges()) {
                 if (e.key || e.from.value != at) continue;
                 const auto* to = g.find(e.to);
-                if (!to || !on(to->id)) continue;
+                if (!to || !on(to->id) || engine_.send(e.from, e.to) <= engine::kFaderMin) continue;
                 if (to->kind == NodeKind::Output) reaches = true;
                 else stack.push_back(to->id.value);
             }
@@ -1881,6 +1860,10 @@ Json Controller::snapshot() const {
             }
         nodes[std::to_string(n.id.value)] = {{"fader", engine_.fader(n.id)}, {"pan", engine_.pan(n.id)}, {"muted", engine_.muted(n.id)},
                                              {"slots", slots}};
+        Json levels = Json::object();  // (what each of its inputs sends to it)
+        for (const auto& e : engine_.graph().edges())
+            if (!e.key && e.to == n.id && n.kind != NodeKind::Channel) levels[std::to_string(e.from.value)] = engine_.send(e.from, e.to);
+        if (!levels.empty()) nodes[std::to_string(n.id.value)]["inputs"] = levels;
     }
     return nodes;
 }
@@ -1893,6 +1876,11 @@ std::string Controller::recall(const Json& scene, double glideSeconds) {
         engine_.setMuted(id, s.value("muted", false));
         glides_.push_back({id.value, 0, 0, true, false, engine_.fader(id), s.value("fader", 0.0f)});
         if (s.contains("pan")) glides_.push_back({id.value, 0, 0, false, true, engine_.pan(id), s.value("pan", 0.0f)});
+        const Json levels = s.value("inputs", Json::object());
+        for (const auto& [from, db] : levels.items()) {
+            const NodeId in{static_cast<uint32_t>(std::stoul(from))};
+            if (engine_.graph().hasEdge(in, id)) glides_.push_back({id.value, 0, 0, false, false, engine_.send(in, id), db.get<float>(), in.value});
+        }
         auto stack = engine_.stack(id);
         if (!stack) continue;
         const Json slots = s.value("slots", Json::array());
@@ -1924,7 +1912,8 @@ void Controller::glideStep() {
     const double t = glideLength_ <= 0.0 ? 1.0 : std::min(1.0, (now() - glideStart_) / glideLength_);
     for (const Glide& g : glides_) {
         const float v = g.from + (g.to - g.from) * static_cast<float>(t);
-        if (g.fader) engine_.setFader(NodeId{g.node}, v);
+        if (g.send) engine_.setSend(NodeId{g.send}, NodeId{g.node}, v);
+        else if (g.fader) engine_.setFader(NodeId{g.node}, v);
         else if (g.pan) engine_.setPan(NodeId{g.node}, v);
         else engine_.setParam(NodeId{g.node}, g.slot, g.param, v);
     }
@@ -1988,7 +1977,7 @@ void Controller::forgetNodes(const std::function<bool(uint32_t)>& gone) {
     if (learning_ && gone(learning_->node)) learning_.reset();
     std::erase_if(combinators_, [&](const auto& c) { return gone(c.first); });
     for (auto& [sum, paths] : combinators_) std::erase_if(paths, [&](uint32_t p) { return gone(p); });
-    std::erase_if(glides_, [&](const Glide& g) { return gone(g.node); });
+    std::erase_if(glides_, [&](const Glide& g) { return gone(g.node) || (g.send && gone(g.send)); });
 }
 
 modifiers::Modifier* Controller::modifier(uint32_t node, uint32_t slot) const {
@@ -2164,6 +2153,8 @@ std::string Controller::loadSession(const Json& s) {
             spacers_.clear();
             solo_.clear();  // (solo isn't kept: a mix never starts cut)
             applySolo();
+            for (const Json& e : s.at("edges"))
+                if (e.contains("db") && e["db"].is_number()) engine_.setSend(NodeId{nodeIdField(e, "from")}, NodeId{nodeIdField(e, "to")}, e["db"].get<float>());
             for (const Json& n : s.at("nodes")) {
                 const NodeId id{nodeIdField(n, "id")};
                 if (n.contains("fader")) engine_.setFader(id, field<float>(n, "fader"));

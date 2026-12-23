@@ -99,16 +99,17 @@ private:
 };
 
 // Soft knee, peak or average (RMS, 25 ms) detection, MIX for parallel compression, AUTO MAKE-UP
-// (the gain lost at the line-up level, -18 dBFS, given back). RATIO all the way up: inf:1.
-class Compressor : public Section<14> {
+// (the gain lost at the line-up level, -18 dBFS, given back). RATIO all the way up: inf:1. RANGE: the
+// most it turns down.
+class Compressor : public Section<15> {
 public:
     enum : uint32_t { Threshold, Ratio, Makeup, Attack, Release, Knee, Mix, AutoMakeup, PeakDetect,
-                      KeyExternal, KeyHpf, KeyLpf, KeyListen, Reduction };
+                      KeyExternal, KeyHpf, KeyLpf, KeyListen, Reduction, Range };
     static constexpr const char* kId = "dev.faider.compressor";
     static constexpr const char* kName = "Compressor";
     static constexpr bool kTakesKey = true;
     static constexpr float kRatioInf = 20.0f;
-    static constexpr std::array<faider_param_info, 14> kParams{{
+    static constexpr std::array<faider_param_info, 15> kParams{{
         param(Threshold, "Threshold", "dB", -40.0f, 0.0f, -20.0f),
         param(Ratio, "Ratio", ":1", 1.0f, kRatioInf, 3.0f),
         param(Makeup, "Makeup", "dB", 0.0f, 18.0f, 4.0f),
@@ -123,6 +124,7 @@ public:
         param(KeyLpf, "Key LPF", "Hz", 1000.0f, 20000.0f, 20000.0f),
         toggle(KeyListen, "Key listen", false),
         reading(Reduction, "Gain reduction", "dB", -60.0f, 0.0f, 0.0f),
+        param(Range, "Range", "dB", 0.0f, 60.0f, 60.0f),
     }};
 
     Compressor(double rate, uint32_t, uint32_t) : Section(kParams), rate_(rate), side_(rate) {}
@@ -139,7 +141,7 @@ public:
         const float threshold = value(Threshold), knee = value(Knee);
         const float slope = value(Ratio) >= kRatioInf ? -1.0f : 1.0f / value(Ratio) - 1.0f;
         const float makeup = flag(AutoMakeup) ? std::min(24.0f, -slope * std::max(0.0f, -18.0f - threshold)) : value(Makeup);
-        const float mix = value(Mix) * 0.01f;
+        const float mix = value(Mix) * 0.01f, deepest = -value(Range);
         const float attack = smoothing(rate_, value(Attack)), release = smoothing(rate_, value(Release));
         const bool peakDetect = flag(PeakDetect);
         const float rmsC = smoothing(rate_, 25.0);
@@ -154,7 +156,7 @@ public:
                 level = std::sqrt(rmsSq_);
             }
             env_ += (level - env_) * (level > env_ ? attack : release);
-            const float reduction = kneeReduction(gainToDb(env_) - threshold, knee, slope);
+            const float reduction = std::max(deepest, kneeReduction(gainToDb(env_) - threshold, knee, slope));
             most = std::min(most, reduction);
             const float g = (1.0f - mix) + mix * dbToGain(reduction + makeup);
             for (uint32_t c = 0; c < channels; ++c) ch[c][i] = listen ? heard[c] : x[c] * g;
@@ -170,17 +172,19 @@ private:
 
 // The sibilance band (a band-pass at FREQUENCY) sets how far the highs alone come down: split with a
 // Linkwitz-Riley crossover at 0.7 of the frequency, so the bands sum flat and the highs drop by the
-// reduction shown (at most 12 dB).
-class DeEsser : public Section<3> {
+// reduction shown (at most RANGE). LISTEN: the band alone.
+class DeEsser : public Section<5> {
 public:
-    enum : uint32_t { Threshold, Frequency, Reduction };
+    enum : uint32_t { Threshold, Frequency, Reduction, Range, Listen };
     static constexpr const char* kId = "dev.faider.deesser";
     static constexpr const char* kName = "De-esser";
     static constexpr bool kTakesKey = false;
-    static constexpr std::array<faider_param_info, 3> kParams{{
+    static constexpr std::array<faider_param_info, 5> kParams{{
         param(Threshold, "Threshold", "dB", -50.0f, 0.0f, -30.0f),
         param(Frequency, "Frequency", "Hz", 3000.0f, 10000.0f, 6500.0f),
-        reading(Reduction, "Reduction", "dB", -12.0f, 0.0f, 0.0f),
+        reading(Reduction, "Reduction", "dB", -24.0f, 0.0f, 0.0f),
+        param(Range, "Range", "dB", 0.0f, 24.0f, 12.0f),
+        toggle(Listen, "Listen", false),
     }};
 
     DeEsser(double rate, uint32_t, uint32_t) : Section(kParams), rate_(rate) {}
@@ -200,22 +204,26 @@ public:
             for (auto* bank : {&high1_, &high2_})
                 for (auto& f : *bank) f.set(design::highPass(rate_, split, 0.7071));
         }
-        const float threshold = value(Threshold);
+        const float threshold = value(Threshold), deepest = -value(Range);
+        const bool listen = flag(Listen);
         const float attack = smoothing(rate_, 1.0), release = smoothing(rate_, 60.0);
-        float most = 0.0f;
+        float most = 0.0f, heard[kMaxChannels];
         for (uint32_t i = 0; i < frames; ++i) {
             float side = 0.0f;
-            for (uint32_t c = 0; c < channels; ++c) side = std::max(side, std::fabs(band_[c].process(ch[c][i])));
+            for (uint32_t c = 0; c < channels; ++c) {
+                heard[c] = band_[c].process(ch[c][i]);
+                side = std::max(side, std::fabs(heard[c]));
+            }
             env_ += (side - env_) * (side > env_ ? attack : release);
             const float over = gainToDb(env_) - threshold;
-            const float reduction = over > 0.0f ? std::max(-12.0f, -over * 0.7f) : 0.0f;
+            const float reduction = over > 0.0f ? std::max(deepest, -over * 0.7f) : 0.0f;
             most = std::min(most, reduction);
             const float keep = dbToGain(reduction);
             for (uint32_t c = 0; c < channels; ++c) {
                 const float x = ch[c][i];
                 const float lows = low2_[c].process(low1_[c].process(x));
                 const float highs = high2_[c].process(high1_[c].process(x));
-                ch[c][i] = lows + highs * keep;
+                ch[c][i] = listen ? heard[c] : lows + highs * keep;
             }
         }
         report(Reduction, most);
@@ -229,17 +237,18 @@ private:
 
 // A slow gain riding the voice toward TARGET (RMS), at most RANGE either way, held through pauses
 // (the voice counts as there within 25 dB of the target over the last 50 ms) so it never pumps up
-// room noise. Glides over about 3 s, ramped across each block.
-class AutoLevel : public Section<3> {
+// room noise. Glides over about SPEED, ramped across each block.
+class AutoLevel : public Section<4> {
 public:
-    enum : uint32_t { Target, Range, Gain };
+    enum : uint32_t { Target, Range, Gain, Speed };
     static constexpr const char* kId = "dev.faider.autolevel";
     static constexpr const char* kName = "Auto-level";
     static constexpr bool kTakesKey = false;
-    static constexpr std::array<faider_param_info, 3> kParams{{
+    static constexpr std::array<faider_param_info, 4> kParams{{
         param(Target, "Target", "dB", -30.0f, -10.0f, -18.0f),
         param(Range, "Range", "dB", 0.0f, 24.0f, 12.0f),
         reading(Gain, "Gain", "dB", -24.0f, 24.0f, 0.0f),
+        param(Speed, "Speed", "s", 0.5f, 10.0f, 3.0f),
     }};
 
     AutoLevel(double rate, uint32_t, uint32_t) : Section(kParams), rate_(rate) {}
@@ -252,7 +261,7 @@ public:
         const float from = dbToGain(gainDb_);
         if (fast_ > present)
             gainDb_ += (std::clamp(target - gainToDb(std::sqrt(env_)), -range, range) - gainDb_) *
-                       static_cast<float>(1.0 - std::exp(-static_cast<double>(frames) / (3.0 * rate_)));
+                       static_cast<float>(1.0 - std::exp(-static_cast<double>(frames) / (value(Speed) * rate_)));
         gainDb_ = std::clamp(gainDb_, -range, range);
         const float to = dbToGain(gainDb_);
         const float average = smoothing(rate_, 1500.0), quick = smoothing(rate_, 50.0);
@@ -277,13 +286,13 @@ private:
 // The classic console bus compressor: stepped ratio, attack and release (AUTO: a fast envelope for
 // peaks and a slow one that builds under sustained squeeze, the deeper applied), 6 dB soft knee,
 // stereo-linked.
-class BusCompressor : public Section<7> {
+class BusCompressor : public Section<8> {
 public:
-    enum : uint32_t { Threshold, Ratio, Attack, Release, Makeup, Mix, Reduction };
+    enum : uint32_t { Threshold, Ratio, Attack, Release, Makeup, Mix, Reduction, KeyHpf };
     static constexpr const char* kId = "dev.faider.buscomp";
     static constexpr const char* kName = "Bus compressor";
     static constexpr bool kTakesKey = false;
-    static constexpr std::array<faider_param_info, 7> kParams{{
+    static constexpr std::array<faider_param_info, 8> kParams{{
         param(Threshold, "Threshold", "dB", -40.0f, 0.0f, -10.0f),
         choice(Ratio, "Ratio", 2.0f, 1.0f),
         choice(Attack, "Attack", 5.0f, 4.0f),
@@ -291,6 +300,7 @@ public:
         param(Makeup, "Makeup", "dB", 0.0f, 20.0f, 0.0f),
         param(Mix, "Mix", "%", 0.0f, 100.0f, 100.0f),
         reading(Reduction, "Gain reduction", "dB", -60.0f, 0.0f, 0.0f),
+        param(KeyHpf, "Key HPF", "Hz", 20.0f, 500.0f, 20.0f),
     }};
 
     static const char* choiceText(uint32_t id, int v) {
@@ -303,11 +313,16 @@ public:
         return nullptr;
     }
 
-    BusCompressor(double rate, uint32_t, uint32_t) : Section(kParams), rate_(rate) {}
+    BusCompressor(double rate, uint32_t, uint32_t) : Section(kParams), rate_(rate), side_(rate) {}
 
-    void reset() { fast_ = slow_ = 0.0f; }
+    void reset() {
+        fast_ = slow_ = 0.0f;
+        side_.reset();
+    }
 
     void process(float* const* ch, uint32_t channels, uint32_t frames) {
+        side_.configure(false, value(KeyHpf), 20000.0f);
+        const bool shaped = side_.shaping();
         static constexpr float ratios[] = {2.0f, 4.0f, 10.0f};
         static constexpr float attacks[] = {0.1f, 0.3f, 1.0f, 3.0f, 10.0f, 30.0f};
         static constexpr float releases[] = {100.0f, 300.0f, 600.0f, 1200.0f};
@@ -320,10 +335,10 @@ public:
         const float threshold = value(Threshold), makeup = value(Makeup), mix = value(Mix) * 0.01f;
 
         float most = 0.0f;
-        float x[kMaxChannels];
+        float x[kMaxChannels], heard[kMaxChannels];
         for (uint32_t i = 0; i < frames; ++i) {
             for (uint32_t c = 0; c < channels; ++c) x[c] = ch[c][i];
-            const float target = kneeReduction(gainToDb(peakOf(x, channels)) - threshold, 6.0f, slope);
+            const float target = kneeReduction(gainToDb(shaped ? side_.level(x, channels, i, heard) : peakOf(x, channels)) - threshold, 6.0f, slope);
             fast_ += (target - fast_) * (target < fast_ ? attack : release);
             if (autoRelease) slow_ += (target - slow_) * (target < slow_ ? slowAttack : slowRelease);
             const float reduction = autoRelease ? std::min(fast_, slow_) : fast_;
@@ -336,20 +351,22 @@ public:
 
 private:
     double rate_;
+    Sidechain side_;  // (its own sound, the lows left out of what it listens to)
     float fast_ = 0.0f, slow_ = 0.0f;
 };
 
-// Instant attack, so nothing passes the ceiling; RELEASE lets go.
-class Limiter : public Section<3> {
+// Instant attack, so nothing passes the ceiling; RELEASE lets go. INPUT: gain before it.
+class Limiter : public Section<4> {
 public:
-    enum : uint32_t { Ceiling, Release, Reduction };
+    enum : uint32_t { Ceiling, Release, Reduction, Input };
     static constexpr const char* kId = "dev.faider.limiter";
     static constexpr const char* kName = "Limiter";
     static constexpr bool kTakesKey = false;
-    static constexpr std::array<faider_param_info, 3> kParams{{
+    static constexpr std::array<faider_param_info, 4> kParams{{
         param(Ceiling, "Ceiling", "dB", -12.0f, 0.0f, -1.0f),
         param(Release, "Release", "ms", 5.0f, 1000.0f, 80.0f),
         reading(Reduction, "Reduction", "dB", -60.0f, 0.0f, 0.0f),
+        param(Input, "Input", "dB", 0.0f, 24.0f, 0.0f),
     }};
 
     Limiter(double rate, uint32_t, uint32_t) : Section(kParams), rate_(rate) {}
@@ -358,22 +375,25 @@ public:
 
     void process(float* const* ch, uint32_t channels, uint32_t frames) {
         const float ceiling = dbToGain(value(Ceiling)), release = smoothing(rate_, value(Release));
+        const float input = dbToGain(value(Input)), step = (input - input_) / static_cast<float>(std::max(1u, frames));
         float most = 0.0f;
         float x[kMaxChannels];
         for (uint32_t i = 0; i < frames; ++i) {
-            for (uint32_t c = 0; c < channels; ++c) x[c] = ch[c][i];
+            input_ += step;
+            for (uint32_t c = 0; c < channels; ++c) x[c] = ch[c][i] * input_;
             const float level = peakOf(x, channels);
             gain_ += (1.0f - gain_) * release;
             if (level * gain_ > ceiling) gain_ = ceiling / level;
             most = std::min(most, gainToDb(gain_));
             for (uint32_t c = 0; c < channels; ++c) ch[c][i] = x[c] * gain_;
         }
+        input_ = input;
         report(Reduction, std::max(-60.0f, most));
     }
 
 private:
     double rate_;
-    float gain_ = 1.0f;
+    float gain_ = 1.0f, input_ = 1.0f;
 };
 
 }  // namespace

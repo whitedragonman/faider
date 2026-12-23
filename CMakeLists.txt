@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Faider VERSION 0.1.3 LANGUAGES C CXX)
+project(Faider VERSION 0.2.0 LANGUAGES C CXX)
 # (the version is written here only: core/include/faider/Version.h.in carries it into the code,
 # the console, the plugins, the installer)
 configure_file(core/include/faider/Version.h.in "${CMAKE_BINARY_DIR}/generated/faider/Version.h" @ONLY)
@@ -73,7 +73,6 @@ add_library(faider_core STATIC
     core/src/modifiers/Input.cpp
     core/src/modifiers/Dynamics.cpp
     core/src/modifiers/Eq.cpp
-    core/src/modifiers/VoiceFx.cpp
     core/src/modifiers/Denoise.cpp
     core/src/modifiers/EchoCancel.cpp
     core/src/modifiers/Width.cpp
@@ -227,45 +226,22 @@ faider_warnings(faider_control)
 # ---- The console (milestone 7): JUCE 8 (AGPLv3, as Faider) for the window only ----
 FetchContent_Declare(juce GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.12 GIT_SHALLOW ON)
 FetchContent_MakeAvailable(juce)
-# OpenVR (Valve, BSD-3-Clause): the SteamVR overlay. Its header, import library and DLL, fetched at a
-# pinned version and checked; the DLL is delay-loaded, so it's only touched while SteamVR runs.
-set(_openvr "${CMAKE_BINARY_DIR}/_deps/openvr-2.18.4")
-set(_openvr_base "https://raw.githubusercontent.com/ValveSoftware/openvr/v2.18.4")
-foreach(_f "headers/openvr.h|8A60C7FCA0541B5819DA9B0ECDBAEC9CB99A471887B652B62F034B96746B5FA9"
-           "lib/win64/openvr_api.lib|A0BF57C5920F569E8D21AB3E5BC95BAC4B73E2016217F8B5B93495A2A7197BBB"
-           "bin/win64/openvr_api.dll|5D2AB20DB40A68D5042AE52B1CAAEABE55E9DF09FFE9445AE07E1A3969EF7135"
-           "LICENSE|F56FF606104D4EF18E617921A75C73AD73B5A1A1D70C69590C29DE16919E04AD")
-    string(REPLACE "|" ";" _parts "${_f}")
-    list(GET _parts 0 _path)
-    list(GET _parts 1 _hash)
-    if(NOT EXISTS "${_openvr}/${_path}")
-        file(DOWNLOAD "${_openvr_base}/${_path}" "${_openvr}/${_path}" EXPECTED_HASH SHA256=${_hash} STATUS _status)
-        list(GET _status 0 _code)
-        if(NOT _code EQUAL 0)
-            message(FATAL_ERROR "OpenVR: ${_path} couldn't be fetched (${_status})")
-        endif()
-    endif()
-endforeach()
-add_library(openvr INTERFACE)
-target_include_directories(openvr INTERFACE "${_openvr}/headers")
-target_link_libraries(openvr INTERFACE "${_openvr}/lib/win64/openvr_api.lib" delayimp)
-target_link_options(openvr INTERFACE "/DELAYLOAD:openvr_api.dll")
-set(OPENVR_DLL "${_openvr}/bin/win64/openvr_api.dll")
-set(FAIDER_UI_SOURCES ui/src/Model.cpp ui/src/Views.cpp ui/src/Frames.cpp ui/src/Language.cpp ui/src/Settings.cpp ui/src/Hotkeys.cpp ui/src/SessionStore.cpp ui/src/EventLog.cpp
-    ui/src/SteamVr.cpp ui/src/Encode.cpp ui/src/Update.cpp)
+set(FAIDER_UI_SOURCES ui/src/Model.cpp ui/src/Views.cpp ui/src/Pages.cpp ui/src/Desk.cpp ui/src/Frames.cpp ui/src/Language.cpp ui/src/Settings.cpp ui/src/Hotkeys.cpp ui/src/SessionStore.cpp ui/src/EventLog.cpp
+    ui/src/Encode.cpp ui/src/Update.cpp)
 # The interface's translations (ui/i18n/<code>.txt), built in.
 file(GLOB FAIDER_TRANSLATIONS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/ui/i18n/*.txt")
 juce_add_binary_data(FaiderTranslations HEADER_NAME FaiderTranslations.h NAMESPACE FaiderTranslations SOURCES ${FAIDER_TRANSLATIONS})
 set(FAIDER_JUCE_SETTINGS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_STANDALONE_APPLICATION=1)
 
-# The console's icon (the tray's too), and Steinberg's ASIO Compatible logo.
-juce_add_binary_data(FaiderAssets HEADER_NAME FaiderAssets.h NAMESPACE FaiderAssets SOURCES ui/assets/faider.png ui/assets/asio-compatible.png)
+# The console's icon (the tray's too), Steinberg's ASIO Compatible logo, and the interface's typeface.
+juce_add_binary_data(FaiderAssets HEADER_NAME FaiderAssets.h NAMESPACE FaiderAssets SOURCES ui/assets/faider.png ui/assets/asio-compatible.png
+    ui/assets/fonts/BarlowSemiCondensed-Medium.ttf ui/assets/fonts/BarlowSemiCondensed-SemiBold.ttf)
 
 juce_add_gui_app(FaiderConsole PRODUCT_NAME "Faider Console" VERSION ${PROJECT_VERSION} COMPANY_NAME "Faider"
     ICON_BIG "${CMAKE_SOURCE_DIR}/ui/assets/faider.png")
 target_sources(FaiderConsole PRIVATE ${FAIDER_UI_SOURCES} ui/src/Main.cpp)
 target_compile_definitions(FaiderConsole PRIVATE ${FAIDER_JUCE_SETTINGS})
-target_link_libraries(FaiderConsole PRIVATE faider_control faider_windows openvr FaiderTranslations FaiderAssets juce::juce_gui_basics juce::juce_gui_extra juce::juce_audio_formats
+target_link_libraries(FaiderConsole PRIVATE faider_control faider_windows FaiderTranslations FaiderAssets juce::juce_gui_basics juce::juce_gui_extra juce::juce_audio_formats
     juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
 # Windows audio boost: the part that runs as administrator (Windows asks first), and only that.
 add_executable(faider-boost WIN32 tools/faider-boost/main.cpp)
@@ -278,8 +254,7 @@ add_dependencies(FaiderConsole faider-scan faider-boost)
 add_custom_command(TARGET FaiderConsole POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:faider-scan>" "$<TARGET_FILE_DIR:FaiderConsole>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:faider-boost>" "$<TARGET_FILE_DIR:FaiderConsole>"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OPENVR_DLL}" "$<TARGET_FILE_DIR:FaiderConsole>"
-    COMMENT "faider-scan.exe, faider-boost.exe and openvr_api.dll beside the console")
+    COMMENT "faider-scan.exe and faider-boost.exe beside the console")
 
 
 enable_testing()
@@ -333,7 +308,7 @@ add_test(NAME MediaTest COMMAND MediaTest)
 juce_add_console_app(ConsoleTest)
 target_sources(ConsoleTest PRIVATE ${FAIDER_UI_SOURCES} tests/ConsoleTest.cpp)
 target_compile_definitions(ConsoleTest PRIVATE ${FAIDER_JUCE_SETTINGS} JUCE_STANDALONE_APPLICATION=0)
-target_link_libraries(ConsoleTest PRIVATE faider_control faider_windows openvr FaiderTranslations FaiderAssets juce::juce_gui_basics juce::juce_gui_extra juce::juce_audio_formats juce::juce_recommended_config_flags)
+target_link_libraries(ConsoleTest PRIVATE faider_control faider_windows FaiderTranslations FaiderAssets juce::juce_gui_basics juce::juce_gui_extra juce::juce_audio_formats juce::juce_recommended_config_flags)
 # (a plugin file dropped on a strip: Faider's own VST3, scanned with faider-scan)
 target_compile_definitions(ConsoleTest PRIVATE FAIDER_SCAN_TOOL="$<TARGET_FILE:faider-scan>"
     FAIDER_VST3_BUNDLE="${CMAKE_BINARY_DIR}/vst3/$<CONFIG>/Faider.vst3")
