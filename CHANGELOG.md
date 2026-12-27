@@ -10,6 +10,10 @@ control protocol; the protocol's own number (`"protocol"`) says when it has chan
 
 ## [Unreleased]
 
+### Fixed
+- Capturing one app's sound could close Faider: Windows gives a meaningless buffer size for it (billions of
+  frames), and that much memory was asked for.
+
 ## [0.3.0] - 2026-12-23
 
 A pre-release.

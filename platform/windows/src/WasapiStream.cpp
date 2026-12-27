@@ -176,8 +176,15 @@ void WasapiStream::run(std::string deviceId, uint32_t processId, Mode mode) {
         if (FAILED(h)) return fail(hr("Starting the device", h));
 
         UINT32 bufferFrames = 0;
-        client->GetBufferSize(&bufferFrames);
         const double rate = static_cast<double>(want.Format.nSamplesPerSec);
+        if (mode == Mode::App) {
+            // Process loopback has no buffer size of its own: Windows says S_OK and gives a number that means
+            // nothing (billions of frames). What was asked for; a bigger packet is split below.
+            bufferFrames = static_cast<UINT32>(duration * rate / 1.0e7 + 0.5);
+        } else {
+            h = client->GetBufferSize(&bufferFrames);
+            if (FAILED(h)) return fail(hr("Reading the device's buffer size", h));
+        }
         const UINT32 periodFrames = std::clamp<UINT32>(static_cast<UINT32>(period * rate / 1.0e7 + 0.5), 16u, std::max(16u, bufferFrames));
         HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         client->SetEventHandle(event);
