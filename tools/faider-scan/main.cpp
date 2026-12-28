@@ -1,13 +1,17 @@
 // faider-scan <clap|vst3|lv2> <path>: scans one plugin file (or LV2 bundle) and prints what it
 // offers, one line each:
 //   plugin<TAB>id<TAB>name<TAB>vendor<TAB>version<TAB>inputs<TAB>outputs
-// or error<TAB>why. Exit 0: found some; 2: none (or a plain error); anything else: it crashed.
+// or error<TAB>why; then "windows", and nowindow<TAB>id for each without a window of its own. Exit 0: found some; 2: none (or a plain error); anything else: it crashed.
 // Faider runs it so a plugin that crashes while scanned takes only this process down. Each plugin
 // found is also tried as the mix runs it: started at 48 kHz, eight blocks of silence through it,
 // its state saved, and closed; one that won't start is said (error<TAB>name: why) and left out.
 
 #include "faider/hosts/Catalog.h"
 #include "faider/hosts/Extensions.h"
+
+#define NOMINMAX
+#include <windows.h>
+#include <ole2.h>
 
 #include <cstdio>
 #include <string>
@@ -75,20 +79,33 @@ int main(int argc, char** argv) {
         return s;
     };
     faider::hosts::Catalog catalog;
-    size_t usable = 0;
+    std::vector<const faider_modifier_descriptor*> usable;
     for (const auto& p : found) {
         // (what came before is said even if this one crashes or hangs; and which one it was)
         std::printf("trying\t%s\n", clean(p.name).c_str());
         std::fflush(stdout);
-        if (!tryOut(catalog.add(p))) {
+        const auto* d = catalog.add(p);
+        if (!tryOut(d)) {
             std::printf("error\t%s: it wouldn't start\n", clean(p.name).c_str());
             continue;
         }
-        ++usable;
+        usable.push_back(d);
         std::printf("plugin\t%s\t%s\t%s\t%s\t%u\t%u\n", clean(p.id).c_str(), clean(p.name).c_str(), clean(p.vendor).c_str(),
                     clean(p.version).c_str(), p.inputs, p.outputs);
     }
     if (!error.empty()) std::printf("error\t%s\n", clean(error).c_str());
     std::fflush(stdout);
-    return usable == 0 ? 2 : 0;
+    if (usable.empty()) return 2;
+    // Their windows last, with everything above already said: making one runs a lot of a plugin's code.
+    std::printf("windows\n");
+    std::fflush(stdout);
+    OleInitialize(nullptr);  // (as in the console: some plugins' windows want it)
+    for (const auto* d : usable) {
+        void* self = d->vtable->create(d, 48000.0, 256, 2);
+        if (!self) continue;
+        if (!faider::hosts::hasWindow(d, self)) std::printf("nowindow\t%s\n", clean(faider::hosts::infoOf(d)->id).c_str());
+        std::fflush(stdout);
+        d->vtable->destroy(self);
+    }
+    return 0;
 }

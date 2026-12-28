@@ -25,6 +25,7 @@ struct PluginInfo {
     std::string id;       // the plugin's own id (CLAP id, VST3 class id as hex, LV2 URI)
     std::string name, vendor, version;
     uint32_t inputs = 0, outputs = 0;  // main audio channels
+    bool window = true;  // false: a scan found it has no window of its own
 };
 
 std::vector<PluginInfo> scanClap(const std::string& path, std::string& error);
@@ -70,6 +71,11 @@ const faider_modifier_vtable* clapVtable();
 const faider_modifier_vtable* vst3Vtable();
 const faider_modifier_vtable* lv2Vtable();
 // What a descriptor made by a Catalog stands for.
+bool clapHasWindow(const void* self);
+bool vst3HasWindow(const void* self);
+// Whether a running plugin has a window of its own. Asking a VST3 makes one (never shown): its own
+// code runs, so this is for the scan's process.
+bool hasWindow(const faider_modifier_descriptor* descriptor, const void* self);
 const PluginInfo* infoOf(const faider_modifier_descriptor* descriptor);
 
 }  // namespace faider::hosts

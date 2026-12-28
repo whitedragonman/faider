@@ -481,6 +481,11 @@ const faider_modifier_vtable kVtable = {sizeof(faider_modifier_vtable), create, 
 
 const faider_modifier_vtable* clapVtable() { return &kVtable; }
 
+bool clapHasWindow(const void* self) {
+    const auto* inst = static_cast<const Instance*>(self);
+    return inst->gui && inst->gui->is_api_supported(inst->plugin, CLAP_WINDOW_API_WIN32, false);
+}
+
 std::vector<PluginInfo> scanClap(const std::string& path, std::string& error) {
     std::vector<PluginInfo> out;
     auto module = loadClap(path, error);

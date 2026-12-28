@@ -10,6 +10,10 @@ control protocol; the protocol's own number (`"protocol"`) says when it has chan
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-28
+
+A pre-release.
+
 ### Fixed
 - Capturing one app's sound could close Faider: Windows gives a meaningless buffer size for it (billions of
   frames), and that much memory was asked for.
@@ -18,6 +22,8 @@ control protocol; the protocol's own number (`"protocol"`) says when it has chan
 - Tape: **Next**, **Clear** and choosing another track no longer click.
 - Tape and pads: the last few samples of each file were left out, and three of silence put before it: a small
   gap between tracks, and in looped pads.
+- Plugins: **Window** is offered only for a plugin that has one. For plugins already in the list: Settings >
+  Plugins, scan again.
 
 ## [0.3.0] - 2026-12-23
 

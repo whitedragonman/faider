@@ -22,6 +22,23 @@ std::vector<PluginInfo> scan(Format format, const std::string& path, std::string
     return {};
 }
 
+namespace {
+const faider_modifier_vtable* tableOf(Format format) {
+    return format == Format::Clap ? clapVtable() : format == Format::Vst3 ? vst3Vtable() : lv2Vtable();
+}
+// The same table for plugins without a window: it doesn't offer one.
+const faider_modifier_vtable* windowless(Format format) {
+    auto without = [](const faider_modifier_vtable* v) {
+        faider_modifier_vtable t = *v;
+        t.editor_open = nullptr;
+        t.editor_close = nullptr;
+        return t;
+    };
+    static const faider_modifier_vtable clap = without(clapVtable()), vst3 = without(vst3Vtable()), lv2 = without(lv2Vtable());
+    return format == Format::Clap ? &clap : format == Format::Vst3 ? &vst3 : &lv2;
+}
+}  // namespace
+
 struct Catalog::Entry {
     PluginInfo info;
     std::string modifierId;
@@ -33,6 +50,7 @@ struct Catalog::Entry {
         descriptor.vendor = info.vendor.c_str();
         descriptor.version = info.version.c_str();
         descriptor.context = &info;
+        descriptor.vtable = info.window ? tableOf(info.format) : windowless(info.format);
     }
 };
 
@@ -51,11 +69,9 @@ const faider_modifier_descriptor* Catalog::add(const PluginInfo& info) {
     auto e = std::make_unique<Entry>();
     e->info = info;
     e->modifierId = id;
-    const faider_modifier_vtable* vtable = info.format == Format::Clap ? clapVtable()
-                                         : info.format == Format::Vst3 ? vst3Vtable()
-                                                                       : lv2Vtable();
-    e->descriptor = {FAIDER_MODIFIER_API_VERSION, sizeof(faider_modifier_descriptor), e->modifierId.c_str(), e->info.name.c_str(),
-                     e->info.vendor.c_str(), e->info.version.c_str(), vtable, &e->info};
+    e->descriptor.api_version = FAIDER_MODIFIER_API_VERSION;
+    e->descriptor.struct_size = sizeof(faider_modifier_descriptor);
+    e->point();
     entries_.push_back(std::move(e));
     return &entries_.back()->descriptor;
 }
@@ -87,8 +103,15 @@ std::vector<const faider_modifier_descriptor*> Catalog::all() const {
 const PluginInfo* infoOf(const faider_modifier_descriptor* descriptor) {
     if (!descriptor || !descriptor->context) return nullptr;
     const faider_modifier_vtable* v = descriptor->vtable;
-    if (v != clapVtable() && v != vst3Vtable() && v != lv2Vtable()) return nullptr;
-    return static_cast<const PluginInfo*>(descriptor->context);
+    for (const Format f : {Format::Clap, Format::Vst3, Format::Lv2})
+        if (v == tableOf(f) || v == windowless(f)) return static_cast<const PluginInfo*>(descriptor->context);
+    return nullptr;
+}
+
+bool hasWindow(const faider_modifier_descriptor* descriptor, const void* self) {
+    const PluginInfo* info = infoOf(descriptor);
+    if (!info || !self) return false;
+    return info->format == Format::Clap ? clapHasWindow(self) : info->format == Format::Vst3 && vst3HasWindow(self);
 }
 
 }  // namespace faider::hosts

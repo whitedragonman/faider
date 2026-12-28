@@ -830,6 +830,16 @@ const faider_modifier_vtable kVtable = {sizeof(faider_modifier_vtable), create, 
 
 const faider_modifier_vtable* vst3Vtable() { return &kVtable; }
 
+bool vst3HasWindow(const void* self) {
+    const auto* inst = static_cast<const Instance*>(self);
+    if (inst->view) return true;
+    IPlugView* view = inst->controller ? inst->controller->createView(Vst::ViewType::kEditor) : nullptr;
+    if (!view) return false;
+    const bool fits = view->isPlatformTypeSupported(kPlatformTypeHWND) == kResultTrue;
+    view->release();
+    return fits;
+}
+
 std::vector<PluginInfo> scanVst3(const std::string& path, std::string& error) {
     std::vector<PluginInfo> out;
     auto module = loadVst3(path, error);

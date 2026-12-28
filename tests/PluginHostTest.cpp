@@ -6,6 +6,7 @@
 #include "faider/hosts/Catalog.h"
 #include "faider/hosts/Extensions.h"
 #include "faider/control/Controller.h"
+#include "faider/control/Plugins.h"
 #include "faider/modifiers/Stack.h"
 
 #include "../hosts/src/lv2/Turtle.h"
@@ -240,6 +241,26 @@ void outOfProcess() {
     const auto clap = hosts::scanOutOfProcess(Format::Clap, here("Faider.clap"), tool, error);
     CHECK(clap.size() == 14);
     CHECK(error.empty());
+
+    // Faider's own plugins have no window: the scan says so, none is offered, and it's kept with the list.
+    const auto vst3 = hosts::scanOutOfProcess(Format::Vst3, FAIDER_VST3_BUNDLE, tool, error);
+    CHECK(vst3.size() == 14 && error.empty());
+    for (const auto* list : {&clap, &vst3})
+        for (const auto& p : *list) CHECK(!p.window);
+    if (!vst3.empty()) {
+        hosts::Catalog catalog;
+        hosts::PluginInfo info = vst3.front();
+        info.window = true;  // (as a list saved before this was asked has it)
+        Stack before(kRate, kBlock, 2), after(kRate, kBlock, 2);
+        CHECK(before.insert(0, catalog.add(info)) == LoadError::None && before.at(0).hasEditor());
+        CHECK(after.insert(0, catalog.add(vst3.front())) == LoadError::None && !after.at(0).hasEditor());
+        CHECK(hosts::infoOf(catalog.all().front()) != nullptr);
+        const auto kept = control::pluginFromJson(control::pluginJson(vst3.front()));
+        CHECK(kept && !kept->window);
+        control::Json old = control::pluginJson(vst3.front());
+        old.erase("window");
+        CHECK(control::pluginFromJson(old)->window);
+    }
 
     // A plugin that crashes as it's scanned: reported, nothing listed, and we're still here.
     error.clear();

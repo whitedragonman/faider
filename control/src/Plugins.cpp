@@ -38,7 +38,8 @@ bool inside(const std::string& path, const std::string& folder) {
 
 Json pluginJson(const hosts::PluginInfo& p) {
     return {{"format", hosts::toString(p.format)}, {"path", p.path},       {"id", p.id},         {"name", p.name},
-            {"vendor", p.vendor},                  {"version", p.version}, {"inputs", p.inputs}, {"outputs", p.outputs}};
+            {"vendor", p.vendor},                  {"version", p.version}, {"inputs", p.inputs}, {"outputs", p.outputs},
+            {"window", p.window}};
 }
 
 std::optional<hosts::PluginInfo> pluginFromJson(const Json& j) {
@@ -57,6 +58,7 @@ std::optional<hosts::PluginInfo> pluginFromJson(const Json& j) {
         info.version = j.value("version", "");
         info.inputs = j.value("inputs", 0u);
         info.outputs = j.value("outputs", 0u);
+        info.window = j.value("window", true);  // (a list from before it was asked: as if it had one)
     } catch (const Json::exception&) {
         return std::nullopt;
     }

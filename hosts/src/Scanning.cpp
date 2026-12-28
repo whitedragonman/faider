@@ -129,8 +129,10 @@ std::vector<PluginInfo> runScanTool(const std::string& kind, Format format, cons
     CloseHandle(pi.hThread);
     CloseHandle(readEnd);
 
-    // Lines: "plugin\t<id>\t<name>\t<vendor>\t<version>\t<inputs>\t<outputs>" or "error\t<why>".
+    // Lines: "plugin\t<id>\t<name>\t<vendor>\t<version>\t<inputs>\t<outputs>" or "error\t<why>"; then
+    // "windows", and "nowindow\t<id>" for each that has none.
     std::istringstream lines(text);
+    bool listed = false;  // (all said: a crash or a hang after that is only its window's)
     std::string line, trying;  // (the plugin being tried, until it's listed or said to fail)
     while (std::getline(lines, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -154,8 +156,14 @@ std::vector<PluginInfo> runScanTool(const std::string& kind, Format format, cons
             trying.clear();
         } else if (f.size() >= 2 && f[0] == "trying") {
             trying = f[1];
+        } else if (!f.empty() && f[0] == "windows") {
+            listed = true;
+        } else if (f.size() == 2 && f[0] == "nowindow") {
+            for (auto& p : out)
+                if (p.id == f[1]) p.window = false;
         }
     }
+    if (listed) return out;
     const std::string what = trying.empty() ? path : path + " (" + trying + ")";
     if (timedOut) error = what + " hung while being scanned";
     else if (code != 0 && code != 2) error = what + " crashed while being scanned (exit " + std::to_string(code) + ")";
