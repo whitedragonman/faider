@@ -47,14 +47,22 @@ public:
 
     uint32_t read(float* left, float* right, uint32_t frames) override {
         // Enough decoded for this many out (the interpolator takes about ratio per output, plus a few).
-        const size_t needed = static_cast<size_t>(std::ceil(frames * ratio_)) + 4;
+        const size_t needed = static_cast<size_t>(std::ceil(frames * ratio_)) + 6;
         while (pending_[0].size() < needed && !ended_) decodeMore();
         uint32_t out = frames;
-        if (pending_[0].size() < needed) {  // the end: as many as what's left allows
-            const double usable = static_cast<double>(pending_[0].size()) - 4.0;
-            out = usable > 0.0 ? std::min(frames, static_cast<uint32_t>(usable / ratio_)) : 0;
+        if (pending_[0].size() < needed) {  // the end: every frame that's left, silence after it for the interpolator
+            const double rest = std::ceil((static_cast<double>(decoded_) - heard_) / ratio_ - 1.0e-6);
+            out = rest > 0.0 ? static_cast<uint32_t>(std::min(rest, static_cast<double>(frames))) : 0;
+            for (auto& p : pending_) p.resize(needed, 0.0f);
         }
         if (out == 0) return 0;
+        if (heard_ == 0.0) {  // the interpolator is 3 frames behind what it's given: past them, so the first out is the file's first
+            float none[3];
+            uint32_t skipped = 0;
+            for (int side = 0; side < 2; ++side) skipped = lagrange_[side].process(1.0, pending_[side].data(), none, 3);
+            for (auto& p : pending_) p.erase(p.begin(), p.begin() + static_cast<std::ptrdiff_t>(skipped));
+        }
+        heard_ += out * ratio_;
         const uint32_t taken = lagrange_[0].process(ratio_, pending_[0].data(), left, out);
         lagrange_[1].process(ratio_, pending_[1].data(), right, out);
         for (auto& p : pending_) p.erase(p.begin(), p.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(taken, p.size())));
@@ -100,6 +108,7 @@ private:
             pending_[0].push_back(f[i * channels_]);
             pending_[1].push_back(f[i * channels_ + (channels_ > 1 ? 1 : 0)]);
         }
+        decoded_ += frames;
         buffer->Unlock();
     }
 
@@ -108,6 +117,8 @@ private:
     double rate_, ratio_, seconds_;
     std::vector<float> pending_[2];
     engine::Lagrange lagrange_[2];
+    uint64_t decoded_ = 0;  // the file's own frames, so far
+    double heard_ = 0.0;    // how many of those have been read out
     bool ended_ = false;
 };
 

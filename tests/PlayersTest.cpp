@@ -212,6 +212,8 @@ void tape() {
     CHECK(heard[999] == 0.1f && heard[1000] == 0.2f && heard[1999] == 0.2f && heard[2000] == 0.0f);
     CHECK(t.current() == 2);
     CHECK(t.lastError().find("missing") != std::string::npos);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK(!t.playing());  // (all of it heard: stopped)
 
     // Clear: silence, and adding starts again.
     t.clear();
@@ -323,6 +325,25 @@ void tapeList() {
     CHECK(settle() == 0.0f && t.current() == -1);
     t.play(true);  // (played to its end: from the top)
     CHECK(settle() == 0.1f);
+
+    // Next, in the middle of a sound: down to silence, not cut off.
+    TapePlayer cut(open, 48000.0);
+    cut.setSpin(0.0, 0.0);
+    cut.add("file:0.5:200000");
+    cut.play(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    b.clear();
+    cut.read(b.ch, 2, 256);
+    CHECK(b.l[255] == 0.5f);
+    cut.next();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    float last = 0.5f, step = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        Block small(64);
+        cut.read(small.ch, 2, 64);
+        for (float v : small.l) step = std::max(step, std::fabs(v - last)), last = v;
+    }
+    CHECK(step < 0.01f && last == 0.0f);
 
     // Looped: the first again straight after the last, and the counter starts again with it.
     TapePlayer loop(open, 48000.0);

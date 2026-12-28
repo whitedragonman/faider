@@ -13,6 +13,11 @@ control protocol; the protocol's own number (`"protocol"`) says when it has chan
 ### Fixed
 - Capturing one app's sound could close Faider: Windows gives a meaningless buffer size for it (billions of
   frames), and that much memory was asked for.
+- Tape: at the end of its playlist it stops, and says so: it stayed on **Playing**, so a play/pause hotkey or
+  MIDI key had to be pressed twice to start it again.
+- Tape: **Next**, **Clear** and choosing another track no longer click.
+- Tape and pads: the last few samples of each file were left out, and three of silence put before it: a small
+  gap between tracks, and in looped pads.
 
 ## [0.3.0] - 2026-12-23
 

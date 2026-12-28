@@ -130,7 +130,7 @@ public:
     bool move(size_t item, size_t to);
     void setLoop(bool loop) { loop_ = loop; }  // at the end, the first again
     bool loop() const { return loop_.load(); }
-    bool playing() const { return playing_.load(); }
+    bool playing() const { return playing_.load(); }    // (false once all of it has been heard)
     float speed() const { return speed_.load(); }       // now: 0 stopped, 1 full speed
     void setSpin(double up, double down) { spinUp_ = up, spinDown_ = down; }  // seconds (0: at once)
     double spinUp() const { return spinUp_.load(); }
@@ -176,6 +176,7 @@ private:
     std::atomic<float> speed_{0.0f};  // (written by the audio thread)
     double between_ = 0.0;            // audio side: how far past the frame at tail_ it is (0 to 1)
     uint64_t first_ = 0;              // audio side: the oldest frame that belongs to what's playing
+    float fade_ = 1.0f;               // audio side: to 0 before what's heard is dropped (Next, Clear, an item chosen)
     std::thread thread_;
 };
 

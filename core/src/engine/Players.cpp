@@ -303,6 +303,8 @@ void TapePlayer::decoder() {
                 std::lock_guard<std::mutex> lock(mutex_);
                 if (item_ >= playlist_.size() && loop_.load()) item_ = 0;
                 if (item_ < playlist_.size()) item = playlist_[item_];
+                // All of it decoded and heard: stopped, as the deck and the play/pause keys then have it.
+                else if (!playlist_.empty() && !restart_ && !flush_.load() && tail_.load() >= head_.load()) playing_ = false;
             }
             if (item.path.empty()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -352,16 +354,19 @@ void TapePlayer::decoder() {
 }
 
 void TapePlayer::read(float* const* ch, uint32_t numChannels, uint32_t frames) noexcept {
-    if (flush_.load(std::memory_order_acquire)) {  // the decoder starts over: drop what's buffered
+    const bool leaving = flush_.load(std::memory_order_acquire);  // the decoder starts over: drop what's buffered
+    auto drop = [this] {
         tail_.store(head_.load(std::memory_order_acquire), std::memory_order_release);
         first_ = tail_.load(std::memory_order_relaxed);
         between_ = 0.0;
         if (!playing_.load(std::memory_order_relaxed)) speed_.store(0.0f, std::memory_order_relaxed);
         marksWritten_.store(0);
         current_ = -1;
+        fade_ = 1.0f;
         flush_.store(false, std::memory_order_release);
-        return;
-    }
+    };
+    // (what's being heard goes down to silence first, over 5 ms: cut off, it would click)
+    if (leaving && (fade_ <= 0.0f || speed_.load(std::memory_order_relaxed) <= 0.0f || tail_.load(std::memory_order_relaxed) >= head_.load(std::memory_order_acquire))) return drop();
     const bool on = playing_.load(std::memory_order_relaxed);
     float speed = speed_.load(std::memory_order_relaxed);
     if (!on && speed <= 0.0f) return;
@@ -414,6 +419,14 @@ void TapePlayer::read(float* const* ch, uint32_t numChannels, uint32_t frames) n
     if (speed < 0.0f || (!on && tail >= head)) speed = 0.0f;
     speed_.store(speed, std::memory_order_relaxed);
     tail_.store(tail, std::memory_order_release);
+    if (leaving) {
+        const float by = static_cast<float>(1.0 / (0.005 * rate_));
+        for (uint32_t i = 0; i < frames; ++i) {
+            fade_ = std::max(0.0f, fade_ - by);
+            for (uint32_t c = 0; c < std::min(numChannels, 2u); ++c) ch[c][i] *= fade_;
+        }
+        if (fade_ <= 0.0f) return drop();
+    }
     // Which item is being heard: the last mark at or before what's been played.
     const uint32_t marks = marksWritten_.load(std::memory_order_acquire);
     for (uint32_t k = marks > marks_.size() ? marks - static_cast<uint32_t>(marks_.size()) : 0; k < marks; ++k) {

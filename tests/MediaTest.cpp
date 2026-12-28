@@ -54,7 +54,8 @@ void decode(const std::string& path) {
     std::vector<float> l(1024), r(1024), all;
     for (uint32_t n; (n = reader->read(l.data(), r.data(), 1024)) > 0;) all.insert(all.end(), l.begin(), l.begin() + n);
     std::printf("decoded %zu frames at 48 kHz\n", all.size());
-    CHECK(all.size() > 47900 && all.size() <= 48000);  // a second (less the interpolator's last few)
+    CHECK(all.size() == 48000);  // a second, all of it
+    CHECK(all.size() > 12 && std::fabs(all[12] - 0.5f) < 0.01f);  // (its first quarter wave where it was: no delay)
     int crossings = 0;
     float peak = 0.0f;
     for (size_t i = 1; i < all.size(); ++i) {
