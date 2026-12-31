@@ -10,6 +10,7 @@
 <link rel="icon" href="assets/icon.png">
 <link rel="preload" href="assets/fonts/BarlowSemiCondensed-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <title>Faider</title>
+<script>try { document.documentElement.dataset.theme = localStorage.getItem('manual-theme') || 'dark'; } catch (e) {}</script>
 <link rel="stylesheet" href="assets/site.css?v={{CSS}}">
 
 <header class="bar">
@@ -39,6 +40,8 @@
   </div>
 </div>
 
+<nav class="contents" id="contents" aria-label="Contents"></nav>
+
 <div class="layout">
   <aside class="rail">
     <div class="search">
@@ -50,12 +53,16 @@
       <input id="q" type="search" autocomplete="off">
       <div class="search-status" id="search-status" aria-live="polite"></div>
     </div>
+    <div class="search">
+      <label for="theme">Theme</label>
+      <select id="theme"><option value="dark">Dark</option><option value="midnight">Midnight</option><option value="graphite">Graphite</option><option value="contrast">High contrast</option></select>
+    </div>
     <details class="toc-mobile"><summary id="toc-mobile-title">Contents</summary><ol class="toc" id="toc-mobile"></ol></details>
     <nav class="toc-desktop" aria-label="Contents"><ol class="toc" id="toc"></ol></nav>
   </aside>
   <main id="manual-body"></main>
 </div>
-<div class="lightbox" id="lightbox" hidden><div><img id="lightbox-img" alt=""><p id="lightbox-cap"></p></div></div>
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-cap" tabindex="-1" hidden><div><figure id="lightbox-fig"><img id="lightbox-img" alt=""></figure><p id="lightbox-cap"></p></div></div>
 </div>
 
 <div class="v-credits" data-view="credits" id="credits" hidden>
@@ -94,6 +101,7 @@
     $('toc-mobile-title').textContent = chrome[2];
     $('toc').replaceChildren (...part ('toc'));
     $('toc-mobile').replaceChildren (...part ('toc'));
+    $('contents').replaceChildren (...part ('desk'));
     $('manual-body').replaceChildren (...part ('main'));
     guides();
     picker.closest('.search').hidden = picker.options.length < 2;  // (one language: no picker)
@@ -154,32 +162,72 @@
     chapters.forEach(c => io.observe(c));
   }
 
-  // Search: only the chapters that mention every word typed.
+  // Search: only the chapters that mention every word typed; in them, the sections that do are in,
+  // the others out (as they were again once the box is empty).
   function search() {
     const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const has = t => words.every(w => t.includes(w));
     let shown = 0;
-    chapters.forEach((c, i) => { const hit = words.every(w => text[i].includes(w)); c.hidden = !hit; if (hit) shown++; });
-    document.querySelectorAll('.toc > li').forEach(li => {
-      const ch = document.getElementById(li.querySelector('a').getAttribute('href').slice(1));
-      li.classList.toggle('hidden-by-search', ch ? ch.hidden : false);
+    chapters.forEach((c, i) => {
+      const hit = has(text[i]);
+      c.hidden = !hit;
+      if (hit) shown++;
+      const cards = [...c.querySelectorAll('.card')];
+      const some = words.length && cards.some(d => has(d.textContent.toLowerCase()));
+      cards.forEach(d => {
+        if (!('was' in d.dataset)) d.dataset.was = d.open ? '1' : '';
+        d.open = some ? has(d.textContent.toLowerCase()) : !!d.dataset.was;
+        if (!words.length) delete d.dataset.was;
+      });
     });
+    const gone = id => { const ch = document.getElementById(id); return ch ? ch.hidden : false; };
+    document.querySelectorAll('.toc > li').forEach(li => li.classList.toggle('hidden-by-search', gone(li.querySelector('a').getAttribute('href').slice(1))));
+    document.querySelectorAll('.d-strip').forEach(s => s.classList.toggle('hidden-by-search', gone(s.dataset.of)));
     status.textContent = !words.length ? '' : shown === 1 ? chrome[4] : shown ? chrome[3].replace('{n}', shown) : chrome[5];
   }
   q.addEventListener('input', search);
   picker.addEventListener('change', () => mount(picker.value));
 
-  // Screenshots open full size; a click or Esc closes them.
-  const box = $('lightbox'), boxImg = $('lightbox-img'), boxCap = $('lightbox-cap');
+  // / goes to the search box; Esc in it empties it.
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && !e.ctrlKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && !$('manual').hidden) { e.preventDefault(); q.focus(); }
+    else if (e.key === 'Escape' && document.activeElement === q && q.value) { e.preventDefault(); q.value = ''; search(); }
+  });
+
+  // The application's themes, kept in this browser.
+  const theme = $('theme');
+  theme.value = document.documentElement.dataset.theme || 'dark';
+  theme.addEventListener('change', () => {
+    document.documentElement.dataset.theme = theme.value;
+    try { localStorage.setItem('manual-theme', theme.value); } catch (e) {}
+  });
+
+  // Printed: every section in.
+  let shut = [];
+  window.addEventListener('beforeprint', () => { shut = [...document.querySelectorAll('.card:not([open])')]; shut.forEach(d => { d.open = true; }); });
+  window.addEventListener('afterprint', () => { shut.forEach(d => { d.open = false; }); });
+
+  // Screenshots open full size, with their numbers; a click or Esc closes them.
+  const box = $('lightbox'), boxFig = $('lightbox-fig'), boxImg = $('lightbox-img'), boxCap = $('lightbox-cap');
+  let from = null;
+  const close = () => { if (box.hidden) return; box.hidden = true; if (from) from.focus({ preventScroll: true }); };
   document.addEventListener('click', e => {
     const b = e.target.closest('.shot-open');
-    if (b) { const img = b.querySelector('img'); boxImg.src = img.src; boxImg.alt = img.alt; boxCap.textContent = img.alt; box.hidden = false; return; }
+    if (b) {
+      const img = b.querySelector('img');
+      boxFig.querySelectorAll('.mark').forEach(m => m.remove());
+      b.querySelectorAll('.mark').forEach(m => boxFig.append(m.cloneNode(true)));
+      boxImg.src = img.src; boxImg.alt = img.alt; boxCap.textContent = img.alt;
+      from = b; box.hidden = false; box.focus();
+      return;
+    }
     const a = e.target.closest('a[href^="#"]'); if (!a) return;
     const t = document.getElementById(a.getAttribute('href').slice(1));
-    if (t && t.tagName === 'DETAILS') t.open = true;
     if (t && t.closest('.chapter[hidden]')) { q.value = ''; search(); }
+    if (t && t.tagName === 'DETAILS') t.open = true;
   });
-  box.addEventListener('click', () => { box.hidden = true; });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') box.hidden = true; });
+  box.addEventListener('click', close);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); else if (e.key === 'Tab' && !box.hidden) e.preventDefault(); });
 
   // A link to a troubleshooting entry opens it.
   const openTarget = () => { const t = location.hash && document.getElementById(location.hash.slice(1)); if (t && t.tagName === 'DETAILS') t.open = true; };

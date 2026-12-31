@@ -4,8 +4,12 @@
 @font-face { font-family: "Barlow Semi Condensed"; font-weight: 500; font-display: swap; src: url(fonts/BarlowSemiCondensed-Medium.woff2) format("woff2"); }
 @font-face { font-family: "Barlow Semi Condensed"; font-weight: 600 700; font-display: swap; src: url(fonts/BarlowSemiCondensed-SemiBold.woff2) format("woff2"); }
 :root {
-  --bg: #1c1e20; --panel: #282b2e; --raised: #3b4045; --line: #555b61; --seam: #1c1e20;
+  /* Views.h, namespace colours: background, panel, raised, line, text, dim, accent (as useTheme sets them) */
+  --background: #1c1e20; --panel: #282b2e; --raised: #3b4045; --line: #555b61;
   --text: #f1f0ec; --dim: #b0b4b8; --accent: #e9e4d6; --on: #17181a;
+  --bg: var(--background); --seam: var(--background); --groove: #121314;
+  /* a plugin's card (Desk.cpp, StackView): the panel, a little raised */
+  --card: color-mix(in srgb, var(--panel) 80%, var(--raised));
   --good: #5fbf8f; --warn: #e6c65a; --hot: #ea5f4e;
   --coral: #f08a65; --blue: #7fb2f2; --violet: #cf9bee; --yellow: #e5c75b;
   --leaf: #9ccf7a; --pink: #f291b5; --cyan: #62c6cf; --sand: #d7a879; --mint: #86d3c0;
@@ -13,6 +17,10 @@
   --font: "Barlow Semi Condensed", "Segoe UI", system-ui, sans-serif;
   color-scheme: dark; accent-color: var(--good);
 }
+/* Settings > Appearance: the other three themes (Views.cpp, useTheme) */
+:root[data-theme="midnight"] { --background: #0f1420; --panel: #161d2c; --raised: #1f2839; --line: #2e3a50; --text: #dde6f3; --dim: #8593ab; --accent: #5aa9e6; }
+:root[data-theme="graphite"] { --background: #1a1a1a; --panel: #232323; --raised: #2e2e2e; --line: #404040; --text: #e6e6e6; --dim: #9a9a9a; --accent: #3bb7b0; }
+:root[data-theme="contrast"] { --background: #000000; --panel: #0d0d0d; --raised: #1c1c1c; --line: #5a5a5a; --text: #ffffff; --dim: #bdbdbd; --accent: #ffc83d; }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 72px); }
 body { margin: 0; background: var(--bg); color: var(--text); font: 500 17px/1.55 var(--font); }
@@ -23,7 +31,7 @@ h1, h2, h3 { font-weight: 600; text-wrap: balance; }
 [data-view][hidden] { display: none !important; }
 
 /* The strips' colours, in the desk's order: chapters and their nodes, the home page's strips */
-.toc > li, .chapter, .band > div, .feature { --c: var(--coral); }
+.toc > li, .chapter, .band > div, .feature, .d-strip { --c: var(--coral); }
 :is(.toc > li, .chapter, .band > div, .feature):nth-child(8n+2) { --c: var(--blue); }
 :is(.toc > li, .chapter, .band > div, .feature):nth-child(8n+3) { --c: var(--violet); }
 :is(.toc > li, .chapter, .band > div, .feature):nth-child(8n+4) { --c: var(--yellow); }
@@ -31,6 +39,9 @@ h1, h2, h3 { font-weight: 600; text-wrap: balance; }
 :is(.toc > li, .chapter):nth-child(8n+6) { --c: var(--pink); }
 :is(.toc > li, .chapter):nth-child(8n+7) { --c: var(--cyan); }
 :is(.toc > li, .chapter):nth-child(8n+8) { --c: var(--sand); }
+
+.d-strip.c1 { --c: var(--blue); } .d-strip.c2 { --c: var(--violet); } .d-strip.c3 { --c: var(--yellow); } .d-strip.c4 { --c: var(--leaf); }
+.d-strip.c5 { --c: var(--pink); } .d-strip.c6 { --c: var(--cyan); } .d-strip.c7 { --c: var(--sand); }
 
 /* Top bar: the application's, with its switch; the same on every view */
 .bar {
@@ -129,11 +140,11 @@ h1, h2, h3 { font-weight: 600; text-wrap: balance; }
   .strip .level { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--seam); }
   .strip .level a { border: 0; }
   .strip .fade { position: relative; height: 88px; margin-top: 4px; }
-  .strip .fade::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 4px; margin-left: -2px; border-radius: 2px; background: #121314; }
-  .strip .fade::after { content: ""; position: absolute; left: 50%; top: 22px; width: 38px; height: 20px; margin-left: -19px; border-radius: 3px; background: linear-gradient(var(--coral) 8px, #121314 8px 11px, var(--coral) 11px); }
+  .strip .fade::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 4px; margin-left: -2px; border-radius: 2px; background: var(--groove); }
+  .strip .fade::after { content: ""; position: absolute; left: 50%; top: 22px; width: 38px; height: 20px; margin-left: -19px; border-radius: 3px; background: linear-gradient(var(--coral) 8px, var(--groove) 8px 11px, var(--coral) 11px); }
   .strip .meter { display: flex; justify-content: center; gap: 3px; height: 88px; margin-top: 4px; }
-  .strip .meter i { width: 9px; background: linear-gradient(#121314 26%, var(--warn) 26% 42%, var(--good) 42%); }
-  .strip .meter i + i { background: linear-gradient(#121314 30%, var(--warn) 30% 42%, var(--good) 42%); }
+  .strip .meter i { width: 9px; background: linear-gradient(var(--groove) 26%, var(--warn) 26% 42%, var(--good) 42%); }
+  .strip .meter i + i { background: linear-gradient(var(--groove) 30%, var(--warn) 30% 42%, var(--good) 42%); }
   .strip .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; border-top: 0; }
   .strip .keys span { padding: 7px 0; border-radius: 3px; background: var(--raised); text-align: center; }
   .strip .send { position: relative; padding-bottom: 16px; }
@@ -169,13 +180,42 @@ h1, h2, h3 { font-weight: 600; text-wrap: balance; }
   .toc li.hidden-by-search { display: none; }
   details.toc-mobile { display: none; }
 
-  /* Chapters: a strip each, its name on its colour */
+  /* The contents as the desk: Inputs' and Mixes' strips, a chapter each; its sections listed as plugins */
+  .contents { max-width: 1240px; margin: 0 auto; padding: 8px 16px 0; display: grid; gap: 22px; }
+  .d-group h2 { margin: 0 0 8px; font-size: 20px; line-height: 1.2; }
+  .d-strips { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+  .d-strip { position: relative; display: flex; flex-direction: column; min-width: 0; padding-bottom: 30px; border-radius: 6px; background: var(--panel); overflow: hidden; }
+  .d-strip.hidden-by-search { display: none; }
+  .d-name { padding: 10px 12px; background: var(--c); color: var(--on); font-size: 17px; font-weight: 600; line-height: 1.25; }
+  .d-name:hover { background: color-mix(in srgb, var(--c) 85%, #fff); text-decoration: none; }
+  .d-strip ul { list-style: none; margin: 0; padding: 8px 6px 4px; }
+  .d-strip li a { position: relative; display: block; padding: 4px 6px 4px 22px; border-radius: 3px; color: var(--text); font-size: 15px; line-height: 1.3; }
+  .d-strip li a::before { content: ""; position: absolute; left: 6px; top: .62em; width: 8px; height: 8px; border-radius: 1px; background: var(--c); }
+  .d-strip li a:hover { background: var(--raised); text-decoration: none; }
+  .d-send { position: absolute; left: 0; right: 0; bottom: 14px; height: 3px; background: var(--m); }
+  .d-send::after { content: ""; position: absolute; right: 10px; top: -5px; width: 13px; height: 13px; border-radius: 50%; background: var(--m); box-shadow: 0 0 0 3px var(--panel); }
+  .inputs { --m: #e9e4d6; }
+  .mixes { --m: var(--mint); }
+
+  /* Chapters: a strip each, its name on its colour; the sections in it are plugins, a card each */
   main { min-width: 0; display: grid; gap: 14px; }
-  .chapter { min-width: 0; padding: 0 clamp(16px, 3vw, 32px) 24px; background: var(--panel); border-radius: 6px; overflow: hidden; }
+  .chapter { min-width: 0; background: var(--panel); border-radius: 6px; overflow: hidden; display: grid; gap: 1px; }
   .chapter[hidden] { display: none !important; }
-  .chapter-head { margin: 0 calc(-1 * clamp(16px, 3vw, 32px)) 20px; padding: 12px clamp(16px, 3vw, 32px); background: var(--c); color: var(--on); }
+  .chapter-head { padding: 12px clamp(14px, 3vw, 28px); background: var(--c); color: var(--on); }
   .chapter h2 { margin: 0; font-size: 26px; line-height: 1.2; }
-  .chapter h3 { margin: 28px calc(-1 * clamp(16px, 3vw, 32px)) 10px; padding: 18px clamp(16px, 3vw, 32px) 0; border-top: 1px solid var(--seam); font-size: 21px; line-height: 1.25; }
+  .lead, .card { min-width: 0; padding: 18px clamp(14px, 3vw, 28px) 10px; }
+  .card { padding-block: 0; background: var(--card); border-top: 1px solid var(--seam); }
+  .card > summary { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0 calc(-1 * clamp(14px, 3vw, 28px)); padding: 13px clamp(14px, 3vw, 28px); cursor: pointer; list-style: none; }
+  .card > summary::-webkit-details-marker { display: none; }
+  .card > summary:hover h3 { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+  .card h3 { margin: 0; font-size: 20px; line-height: 1.25; }
+  .card h4 { margin: 18px 0 8px; font-size: 17px; font-weight: 600; }
+  .card-body { padding-bottom: 8px; }
+  /* its switch, as on a plugin's card: in while it's open */
+  .in { position: relative; flex: none; width: 38px; height: 20px; border-radius: 10px; background: var(--line); }
+  .in::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--text); }
+  .card[open] > summary .in { background: color-mix(in srgb, var(--good) 78%, #000); }
+  .card[open] > summary .in::after { left: 21px; }
   .chapter :is(p, li) { max-width: 74ch; }
   .chapter p { margin: 0 0 12px; }
   .chapter :is(ul, ol) { margin: 0 0 14px; padding-left: 1.3em; display: grid; gap: 5px; }
@@ -199,22 +239,22 @@ h1, h2, h3 { font-weight: 600; text-wrap: balance; }
   .note { margin: 6px 0 18px; padding: 12px 16px; border-left: 4px solid var(--warn); background: var(--bg); }
   .note p { margin: 0; }
 
-  details.trouble { margin: 6px 0; border-radius: 4px; background: var(--bg); }
-  details.trouble > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 12px; padding: 12px 14px; font-weight: 600; font-size: 18px; line-height: 1.3; }
-  details.trouble > summary::-webkit-details-marker { display: none; }
-  details.trouble > summary::after { content: ""; flex: none; margin-left: auto; width: 8px; height: 8px; border: solid var(--dim); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
-  details.trouble[open] > summary::after { transform: translateY(2px) rotate(225deg); }
-  .trouble-body { padding: 0 14px 4px; }
-
   /* Screenshots: press to enlarge */
   .shots { display: grid; gap: 14px; margin: 8px 0 22px; }
   .shot { margin: 0; display: grid; gap: 7px; min-width: 0; }
-  .shot-open { display: block; justify-self: start; width: fit-content; max-width: 100%; padding: 0; border: 1px solid var(--raised); border-radius: 4px; background: var(--bg); cursor: zoom-in; overflow: hidden; }
-  .shot-open img { display: block; max-width: 100%; height: auto; }
+  .shot-open { position: relative; display: block; justify-self: start; width: min(100%, var(--w)); max-width: 100%; padding: 0; border: 1px solid var(--raised); border-radius: 4px; background: var(--bg); cursor: zoom-in; }
+  .shot-open img { display: block; width: 100%; height: auto; border-radius: 3px; }
+  /* A picture's numbers, and the list after it that says what they are */
+  .mark { position: absolute; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: var(--accent); color: #17181a; box-shadow: 0 0 0 2px #17181a; font: 600 14px/1 var(--font); pointer-events: none; }
+  .shots:has(.numbered) + ol { list-style: none; counter-reset: n; padding: 0; gap: 7px; }
+  .shots:has(.numbered) + ol > li { position: relative; counter-increment: n; min-height: 24px; padding-left: 34px; }
+  .shots:has(.numbered) + ol > li::before { content: counter(n); position: absolute; left: 0; top: .1em; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #17181a; font-size: 14px; font-weight: 600; line-height: 1; }
   .shot figcaption { font-size: 15px; color: var(--dim); }
+  .lightbox > div { position: relative; }
   .lightbox { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px 16px; background: rgba(18, 19, 20, .94); cursor: zoom-out; }
   .lightbox[hidden] { display: none !important; }
-  .lightbox img { max-width: 100%; max-height: calc(100vh - 80px); width: auto; height: auto; border-radius: 4px; }
+  .lightbox figure { position: relative; width: fit-content; margin: 0 auto; }
+  .lightbox img { display: block; max-width: 100%; max-height: calc(100vh - 100px); width: auto; height: auto; border-radius: 4px; }
   .lightbox p { margin: 10px 0 0; color: var(--dim); font-size: 15px; text-align: center; }
 
   /* Setup guides: each step ticks off (kept in this browser), with the application's tick box */
@@ -240,6 +280,9 @@ h1, h2, h3 { font-weight: 600; text-wrap: balance; }
   th { color: var(--dim); font-weight: 500; }
 }
 
+@media (min-width: 961px) {
+  .v-manual td:last-child code { white-space: nowrap; }
+}
 @media (max-width: 960px) {
   .v-home {
     .hero, .feature { grid-template-columns: minmax(0, 1fr); }
@@ -257,6 +300,7 @@ h1, h2, h3 { font-weight: 600; text-wrap: balance; }
     details.toc-mobile { display: block; background: var(--panel); border-radius: 4px; }
     details.toc-mobile > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; }
     details.toc-mobile .toc { padding: 0 8px 8px; }
+    details.toc-mobile .toc-sub a { padding-block: 5px; }
     details.toc-mobile .node { background: var(--panel); box-shadow: 0 0 0 3px var(--panel); }
   }
   .v-credits .prose { margin: 16px; padding: 20px 18px; }
@@ -267,9 +311,31 @@ h1, h2, h3 { font-weight: 600; text-wrap: balance; }
   .switch a { padding: 8px 11px; }
   .v-manual .hero-inner { grid-template-columns: minmax(0, 1fr); }
   .v-manual .strip-wrap { display: none; }
+  .v-manual .d-strips { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); }
+  .v-manual .d-strip ul { display: none; }
+  .v-manual p > img[width] { display: block; margin-bottom: 8px; }
+  .v-manual .mark { width: 18px; height: 18px; margin: -9px 0 0 -9px; font-size: 12px; box-shadow: 0 0 0 1px #17181a; }
+  .v-manual table:not(.wide) { min-width: 0; }
+  .v-manual td:first-child { white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   [data-view].entering { animation: none; }
   .v-home .reveal { opacity: 1; transform: none; transition: none; }
+}
+
+/* On paper: black on white, every section open, no bar or contents */
+@media print {
+  :root, :root[data-theme] { --background: #fff; --panel: #fff; --raised: #e6e6e6; --line: #999; --text: #000; --dim: #333; --accent: #ddd; --card: #fff; --seam: #bbb; --groove: #fff; color-scheme: light; }
+  a { color: inherit; }
+  .bar, .foot nav, .v-manual .rail, .v-manual .contents, .v-manual .strip-wrap, .v-manual .in, .v-manual .search { display: none; }
+  .v-manual .hero-inner, .v-manual .layout { display: block; max-width: none; padding: 0; }
+  .v-manual main { display: block; }
+  .v-manual .chapter { display: block; overflow: visible; }
+  .v-manual .chapter-head { print-color-adjust: exact; -webkit-print-color-adjust: exact; break-after: avoid; }
+  .v-manual .mark, .v-manual .shots:has(.numbered) + ol > li::before { background: #ddd; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .v-manual .card > summary { break-after: avoid; }
+  .v-manual .shot, .v-manual tr { break-inside: avoid; }
+  .v-manual .table-wrap { overflow: visible; }
+  .v-home .reveal { opacity: 1; transform: none; }
 }

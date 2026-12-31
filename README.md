@@ -24,7 +24,7 @@ change while it plays, and control from MIDI and hotkeys.
 | **Apps as sources** | Capture one program's sound (Discord, Spotify, a game) and give it its own fader. |
 | **Meters** | Left and right after the pan, on a dB scale, with peak hold, a clip light and the highest peak. Loudness (EBU R128) on every output. |
 | **Devices** | Volume, mute, Windows' default roles, format and on/off for every device, read back after each change. One master clock (a device, ASIO® or the built-in clock) with the rest kept in step, and their sample rates kept to the clock's (Sync). |
-| **Safe** | Saved within a second of every change, the last 60 versions kept, a mix that won't load set aside instead of lost, undo for nearly everything, an event log and crash reports. Mixes export and import as files, and a problem report zips the logs in one click. |
+| **Safe** | Saved within a second of every change, the last 60 versions kept, a mix that won't load set aside instead of lost, undo for nearly everything, an event log and crash reports. A problem report zips the logs in one click. |
 
 ## Control it your way
 

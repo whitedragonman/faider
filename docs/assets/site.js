@@ -14,6 +14,7 @@
   }
 
   // DOWNLOAD goes straight to the newest installer (pre-releases included).
+  if (location.protocol === 'file:') return;  // (a copy on this computer: no network)
   fetch('https://api.github.com/repos/whitedragonman/faider/releases?per_page=1')
     .then(function (r) { return r.ok ? r.json() : []; })
     .then(function (releases) {
